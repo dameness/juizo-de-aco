@@ -1074,7 +1074,7 @@ async function boot() {
     views.kv.noTrails = !!replay;
     views.kv.sync(sim, alpha);
     views.arrows.sync(sim, alpha);
-    views.fx.syncEmbers(sim, alpha, fdt);
+    views.fx.syncEmbers(sim, alpha, fdt, gfx.camera.position);
     views.horses.sync(sim, alpha, t);
     // replay: começa quando a câmera da execução (se houver) terminou; senão grava o que foi desenhado
     if (!replay && replayDue >= 0 && t >= replayDue && !cine.active && replayBuf.length > 10 && p) {
@@ -1583,6 +1583,8 @@ async function boot() {
       const hit = match.simT > minT && (stop === 'draw' ? player.combat.act === 'draw' && player.combat.draw >= 0.92
         : stop === 'reload' ? player.combat.act === 'reload' && player.combat.t > player.combat.dur * 0.45
         : stop === 'wave' ? player.combat.act === 'wave' && player.combat.phase === 'recover' && player.combat.t > 0.1
+        // stop=ember: a brasa do outro voando, a `ed` m do "jogador" (vê-se como ela chega)
+        : stop === 'ember' ? sim.arrows.list.some((a) => a.ember && a.state === 'fly' && a.owner !== player.id && Math.hypot(a.pos.x - player.pos.x, a.pos.z - player.pos.z) < Number(params.get('ed') ?? 4))
         : ev.some((e) => e.type === 'hit' && e.attacker === player.id && e.damage > 6 && !e.deflected));
       gore.onEvents(ev, gfx.camera.position, player.id, match.simT);
       fx.onEvents(ev);

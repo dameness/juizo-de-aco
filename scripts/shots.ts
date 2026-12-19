@@ -46,6 +46,10 @@ export const SCENES: Record<string, string> = {
   'junta-malha': 'scene=sandbox&shot=lineup&ox=-3.125&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-placa': 'scene=sandbox&shot=lineup&ox=-0.625&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-golpe': 'scene=sandbox&shot=impact&foe=duelist',
+  // chapéu de ferro (Bruto e Arqueiro) de perto e de 3/4, e o Besteiro visto na luta
+  'chapeu-ferro': 'scene=sandbox&shot=lineup&ox=-1.25&oh=1.5&od=1.5&oy=0.7&op=0.12',
+  'chapeu-ferro-arqueiro': 'scene=sandbox&shot=lineup&ox=3.75&oh=1.5&od=1.6&oy=-0.5&op=0.05',
+  'chapeu-duelo': 'scene=duel&shot=duelo&loadout=duelist&foe=brute&diff=campeao&seed=3&min=1&at=2&cam=orbit&oy=2.6&od=2.4',
   // liça a cavalo como o jogador entra (sem shot: o jogo roda): o boneco à frente com a marca, o painel do que fazer
   lica: 'scene=sandbox&mounted&seed=2',
   'cav-hud': 'shot=cavalo&look=0&gait=3&seed=2&play&at=5&atk=1.2',
@@ -65,6 +69,9 @@ export const SCENES: Record<string, string> = {
   'besta-br': 'shot=br&seed=7&at=150&zs=0.3',
   'mago-conjura': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&stop=draw&cam=orbit&oy=2.4&od=2.6',
   'mago-menu': 'shot=menu&panel=duel&loadout=sorcerer',
+  // a brasa do feiticeiro vindo na sua direção (do ombro de quem leva), a ~6 m
+  'mago-brasa': 'scene=duel&shot=duelo&loadout=duelist&foe=sorcerer&diff=campeao&seed=3&min=1&stop=ember&ed=6',
+  'mago-brasa-lado': 'scene=duel&shot=duelo&loadout=duelist&foe=sorcerer&diff=campeao&seed=3&min=1&stop=ember&ed=5&cam=orbit&oy=1.9&od=9&op=0.08',
   'adaga-perto': 'scene=duel&shot=duelo&loadout=gambeson&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=2.2&od=1.8',
   'besta-menu': 'shot=menu&panel=duel&loadout=crossbowman',
   'mago-frente': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=3.0&od=2.2',

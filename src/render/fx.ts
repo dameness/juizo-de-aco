@@ -71,24 +71,28 @@ export class Fx {
       gfx.scene.add(im);
       return im;
     };
-    this.emberCore = add(0.055, [3.2, 1.15, 0.3]);
-    this.emberHalo = add(0.15, [0.55, 0.06, 0.02]);
+    // maiores e mais quentes que antes (núcleo 5,5 cm, halo 15 cm escuro): a 20 m a brasa era um pontinho
+    this.emberCore = add(0.075, [3.4, 1.5, 0.45]);
+    this.emberHalo = add(0.2, [1.0, 0.2, 0.04]);
     this.waveGeo = new THREE.RingGeometry(0.2, 1, 24, 1, Math.PI / 2 - 0.96, 1.92);
     this.waveMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
     this.waveMat.color.setRGB(1.1, 0.12, 0.04);
     this.waveMat.mrtNode = effectOutputs();
   }
 
-  /** Brasas em voo (lidas da sim): uma esfera quente com halo, soltando fagulhas pelo caminho. */
-  syncEmbers(sim: Sim, alpha: number, dt: number) {
+  /** Brasas em voo (lidas da sim): uma esfera quente com halo, soltando fagulhas pelo caminho. `cam`: de longe o halo
+   *  cresce com a distância (até ~2×), para a brasa continuar legível a 20–30 m sem ficar enorme de perto. */
+  syncEmbers(sim: Sim, alpha: number, dt: number, cam?: THREE.Vector3) {
     let n = 0;
     for (const a of sim.arrows.list) {
       if (!a.ember || a.state !== 'fly' || n >= 24) continue;
       this.v.set(a.prev.x + (a.pos.x - a.prev.x) * alpha, a.prev.y + (a.pos.y - a.prev.y) * alpha, a.prev.z + (a.pos.z - a.prev.z) * alpha);
+      const far = cam ? Math.min(2.2, Math.max(1, this.v.distanceTo(cam) / 12)) : 1;
       const s = 0.85 + Math.sin(a.t * 47 + a.id) * 0.15;
-      this.mtx.compose(this.v, this.q0, this.one.set(s, s, s));
+      const sc = s * Math.sqrt(far);
+      this.mtx.compose(this.v, this.q0, this.one.set(sc, sc, sc));
       this.emberCore.setMatrixAt(n, this.mtx);
-      this.one.set(s * 1.1, s * 1.1, s * 1.1);
+      this.one.set(s * 1.1 * far, s * 1.1 * far, s * 1.1 * far);
       this.mtx.compose(this.v, this.q0, this.one);
       this.emberHalo.setMatrixAt(n, this.mtx);
       n++;

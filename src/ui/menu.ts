@@ -87,6 +87,14 @@ export function previewFrame(cardBottom: number, fov: number): { dist: number; l
   return { dist, lookY: (0.5 - feet) * -v };
 }
 
+declare const __BUILD_DATE__: string | undefined;
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** Rodapé do menu: a data da compilação ("versão de 19 dez 2026"); no `npm run dev`, "em desenvolvimento". */
+export function buildLabel(iso?: string): string {
+  const m = iso ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) : null;
+  return m ? `versão de ${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : 'em desenvolvimento';
+}
+
 export class Menu {
   readonly root: HTMLDivElement;
   settings: Settings;
@@ -246,7 +254,7 @@ export class Menu {
         <p class="pv-tip"></p>
         <span class="pv-load">o cavaleiro vem vindo…</span>
       </aside>
-      <div class="menu-foot">câmera livre · v0.2-br · F3 mostra o desempenho</div>`;
+      <div class="menu-foot">câmera livre · ${buildLabel(typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : undefined)} · F3 mostra o desempenho</div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     r.addEventListener('click', (e) => this.click(e));

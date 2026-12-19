@@ -19,12 +19,24 @@ import { ammoOf, isRanged, rangedSlot, type Equipment } from '../knight/equipmen
 export type Difficulty = 'escudeiro' | 'cavaleiro' | 'campeao' | 'carrasco';
 /** Jeito de lutar: agressividade (0..1) e peso de cada técnica (1 = normal). */
 export interface BotStyle { aggression: number; thrust: number; kick: number; feint: number; grab: number }
-export interface DiffDef { name: string; desc: string; reaction: number; error: number }
+export interface DiffDef {
+  name: string; desc: string; reaction: number; error: number;
+  /** ritmo: multiplica a espera entre uma investida e outra (> 1 ataca menos; padrão 1) */
+  pace?: number;
+  /** gosto pelo agarrão (multiplica o valor da técnica; padrão 1) */
+  grab?: number;
+  /** chega andando: nunca corre para encurtar a distância (nem atrás de arco, besta ou cajado) */
+  walk?: boolean;
+  /** só executa quem está caído: quem está de pé atordoado leva golpe, não a adaga no visor */
+  mercy?: boolean;
+}
 
-/** A dificuldade muda o tempo de reação (s) e o erro (0..1: mira, tempo do parry, leitura). */
+/** A dificuldade muda o tempo de reação (s) e o erro (0..1: mira, tempo do parry, leitura); o Escudeiro, o mais fácil,
+ *  também chega andando, ataca bem menos, quase não agarra e não executa quem está de pé (era quase igual ao Cavaleiro:
+ *  cruzava o pátio correndo em 2 s, agarrava, desarmava e executava; arqueiro, besteiro e feiticeiro morriam em segundos). */
 export const DIFFICULTIES: Record<Difficulty, DiffDef> = {
-  escudeiro: { name: 'Escudeiro', desc: 'reage devagar, erra a fresta', reaction: 0.42, error: 0.6 },
-  cavaleiro: { name: 'Cavaleiro', desc: 'duelista honesto', reaction: 0.28, error: 0.34 },
+  escudeiro: { name: 'Escudeiro', desc: 'chega andando, ataca pouco, erra muito', reaction: 0.48, error: 0.72, pace: 2.2, grab: 0.12, walk: true, mercy: true },
+  cavaleiro: { name: 'Cavaleiro', desc: 'duelista honesto', reaction: 0.28, error: 0.34, pace: 1.15, grab: 0.75 },
   campeao: { name: 'Campeão', desc: 'lê a guarda e pune', reaction: 0.19, error: 0.16 },
   carrasco: { name: 'Carrasco', desc: 'quase não erra', reaction: 0.13, error: 0.06 },
 };
@@ -184,8 +196,8 @@ export class DuelBot {
     const s = this.seen();
     const scale = this.reachScale();
 
-    // execução: inimigo no chão ou atordoado ao alcance
-    if (executable(target) && (k.eq.weapon || k.eq.dagger)) {
+    // execução: inimigo no chão ou atordoado ao alcance (o Escudeiro só executa quem caiu)
+    if (executable(target) && (k.eq.weapon || k.eq.dagger) && !(this.diff.mercy && target.state === 'stand')) {
       this.script.length = 0;
       if (dist > 1.35) this.move(out, dist, 1.0, yawTo, 0);
       else if ((c.act === 'none' || (c.act === 'hold' && c.holdId < 0)) && this.interactCd <= 0) { out.buttons |= BTN.INTERACT; this.interactCd = 0.4; }
@@ -256,7 +268,8 @@ export class DuelBot {
     }
     // emenda (combo) na recuperação do golpe
     const comboOk = c.act !== 'none' && c.phase === 'recover' && c.t > c.dur * 0.3 && (c.act === 'cut' || c.act === 'thrust');
-    if (comboOk && this.rng.chance(0.06 * this.style.aggression) && k.stamina > 30 && dist < 1.7 * scale) {
+    const pace = this.diff.pace ?? 1;
+    if (comboOk && this.rng.chance(0.06 * this.style.aggression / pace) && k.stamina > 30 && dist < 1.7 * scale) {
       const t = this.pickTech(target, s, dist, scale, false);
       if (t && t.kind === 'cut' && Math.abs(dist - t.dist * scale) < t.tol + 0.15) this.strike(out, t, false);
     }
@@ -274,7 +287,7 @@ export class DuelBot {
     const oppBusy = ATTACKS.has(s.act) && s.phase !== 'recover';
     const opening = this.opening(s);
     // pune na hora: inimigo aberto e alguma técnica já ao alcance
-    if (ready && opening >= 0.85 && !lowStamina && this.rng.chance(0.3 - this.diff.error * 0.15)) {
+    if (ready && opening >= 0.85 && !lowStamina && this.rng.chance((0.3 - this.diff.error * 0.15) / pace)) {
       const t = this.pickTech(target, s, dist, scale, false);
       if (t && t.kind !== 'mord' && Math.abs(dist - t.dist * scale) < t.tol + 0.12) {
         this.strike(out, t, this.chargeWanted(s));
@@ -544,7 +557,7 @@ export class DuelBot {
         if (k.stamina < 40) v *= 0.4;
       } else if (tech.kind === 'grab') {
         // contra quem se fecha na guarda, ou quem ficou aberto perto; pesado agarra melhor
-        v = (s.guard ? 22 : 6 + open * 14) * this.style.grab * (1 + (k.weight - t.weight) * 0.5);
+        v = (s.guard ? 22 : 6 + open * 14) * this.style.grab * (this.diff.grab ?? 1) * (1 + (k.weight - t.weight) * 0.5);
         if (k.stamina < 35 || t.combat.holdId >= 0) v *= 0.3;
       } else {
         const kind = tech.kind === 'mord' ? 'blunt' : tech.kind;
@@ -621,7 +634,7 @@ export class DuelBot {
 
   private schedulePress() {
     const a = this.style.aggression;
-    this.pressAt = this.tick + Math.round(this.rng.range(0.9, 3.4) * (1.4 - a) / DT);
+    this.pressAt = this.tick + Math.round(this.rng.range(0.9, 3.4) * (1.4 - a) * (this.diff.pace ?? 1) / DT);
   }
 
   /** Lança: o clique estoca e o R varre; os golpes do bot pedem estocada/corte, então os botões trocam. */
@@ -724,7 +737,7 @@ export class DuelBot {
     }
     out.moveZ = clamp(mz, -1, 1);
     out.moveX = out.moveX || clamp(mx, -1, 1);
-    if ((dist > 7 || (this.shooter && dist > 2.6 && !this.k.combat.ranged)) && err > 0) out.buttons |= BTN.SPRINT;
+    if ((dist > 7 || (this.shooter && dist > 2.6 && !this.k.combat.ranged)) && err > 0 && !this.diff.walk) out.buttons |= BTN.SPRINT;
   }
 }
 

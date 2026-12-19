@@ -5,7 +5,7 @@ import { markVisible } from '../src/ui/teamhud.ts';
 import { fitScale } from '../src/ui/keyhints.ts';
 import { statCols } from '../src/ui/hud.ts';
 import { LESSONS, parseLessonsDone } from '../src/game/lessons.ts';
-import { previewFrame } from '../src/ui/menu.ts';
+import { buildLabel, previewFrame } from '../src/ui/menu.ts';
 
 describe('marca dos aliados (times)', () => {
   it('aparece no meio da tela e some na faixa do HUD de baixo e fora da tela', () => {
@@ -74,5 +74,12 @@ describe('prévia da classe no menu', () => {
     expect(f.dist).toBeLessThan(3.6);
     expect(f.lookY).toBeGreaterThan(1.6);
     expect(f.lookY).toBeLessThan(2);
+  });
+});
+
+describe('rodapé do menu', () => {
+  it('mostra a data da compilação (e não um rótulo velho fixo)', () => {
+    expect(buildLabel('2026-12-19')).toBe('versão de 19 dez 2026');
+    expect(buildLabel(undefined)).toBe('em desenvolvimento');
   });
 });

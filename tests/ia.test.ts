@@ -39,6 +39,35 @@ describe('IA de duelo', () => {
     }
   }, 60_000);
 
+  it('o Escudeiro é fácil de verdade: chega andando, não agarra, não executa quem está de pé e demora a matar quem nem luta', async () => {
+    const { Match } = await import('../src/game/match.ts');
+    // antes (mesmos 6 duelos, jogador parado mirando o bot): corria o pátio, ~10 agarrões, executava, matava em ~18 s
+    let grabs = 0, standExecs = 0, topSpeed = 0, deaths = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const foe = ['duelist', 'mail', 'brute', 'axeman', 'maceman', 'spearman'][seed - 1];
+      const m = await Match.create({ mode: 'duel', seed, loadout: seed % 2 ? 'sorcerer' : 'crossbowman', foe, difficulty: 'escudeiro', ai: 'bot' });
+      const p = m.player!, f = m.foe!;
+      const fr = neutralInput(p.yaw);
+      for (let i = 0; i < 60 * 20 && !p.dead; i++) {
+        fr.yaw = Math.atan2(f.pos.x - p.pos.x, f.pos.z - p.pos.z);
+        const standing = p.state === 'stand';
+        m.step({ ...fr });
+        if (p.distanceTo(f) > 2.5) topSpeed = Math.max(topSpeed, Math.hypot(f.vel.x, f.vel.z));
+        for (const e of m.sim.events) {
+          if (e.type === 'grab' && e.knight === f.id) grabs++;
+          if (e.type === 'execution' && e.knight === f.id && standing) standExecs++;
+        }
+        m.pending.length = 0;
+      }
+      if (p.dead) deaths++;
+      m.dispose();
+    }
+    expect(grabs).toBeLessThanOrEqual(1);
+    expect(standExecs).toBe(0);
+    expect(topSpeed).toBeLessThan(2.2); // anda (~1,5 m/s); correndo passava de 3
+    expect(deaths).toBeLessThanOrEqual(3);
+  }, 120_000);
+
   it('o carrasco faz parry de cortes repetidos; o escudeiro bem menos', async () => {
     // Taxa de aparo sobre os cortes que o atacante soltou, em 8 seeds: com 3 seeds a contagem era sorte (o bot mata o
     // atacante cedo e cada técnica nova da IA muda a sequência aleatória). 24 seeds: Carrasco ~16%, Escudeiro ~2%.
