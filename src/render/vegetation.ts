@@ -111,7 +111,13 @@ function deadTree(detail: boolean): THREE.BufferGeometry {
 }
 
 // ---------------- árvores ----------------
-interface TreeSet { near: THREE.InstancedMesh; far: THREE.InstancedMesh; defs: TreeDef[] }
+interface TreeSet {
+  near: THREE.InstancedMesh; far: THREE.InstancedMesh; defs: TreeDef[];
+  /** matriz de cada árvore (16 floats cada), calculada uma vez: árvore não se mexe (o balanço é no shader) */
+  mats: Float32Array;
+  /** qual árvore está em cada vaga de instância (perto/longe) no quadro anterior */
+  nearIdx: Int32Array; farIdx: Int32Array;
+}
 
 export class Trees {
   readonly group = new THREE.Group();
@@ -156,12 +162,20 @@ export class Trees {
       near.frustumCulled = far.frustumCulled = false;
       near.count = far.count = 0;
       this.group.add(near, far);
-      this.sets.push({ near, far, defs });
+      const mats = new Float32Array(defs.length * 16);
+      defs.forEach((t, i) => {
+        this.q.setFromAxisAngle(_Y, t.yaw);
+        this.s.setScalar(t.s);
+        this.m.compose(this.p.set(t.x, t.y, t.z), this.q, this.s);
+        this.m.toArray(mats, i * 16);
+      });
+      this.sets.push({ near, far, defs, mats, nearIdx: new Int32Array(defs.length).fill(-1), farIdx: new Int32Array(defs.length).fill(-1) });
     });
     scene.add(this.group);
   }
 
-  /** Recalcula as instâncias visíveis (corte por frustum e distância) e o nível de detalhe de cada árvore. */
+  /** Recalcula as instâncias visíveis (corte por frustum e distância) e o nível de detalhe de cada árvore.
+   *  Só copia matrizes (pré-calculadas) para as vagas que mudaram e só manda ao GPU quando algo mudou. */
   update(cam: THREE.PerspectiveCamera) {
     this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.pv);
@@ -169,19 +183,26 @@ export class Trees {
     const nd2 = this.nearDist * this.nearDist, dd2 = this.drawDist * this.drawDist;
     this.stats.near = this.stats.far = 0;
     for (const set of this.sets) {
-      let n = 0, f = 0;
-      for (const t of set.defs) {
+      let n = 0, f = 0, dn = false, df = false;
+      const na = set.near.instanceMatrix.array as Float32Array, fa = set.far.instanceMatrix.array as Float32Array;
+      for (let i = 0; i < set.defs.length; i++) {
+        const t = set.defs[i];
         const dx = t.x - cp.x, dz = t.z - cp.z, d2 = dx * dx + dz * dz;
         if (d2 > dd2) continue;
         this.sphere.center.set(t.x, t.y + 6 * t.s, t.z); this.sphere.radius = 8 * t.s;
         if (!this.frustum.intersectsSphere(this.sphere)) continue;
-        this.q.setFromAxisAngle(_Y, t.yaw);
-        this.s.setScalar(t.s);
-        this.m.compose(this.p.set(t.x, t.y, t.z), this.q, this.s);
-        if (d2 < nd2) set.near.setMatrixAt(n++, this.m); else set.far.setMatrixAt(f++, this.m);
+        if (d2 < nd2) {
+          if (set.nearIdx[n] !== i) { set.nearIdx[n] = i; na.set(set.mats.subarray(i * 16, i * 16 + 16), n * 16); dn = true; }
+          n++;
+        } else {
+          if (set.farIdx[f] !== i) { set.farIdx[f] = i; fa.set(set.mats.subarray(i * 16, i * 16 + 16), f * 16); df = true; }
+          f++;
+        }
       }
-      set.near.count = n; set.far.count = f;
-      set.near.instanceMatrix.needsUpdate = true; set.far.instanceMatrix.needsUpdate = true;
+      if (n !== set.near.count) { set.near.count = n; dn = true; }
+      if (f !== set.far.count) { set.far.count = f; df = true; }
+      if (dn) set.near.instanceMatrix.needsUpdate = true;
+      if (df) set.far.instanceMatrix.needsUpdate = true;
       this.stats.near += n; this.stats.far += f;
     }
   }
@@ -205,6 +226,7 @@ export class Grass {
   private uCam = uniform(new THREE.Vector3());
 
   constructor(scene: THREE.Scene, t: Heightfield, heights: THREE.Texture, splat: THREE.Texture, count: number, radius: number) {
+    this.count = count;
     // tufo: 3 quads cruzados
     const pos: number[] = [], nor: number[] = [], uvs: number[] = [], base: number[] = [], idx: number[] = [];
     const r = rng(77);
@@ -264,6 +286,14 @@ export class Grass {
   }
 
   update(cam: THREE.Vector3) { this.uCam.value.copy(cam); }
+
+  /** Quantos tufos desenhar (até os que foram criados): o preset que desce no meio da partida afina a grama na hora.
+   *  As posições são sorteadas, então os primeiros n tufos cobrem a área toda, só mais ralos. */
+  setCount(n: number) {
+    this.mesh.geometry.setDrawRange(0, Math.max(0, Math.min(n, this.count)) * 18);
+    this.mesh.visible = n > 0;
+  }
+  private count = 0;
 
   dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.removeFromParent(); }
 }

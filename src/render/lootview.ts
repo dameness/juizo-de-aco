@@ -6,6 +6,7 @@ import type { Container } from '../sim/br/loot.ts';
 import type { WeaponItem } from '../sim/knight/equipment.ts';
 import { surfaceMaterial, worldBoxGeometry } from './materials.ts';
 import { buildSwordObject } from './knight/view.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const CHEST_KINDS = new Set(['chest', 'keep', 'house', 'camp']);
 const VIEW_DIST = 85;
@@ -44,16 +45,32 @@ export class LootView {
     g.position.set(c.pos.x, c.pos.y, c.pos.z);
     const lz = (c.reach.x - c.pos.x) * Math.sin(c.yaw) + (c.reach.z - c.pos.z) * Math.cos(c.yaw);
     g.rotation.y = c.yaw + (lz < 0 ? Math.PI : 0);
+    g.updateMatrix(); g.matrixAutoUpdate = false; // recipiente não sai do lugar
     this.group.add(g);
     return g;
   }
 
+  /** Peças paradas do mesmo material dentro de um grupo viram uma malha só (o baú tinha 8 a 12 malhas, o armeiro 6:
+   *  centenas de objetos e chamadas de desenho num BR com 56 recipientes). A peça só tem deslocamento, sem giro. */
+  private parts = new Map<THREE.Group, Map<THREE.Material, THREE.BufferGeometry[]>>();
   private mesh(g: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = true; m.receiveShadow = true;
-    g.add(m);
-    return m;
+    geo.translate(x, y, z);
+    let byMat = this.parts.get(g);
+    if (!byMat) this.parts.set(g, (byMat = new Map()));
+    let list = byMat.get(mat);
+    if (!list) byMat.set(mat, (list = []));
+    list.push(geo);
+  }
+  private flush() {
+    for (const [g, byMat] of this.parts) for (const [mat, geos] of byMat) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (geos.length > 1) for (const x of geos) x.dispose();
+      const m = new THREE.Mesh(merged, mat);
+      m.castShadow = true; m.receiveShadow = true;
+      m.matrixAutoUpdate = false; // peça fixa no grupo (a tampa gira o grupo dela, não a malha)
+      g.add(m);
+    }
+    this.parts.clear();
   }
 
   /** Baú com cintas de ferro; o da torre é mais escuro com ferragens de latão. Colisão: 0,84 × 0,52 × 0,56. */
@@ -79,6 +96,7 @@ export class LootView {
     }
     // fechadura
     this.mesh(g, worldBoxGeometry(0.05, 0.06, 0.012), band, 0, H - 0.07, 0.29);
+    this.flush();
     return { c, root: g, lid, open: c.opened ? 1 : 0, swords: null, version: -1 };
   }
 
@@ -89,6 +107,7 @@ export class LootView {
     this.mesh(g, worldBoxGeometry(0.7, 0.035, 0.06), this.darkWood, 0, 1.32, 0);
     this.mesh(g, worldBoxGeometry(0.7, 0.025, 0.12), this.darkWood, 0, 0.12, 0);
     for (const x of [-0.66, 0.66]) this.mesh(g, worldBoxGeometry(0.06, 0.03, 0.18), this.darkWood, x, 0.03, 0);
+    this.flush();
     return { c, root: g, lid: null, open: 0, swords: null, version: -1 };
   }
 

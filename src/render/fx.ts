@@ -126,6 +126,9 @@ export class Fx {
     p.life[i] = life; p.max[i] = life; p.seed[i] = rnd();
   }
 
+  /** Clarão com luz de verdade só quando o preset tem luzes pontuais (mesmo se o preset mudar no meio da partida). */
+  setLight(scene: THREE.Scene, on: boolean) { if (on) scene.add(this.flash); else this.flash.removeFromParent(); }
+
   dispose() {
     this.sparks.mesh.removeFromParent(); this.sparks.mesh.geometry.dispose();
     this.drops.mesh.removeFromParent(); this.drops.mesh.geometry.dispose();

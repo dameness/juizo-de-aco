@@ -9,6 +9,51 @@ import { buildSwordObject } from './knight/view.ts';
 type Bucket = { mat: SurfaceMat; tint: number; scale: number; shadow: boolean; geos: THREE.BufferGeometry[] };
 const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
 const CELL = 128;
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+
+/** Trecho de uma malha juntada: caixa e triângulos (não indexada) de uma das peças de origem. */
+interface RayPart { box: THREE.Box3; first: number; count: number }
+const _ray = new THREE.Ray(), _hitBox = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
+const _pt = new THREE.Vector3(), _sph = new THREE.Sphere();
+/**
+ * Raycast de uma malha juntada (no referencial do mundo) que só testa os triângulos das peças cuja caixa o raio
+ * alcança até `far`. Acha os mesmos acertos que o Mesh.raycast padrão (mesmo teste de triângulo e de lado); se a
+ * malha sair do lugar, volta ao padrão.
+ */
+function partRaycast(mesh: THREE.Mesh, parts: RayPart[]): THREE.Mesh['raycast'] {
+  return (raycaster, intersects) => {
+    if (!isIdentity(mesh.matrixWorld)) { THREE.Mesh.prototype.raycast.call(mesh, raycaster, intersects); return; }
+    const geo = mesh.geometry, mat = mesh.material as THREE.Material;
+    if (mat === undefined) return;
+    _sph.copy(geo.boundingSphere!);
+    const ray = raycaster.ray;
+    _ray.copy(ray).recast(raycaster.near); // igual ao Mesh.raycast: esfera testada a partir do `near`
+    if (!_sph.containsPoint(_ray.origin)) {
+      if (_ray.intersectSphere(_sph, _hitBox) === null) return;
+      if (_ray.origin.distanceToSquared(_hitBox) > (raycaster.far - raycaster.near) ** 2) return;
+    }
+    _ray.copy(ray);
+    const pos = geo.getAttribute('position');
+    const back = mat.side === THREE.BackSide, cull = mat.side === THREE.FrontSide;
+    for (const p of parts) {
+      const at = _ray.intersectBox(p.box, _hitBox);
+      if (at === null || _ray.origin.distanceTo(at) > raycaster.far) continue;
+      for (let t = p.first, end = p.first + p.count; t < end; t++) {
+        _pa.fromBufferAttribute(pos, t * 3); _pb.fromBufferAttribute(pos, t * 3 + 1); _pc.fromBufferAttribute(pos, t * 3 + 2);
+        const hit = back ? _ray.intersectTriangle(_pc, _pb, _pa, true, _pt) : _ray.intersectTriangle(_pa, _pb, _pc, cull, _pt);
+        if (hit === null) continue;
+        const distance = ray.origin.distanceTo(_pt);
+        if (distance < raycaster.near || distance > raycaster.far) continue;
+        intersects.push({ distance, point: _pt.clone(), object: mesh, faceIndex: t });
+      }
+    }
+  };
+}
+function isIdentity(m: THREE.Matrix4) {
+  const e = m.elements;
+  return e[0] === 1 && e[5] === 1 && e[10] === 1 && e[15] === 1 && e[1] === 0 && e[2] === 0 && e[3] === 0 && e[4] === 0
+    && e[6] === 0 && e[7] === 0 && e[8] === 0 && e[9] === 0 && e[11] === 0 && e[12] === 0 && e[13] === 0 && e[14] === 0;
+}
 
 /** Tons por uso (multiplicam a textura). */
 const TINT = { timber: 0x4e3e33, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
@@ -209,10 +254,21 @@ export class WorldView {
   private flush() {
     for (const b of this.buckets.values()) {
       const merged = mergeGeometries(b.geos, false);
-      for (const g of b.geos) g.dispose();
-      if (!merged) continue;
+      if (!merged) { for (const g of b.geos) g.dispose(); continue; }
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, surfaceMaterial(b.mat, { scale: b.scale, tint: b.tint === 0xffffff ? undefined : b.tint }));
+      // raio da câmera (colisão e mira, 2 por quadro): testa só as peças cuja caixa o raio cruza, não os milhares
+      // de triângulos da célula inteira
+      const parts: RayPart[] = [];
+      let first = 0;
+      for (const g of b.geos) {
+        const n = g.getAttribute('position').count / 3;
+        g.computeBoundingBox();
+        parts.push({ box: g.boundingBox!.clone(), first, count: n });
+        first += n;
+      }
+      mesh.raycast = partRaycast(mesh, parts);
+      for (const g of b.geos) g.dispose();
       mesh.castShadow = b.shadow;
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -350,9 +406,9 @@ export class WorldView {
         p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha,
         p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha,
       );
-      const qa = new THREE.Quaternion(p.prevRot.x, p.prevRot.y, p.prevRot.z, p.prevRot.w);
-      const qb = new THREE.Quaternion(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
-      m.quaternion.copy(qa.slerp(qb, alpha));
+      _qa.set(p.prevRot.x, p.prevRot.y, p.prevRot.z, p.prevRot.w);
+      _qb.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
+      m.quaternion.copy(_qa.slerp(_qb, alpha));
     }
     // arma recolhida do chão (saque): some
     if (this.propMeshes.size > sim.props.length) {
