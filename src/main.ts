@@ -34,7 +34,7 @@ import { LESSONS, lessonById } from './game/lessons.ts';
 import { heightAt } from './sim/world/terrain.ts';
 import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
-import { Menu, previewFrame, type Settings } from './ui/menu.ts';
+import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
 import { Hud } from './ui/hud.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
@@ -564,6 +564,10 @@ async function boot() {
   };
   const ensureNet = (s: Settings): NetClient | null => {
     if (net && !net.closed) return net;
+    if (noRoomServerHere(s.server)) {
+      menu.setLobby(null, 'Esta página não tem servidor de salas. Abra o jogo pelo endereço que quem hospeda passou (ex.: http://192.168.0.10:8787) ou preencha o campo Servidor.');
+      return null;
+    }
     let url: string | null;
     try { url = netUrl(s); } catch { url = null; }
     if (!url) {
@@ -608,7 +612,8 @@ async function boot() {
       if (scene !== 'menu') { if (c.dropped && retry >= 0) scheduleRetry(); return; }
       net = null;
       const addr = s.server.trim();
-      menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
+      // o servidor recusou (versão diferente) e fechou: fica o motivo, não "a conexão caiu"
+      menu.setLobby(null, c.error && c.connected ? c.error : c.connected ? 'A conexão com o servidor caiu. Crie ou entre na sala de novo.' : addr
         ? `Não consegui falar com o servidor ${addr}. Confira o endereço e se o servidor de quem hospeda está ligado.`
         : 'Não tem servidor neste endereço. Preencha o campo Servidor com o endereço que quem hospeda passou (ex.: 192.168.0.10:8787).');
     };
@@ -647,7 +652,7 @@ async function boot() {
     if (!c) return;
     menu.setLobby(null, 'Conectando…');
     const mode = (['duel', 'team', 'br'].includes(s.netMode) ? s.netMode : 'duel') as NetMode;
-    c.create({ mode, difficulty: s.difficulty, teamSize: Number(s.teamSize) || 4, count: 16 }, s.loadout);
+    c.create({ mode, difficulty: s.difficulty, teamSize: Number(s.teamSize) || 4, count: 16, horses: s.horses !== 'off' }, s.loadout);
   };
   menu.onNetJoin = (s, code) => {
     if (!/^[A-Z]{4}$/.test(code)) { menu.setLobby(null, 'O código tem quatro letras.'); return; }
@@ -661,6 +666,8 @@ async function boot() {
   menu.onNetStart = () => net?.send({ t: 'start' });
   menu.onNetTeam = () => { const l = net?.lobby; const me = l?.players[l.you]; if (me) net!.send({ t: 'team', team: me.team ? 0 : 1 }); };
   menu.onNetLeave = () => { net?.close(); net = null; menu.setLobby(null); };
+  menu.onNetReady = (on) => net?.setReady(on);
+  menu.onNetLoadout = (lo) => net?.setLoadout(lo);
   /** O servidor mandou montar a partida: mesma cfg (seed, assentos) que ele e os outros usam. */
   const startOnline = async (cfg: MatchCfg) => {
     scene = cfg.mode === 'team' ? 'team' : cfg.mode === 'br' ? 'br' : 'duel';
@@ -694,7 +701,9 @@ async function boot() {
     if (c.catching) netCatchEl.textContent = `${c.catchKind === 'volta' ? 'Reconectando' : 'Alcançando a partida'}… ${Math.floor(c.catchProgress * 100)}%`;
     netEl.classList.remove('hidden');
     netEl.classList.toggle('warn', bad);
-    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? c.code}</b>${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
+    // atraso: ida e volta medida + fila do servidor + pré-carga (o que separa o clique do golpe na tela)
+    const d = c.delayMs, ping = d < 0 ? '' : ` · atraso ${d} ms`;
+    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? c.code}</b>${ping}${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
       + (bad ? `<br>Esta partida divergiu do servidor no passo ${c.desyncAt}: o que você vê pode não ser o que os outros veem. Recarregue a página (Ctrl+F5) e entre de novo.` : '') + note;
   };
 
@@ -1342,7 +1351,9 @@ async function boot() {
     tv = null;
     if (hud.visible) {
       const ch = m.cfg.champion ? championById(m.cfg.champion) : undefined;
-      const diff = m.cfg.mode !== 'duel' ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
+      // online: o adversário humano não tem dificuldade (antes aparecia "Ana · Escudeiro")
+      const humanFoe = !!m.cfg.seats && !!m.foe && m.seatKnights.includes(m.foe);
+      const diff = m.cfg.mode !== 'duel' || humanFoe ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
       hud.update(dt, camK, scene === 'br' || scene === 'team' ? brFoe(camK) : m.foe, diff);
       let shown = false, lx = 0, ly = 0;
       const markId = m.lockTarget >= 0 ? m.lockTarget : bowTrack;

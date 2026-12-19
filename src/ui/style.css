@@ -447,6 +447,13 @@ label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-c
 .panel .n-players .team { font-style: normal; }
 .panel .n-players .team.t0 { color: #c0412f; }
 .panel .n-players .team.t1 { color: #5a7fc9; }
+.panel .n-players .n-ok { display: inline-block; width: 1.1em; text-align: center; color: var(--faint); }
+.panel .n-players li.ready .n-ok { color: #7fae5a; }
+.panel .n-players .ping { font-style: normal; color: var(--faint); }
+.panel .n-players .ping.slow { color: #d9a441; }
+.panel .n-copy { font-size: 13px; padding: 5px 12px; margin-left: 10px; vertical-align: middle; letter-spacing: 0.04em; }
+.panel .go.quiet.on { border-color: #7fae5a; color: #cfe3bd; }
+.panel .n-pages { color: #d9a441; font-style: italic; }
 /* estado do online (erros, "conectando…"): preso no alto do painel, visível mesmo rolado, e quebra a linha */
 .panel .n-status { position: sticky; top: -22px; z-index: 2; margin: 8px 0; padding: 8px 12px; color: var(--ink); font-style: italic;
   white-space: normal; overflow-wrap: anywhere; background: rgba(28,10,9,0.96); border-left: 2px solid var(--blood-hi); box-shadow: 0 6px 16px rgba(0,0,0,0.6); }

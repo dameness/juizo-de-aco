@@ -9,12 +9,15 @@ const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 export class WsConn {
   private buf: Buffer = Buffer.alloc(0);
   private closed = false;
+  /** hora (performance.now) do último byte recebido: mensagem, pong ou qualquer quadro */
+  lastRx = performance.now();
   onMessage: (text: string) => void = () => {};
   onClose: () => void = () => {};
   readonly sock: Duplex;
-  constructor(sock: Duplex) {
+  constructor(sock: Duplex, head?: Buffer) {
     this.sock = sock;
-    sock.on('data', (d: Buffer) => { this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d; this.parse(); });
+    if (head?.length) this.buf = Buffer.from(head);
+    sock.on('data', (d: Buffer) => { this.lastRx = performance.now(); this.buf = this.buf.length ? Buffer.concat([this.buf, d]) : d; this.parse(); });
     sock.on('close', () => this.finish());
     sock.on('error', () => this.finish());
   }
@@ -25,6 +28,13 @@ export class WsConn {
     if (this.closed) return;
     const payload = Buffer.from(text, 'utf8');
     this.sock.write(Buffer.concat([header(0x1, payload.length), payload]));
+  }
+
+  /** Ping do protocolo: o navegador responde sozinho (sem depender do JavaScript da página, que numa aba escondida pode
+   *  rodar uma vez por minuto); a resposta atualiza `lastRx`. */
+  ping() {
+    if (this.closed) return;
+    try { this.sock.write(header(0x9, 0)); } catch { /* caiu */ }
   }
 
   close() {
@@ -39,6 +49,9 @@ export class WsConn {
     this.closed = true;
     this.onClose();
   }
+
+  /** Lê o que já está no buffer (quadros que chegaram junto com o upgrade). */
+  drain() { this.parse(); }
 
   private parse() {
     while (this.buf.length >= 2) {
@@ -67,7 +80,8 @@ function header(op: number, len: number): Buffer {
 }
 
 /** Aceita o upgrade para WebSocket (true) ou recusa (false). */
-export function acceptUpgrade(req: IncomingMessage, sock: Duplex): WsConn | null {
+/** head: o que já veio grudado no pedido de upgrade (um cliente que manda o primeiro quadro sem esperar o 101; antes se perdia). */
+export function acceptUpgrade(req: IncomingMessage, sock: Duplex, head?: Buffer): WsConn | null {
   const key = req.headers['sec-websocket-key'];
   if (typeof key !== 'string' || (req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
     sock.end('HTTP/1.1 400 Bad Request\r\n\r\n');
@@ -76,5 +90,7 @@ export function acceptUpgrade(req: IncomingMessage, sock: Duplex): WsConn | null
   const accept = createHash('sha1').update(key + GUID).digest('base64');
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   (sock as { setNoDelay?: (v: boolean) => void }).setNoDelay?.(true);
-  return new WsConn(sock);
+  const ws = new WsConn(sock, head);
+  if (head?.length) queueMicrotask(() => ws.drain());
+  return ws;
 }
