@@ -89,6 +89,18 @@ describe('cavalos', () => {
     sim.dispose();
   });
 
+  it('quem está nos quadros invulneráveis da cambalhota escapa do atropelo (só é empurrado)', async () => {
+    const { sim, ik } = await setup();
+    const foe = sim.addKnight({ x: 1.4, y: 0, z: 26 }, Math.PI, 'mail', 'Alvo');
+    const ins = [ik, neutralInput(Math.PI)];
+    run(sim, ins, 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    ik.moveZ = 1;
+    const ev = run(sim, ins, 260, () => { ik.buttons = BTN.JOG | BTN.SPRINT; foe.invulnerable = true; });
+    expect(ev.some((e) => e.type === 'horse' && e.what === 'trample')).toBe(false);
+    expect(foe.hp).toBe(100);
+    sim.dispose();
+  });
+
   it('Espaço empina; as patas derrubam quem está logo à frente', async () => {
     const { sim, h, ik } = await setup();
     const foe = sim.addKnight({ x: 1.4, y: 0, z: 1.7 }, Math.PI, 'gambeson', 'Alvo');
@@ -316,6 +328,19 @@ describe('cavalos na partida', () => {
       expect(Math.abs(h.pos.x)).toBeLessThan(62);
       expect(Math.abs(h.pos.z)).toBeLessThan(34);
     }
+    m.dispose();
+  });
+
+  it('na liça o bot acerta o golpe na passagem (arma antes de chegar, do lado do alvo)', async () => {
+    const { Match } = await import('../src/game/match.ts');
+    const m = await Match.create({ mode: 'duel', seed: 5, loadout: 'duelist', foe: 'duelist', difficulty: 'campeao', ai: 'bot', map: 'tiltyard', mounted: true });
+    const foe = m.sim.knights.find((k) => k !== m.player)!;
+    let hits = 0;
+    for (let i = 0; i < 60 * 15 && hits === 0; i++) {
+      m.step(neutralInput(m.player!.yaw));
+      for (const e of m.sim.events) if (e.type === 'hit' && e.attacker === foe.id && e.victim === m.player!.id) hits++;
+    }
+    expect(hits).toBeGreaterThan(0);
     m.dispose();
   });
 

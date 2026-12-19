@@ -75,9 +75,14 @@ export class RiderBot {
     if (sprint) out.buttons |= BTN.SPRINT;
     // golpe na passagem: mira mais baixo em quem está a pé
     out.pitch = target.mount >= 0 ? 0.4 : -0.15;
-    const reach = 2.6 + this.skill * 0.8;
-    if (this.swingT > 0) { this.swingT--; if (this.swingT > 8) out.buttons |= BTN.ATTACK; }
-    else if (dist < reach && ahead > 0.1 && k.combat.act === 'none') this.swingT = 16;
+    // o armado e o começo do golpe levam ~0,4 s, e a galope isso é 3–4 m: arma antes, senão o golpe sai quando o
+    // alvo já ficou para trás; o corte vem do lado por onde o alvo passa (A/D no primeiro aperto)
+    const reach = 2.6 + this.skill * 0.8 + Math.max(0, h.speed) * (0.18 + 0.15 * this.skill);
+    if (this.swingT > 0) {
+      this.swingT--;
+      if (this.swingT > 8) out.buttons |= BTN.ATTACK;
+      if (this.swingT === 15) out.moveX = -this.side;
+    } else if (dist < reach && ahead > 0.1 && k.combat.act === 'none') this.swingT = 16;
     return out;
   }
 }

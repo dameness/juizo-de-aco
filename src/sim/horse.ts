@@ -282,7 +282,7 @@ export class Horse {
       if (k.dead || k.id === this.rider || k.mount >= 0) continue;
       // as patas de quem monta poupam os aliados dele
       const r = this.rider >= 0 ? this.host.knights[this.rider] : null;
-      if (r && k.isAlly(r)) continue;
+      if ((r && k.isAlly(r)) || k.invulnerable) continue; // aliados, e a cambalhota escapa do coice
       const dx = k.pos.x - fx, dz = k.pos.z - fz;
       if (dx * dx + dz * dz > 1.15 * 1.15 || Math.abs(k.pos.y - this.pos.y) > 1.2) continue;
       vSet(_d, f.x, -0.3, f.z);
@@ -311,7 +311,8 @@ export class Horse {
       const { d, s } = this.segDist(k.pos.x, k.pos.z);
       const r = 0.36 + 0.3;
       if (d > r) continue;
-      if (this.speed > HORSE.trample && s > 0.55 && k.state !== 'down' && !this.trampled.has(k.id) && !k.isAlly(rider)) {
+      // quem rola na hora certa (invulnerável) escapa do atropelo; só é empurrado
+      if (this.speed > HORSE.trample && s > 0.55 && k.state !== 'down' && !k.invulnerable && !this.trampled.has(k.id) && !k.isAlly(rider)) {
         this.trampled.set(k.id, 1.2);
         // joga para a frente e para o lado de onde estava
         const side = (k.pos.x - this.pos.x) * f.z - (k.pos.z - this.pos.z) * f.x;
