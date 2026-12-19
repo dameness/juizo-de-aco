@@ -45,7 +45,7 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 | Mapa | Castelo em ruínas num vale, vila queimada e floresta |
 | Clima | Começa num entardecer cinzento e vira noite de chuva, raios e tochas conforme a zona fecha |
 | Zona | Muralha de fogo fechando rumo ao castelo |
-| Loot | Nasce de gibão com uma adaga; acha espadas e peças de armadura por nível; saqueia os mortos |
+| Loot | Nasce de gibão com uma adaga; acha armas e peças de armadura por nível em baús e no chão; saqueia os mortos pelo painel de inventário (estilo PUBG) |
 | Áudio | Pacotes livres + processamento (variação, voz abafada no elmo, reverb) |
 | Hardware | Presets de Baixo a Ultra. O Baixo precisa dar 60 fps no PC do dono |
 | 1ª entrega | Duelo 1x1 brutal e polido, antes do battle royale |
@@ -85,8 +85,8 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 - Equilíbrio: golpes fortes, chutes e quedas tiram equilíbrio. Zerou, o cavaleiro cai.
 - Controles base (ajuste se achar algo melhor): WASD; Shift corre; Espaço faz cambalhota na direção; botão esquerdo corta
   (segurar carrega; a inclinação da câmera dá a altura do golpe; o lado alterna no combo e segue a tecla de direção); R estoca;
-  botão direito guarda/parry; F troca a empunhadura; Q chuta; botão do meio trava no alvo; E interage, saqueia ou executa;
-  Tab abre o inventário.
+  botão direito guarda/parry; F troca a empunhadura; Q chuta; botão do meio trava no alvo; E interage, abre o baú ou o
+  corpo, pega o item do chão ou executa; I abre o inventário.
 - Sensação (prioridade máxima): hitstop de 40 a 90 ms nos golpes pesados, tremor de câmera, faísca com flash de luz, recuo da
   arma quando resvala, câmera lenta curta em morte e execução, som em camadas. Golpe no elmo deixa zumbido no ouvido e visão
   turva por alguns segundos.
@@ -144,11 +144,26 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 
 ## Battle royale
 - 16 cavaleiros, nascendo na borda do vale.
-- Saque: casas, carroças, armeiros e baús no castelo, e cadáveres (tirar a armadura e a espada do morto).
+- Saque: casas, carroças, armeiros e baús no castelo, e cadáveres (o corpo vira baú: armadura, armas, bolsa, munição e
+  bandagens ficam nele até alguém pegar). Sem tempo de saque: E num baú ou corpo abre o painel na hora; E num item no chão
+  pega direto; I abre o inventário com o que está perto.
 - Espadas: adaga (inicial e usada nas execuções), espada de armas (uma mão, rápida), espada de mão e meia, espada longa,
   montante (lento, longo alcance, decapita). Qualidades: enferrujada, comum e fina (a fina corta melhor e quebra menos).
-- Inventário simples: 5 slots de armadura, 2 espadas + a adaga, e bandagens (estancam o sangramento, mas demoram e deixam
-  o cavaleiro vulnerável).
+- Inventário estilo PUBG, num painel de três colunas: à esquerda o baú/corpo aberto e o que está no chão ao alcance
+  ("Proximidades"); no meio a bolsa de 6 vagas, a munição (flechas, virotes) e as bandagens (estancam o sangramento, mas
+  demoram e deixam o cavaleiro vulnerável); à direita o equipamento: 5 peças de armadura no corpo, armas 1 e 2 e a adaga.
+  - Arrastar entre as colunas move; duplo clique ou botão direito faz o movimento automático (veste ou empunha se for
+    melhor, senão vai para a bolsa); arrastar para a esquerda larga no chão. Trocar põe o item velho onde o novo estava:
+    pegar do chão larga o seu no chão, pegar do baú devolve o seu ao baú. Sem tempo de vestir (só o gesto, 0,5 s).
+  - O que está na bolsa pesa 75% e entra no peso que afeta corrida, fôlego, rolamento e levantar.
+  - Itens largados ficam no chão, visíveis (armas, armadura com a malha da peça, feixes de flechas, virotes e bandagens),
+    e qualquer um pega.
+  - Munição sem a arma dela (flechas sem arco, virotes sem besta) só vai arrastando: o automático, o E e os bots pulam.
+  - Ação recusada avisa o motivo no painel ("Bolsa cheia", "Não cabe aí", "Longe demais", "Já não está aí", "Aljava
+    cheia", "Sem arco: arraste para levar"…).
+  - Com o painel aberto o cavaleiro anda a meia velocidade e não ataca; fecha com E, I, Tab ou Esc, ao apanhar, cair,
+    montar ou se afastar 2,5 m.
+  - Cada ação vai na entrada (InputFrame) e a sim valida: vale igual para jogador, bot e online.
 - Bots usam a mesma interface de InputFrame.
   - IA de BR por utilidade: saquear, ir para a zona, caçar, fugir com pouca vida, entrar na briga dos outros.
   - IA de duelo: lê a guarda e a armadura do inimigo, mira nas frestas, finta, rola e faz parry. A dificuldade muda o tempo
