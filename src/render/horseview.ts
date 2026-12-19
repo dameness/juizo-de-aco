@@ -185,6 +185,16 @@ export class HorsesView {
   /** posição da câmera (para o nível de detalhe) e a distância até onde as mechas finas aparecem (m) */
   cam: THREE.Vector3 | null = null;
   detailDist = 45;
+  /**
+   * Câmera e distância de desenho: o cavalo a mais de 30 m fora da vista (com 6 m de folga, para a sombra que entra
+   * na tela) ou além da distância sai da cena e não é animado nesse quadro (sem as ~50 matrizes de ossos por cavalo
+   * nem a conta da passada). Volta já posado no quadro em que reaparece.
+   */
+  camera: THREE.Camera | null = null;
+  drawDist = Infinity;
+  private readonly frustum = new THREE.Frustum();
+  private readonly pv = new THREE.Matrix4();
+  private readonly cullSph = new THREE.Sphere();
   private entries: Entry[] = [];
   private readonly skeletons: THREE.Skeleton[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
@@ -608,12 +618,28 @@ export class HorsesView {
   sync(sim: Sim, alpha: number, t: number) {
     while (this.entries.length < sim.horses.length) this.entries.push(this.build(sim.horses[this.entries.length]));
     const pose = { hip: 0, knee: 0, fet: 0 };
+    const viewCam = this.camera;
+    if (viewCam) {
+      viewCam.updateMatrixWorld();
+      this.pv.multiplyMatrices(viewCam.projectionMatrix, viewCam.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.pv);
+    }
     for (const e of this.entries) {
       const h = e.h;
       const dt = e.lastT < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, t - e.lastT));
       e.lastT = t;
       const lp = (a: number, b: number) => a + (b - a) * alpha;
       e.root.position.set(lp(h.prevPos.x, h.pos.x), lp(h.prevPos.y, h.pos.y), lp(h.prevPos.z, h.pos.z));
+      if (viewCam) {
+        this.cullSph.center.set(e.root.position.x, e.root.position.y + 1.2, e.root.position.z);
+        this.cullSph.radius = 3 + 6;
+        // a câmera ainda é a do quadro anterior: perto (30 m) sempre anima, senão um giro rápido mostraria o cavalo
+        // um quadro atrasado
+        const d2 = viewCam.position.distanceToSquared(e.root.position);
+        const shown = d2 < this.drawDist * this.drawDist && (d2 < 30 * 30 || this.frustum.intersectsSphere(this.cullSph));
+        if (!shown) { if (e.root.parent) e.root.removeFromParent(); continue; }
+        if (!e.root.parent) this.group.add(e.root);
+      }
       let dy = h.yaw - h.prevYaw;
       if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU;
       e.root.rotation.y = h.prevYaw + dy * alpha;

@@ -36,6 +36,8 @@ export class Fires {
     const a = instancedBufferAttribute(attrA, 'vec4') as any;
     const b = instancedBufferAttribute(attrB, 'vec4') as any;
     const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+    // aditivo não depende da ordem: as duas faces num draw call só (transparente de dois lados desenhava duas vezes)
+    mat.forceSinglePass = true;
     const ember = b.w;
     const seed = a.w;
     const life = fract(time.mul(b.z).add(seed));

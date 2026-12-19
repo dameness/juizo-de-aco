@@ -78,6 +78,7 @@ export class Fx {
     this.waveGeo = new THREE.RingGeometry(0.2, 1, 24, 1, Math.PI / 2 - 0.96, 1.92);
     this.waveMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
     this.waveMat.color.setRGB(1.1, 0.12, 0.04);
+    this.waveMat.forceSinglePass = true; // aditivo: as duas faces num draw call só
     this.waveMat.mrtNode = effectOutputs();
   }
 

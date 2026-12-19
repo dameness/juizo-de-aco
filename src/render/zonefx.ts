@@ -53,6 +53,7 @@ export class FireWall {
     // chamas: aditivas, línguas subindo (ruído rolando para cima), quente embaixo
     {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+      m.forceSinglePass = true; // aditivo não depende da ordem: as duas faces num draw call só (eram dois)
       const wp = ring(-2, WALL_H);
       m.positionNode = wp;
       // de perto a cortina cobre a tela inteira e as camadas aditivas estouram no branco: apaga o que está a poucos metros

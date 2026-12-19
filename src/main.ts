@@ -154,6 +154,8 @@ class Views {
     this.arrows = new ArrowsView(gfx.scene);
     this.horses = new HorsesView(gfx.scene);
     this.horses.cam = gfx.camera.position;
+    this.horses.camera = gfx.camera;
+    this.horses.drawDist = pr.drawDistance;
     this.horses.detailDist = 45 * pr.lodBias;
     this.fx = new Fx(gfx);
     this.gore = new Gore(gfx, w.statics);
@@ -173,6 +175,7 @@ class Views {
     if (this.terrain) this.terrain.lodBias = pr.lodBias;
     if (this.trees) { this.trees.nearDist = 30 + 70 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
     this.horses.detailDist = 45 * pr.lodBias;
+    this.horses.drawDist = pr.drawDistance;
     // luzes pontuais: a da muralha de fogo sai no Mínimo, o clarão das faíscas no Baixo e no Mínimo (apagadas, pesariam
     // em todo pixel)
     const lights = pr.maxPointLights > 0;
