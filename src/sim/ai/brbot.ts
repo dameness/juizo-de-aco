@@ -5,10 +5,10 @@ import { BTN, type InputFrame } from '../input.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { WEAPONS } from '../data.ts';
 import { Rng } from '../rng.ts';
-import { DuelBot, type Difficulty } from './duelist.ts';
+import { DuelBot, rangedPick, type Difficulty } from './duelist.ts';
 import { executable } from '../combat/execution.ts';
 import { corpseItems, lootValue, weaponScore } from '../br/loot.ts';
-import { isRanged, rangedSlot } from '../knight/equipment.ts';
+import { isRanged } from '../knight/equipment.ts';
 import { LOOT } from '../data.ts';
 import { Obstacles } from '../world/obstacles.ts';
 import type { Knight } from '../knight/knight.ts';
@@ -175,7 +175,7 @@ export class BrBot {
         const ty = e.swords[i]?.type;
         return ty === 'staff' ? weaponScore(e.swords[i]) - 260 : isRanged(ty) ? -1 : weaponScore(e.swords[i]);
       };
-      const bow = rangedSlot(e);
+      const bow = rangedPick(e);
       const best = melee(0) >= melee(1) ? 0 : 1;
       const want = bow >= 0 ? bow : e.swords[best] && melee(best) >= 0 ? best : e.dagger ? 2 : -1;
       if (want >= 0 && want !== e.active) out.slot = want;
@@ -210,7 +210,9 @@ export class BrBot {
     // fugir: pouca vida e inimigo mais inteiro perto (ou quem me alveja de longe)
     const danger = foe && fd < 16 ? foe : threat;
     const dd = danger === foe ? fd : td;
-    if (danger && hpF < 0.3 && dd < (danger === foe ? 16 : 45) && dd > 2.2 && danger.hp > k.hp * 1.25 && !executable(danger)) {
+    // no mano a mano final, ou com o fogo quase fechado, não há para onde correr: luta
+    const cornered = br.aliveCount <= 2 || z.next.r < 20;
+    if (danger && !cornered && hpF < 0.3 && dd < (danger === foe ? 16 : 45) && dd > 2.2 && danger.hp > k.hp * 1.25 && !executable(danger)) {
       const dx = k.pos.x - danger.pos.x, dz = k.pos.z - danger.pos.z, d = DM.hypot(dx, dz) || 1;
       // longe do inimigo, mas puxando para dentro do fogo
       const cx = z.cur.x - k.pos.x, cz = z.cur.z - k.pos.z, cd = DM.hypot(cx, cz) || 1;
@@ -220,7 +222,7 @@ export class BrBot {
     }
     // lutar: inimigo colado, alguém me atacando, ou alvo executável perto
     // arqueiro com flechas luta de longe (com linha livre)
-    const ranged = rangedSlot(k.eq) >= 0;
+    const ranged = rangedPick(k.eq) >= 0;
     const fightR = ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
     if (foe && (fd < fightR || (foe && executable(foe) && fd < 9)) && !(inside < -4 && fd > 2.5)) { this.targetId = foe.id; set('fight'); return; }
     if (attacker && !attacker.dead && k.distanceTo(attacker) < 9) { this.targetId = attacker.id; set('fight'); return; }

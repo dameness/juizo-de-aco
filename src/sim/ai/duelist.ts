@@ -114,6 +114,8 @@ export class DuelBot {
   private shotErr = { yaw: 0, pitch: 0 };
   private shootCd = 0;
   lastTech = '';
+  /** o alvo tem arco, besta ou cajado carregado na mão: encurta a distância correndo */
+  private shooter = false;
 
   /** `style` fixa o jeito de lutar (campeões do torneio); sem ele, a seed sorteia. */
   constructor(k: Knight, diff: Difficulty | DiffDef, seed: number, style?: Partial<BotStyle>) {
@@ -159,6 +161,7 @@ export class DuelBot {
     if (!target || k.dead) { out.lockTarget = -1; return out; }
     if (target.id !== this.targetId) { this.targetId = target.id; for (const s of this.snaps) Object.assign(s, newSnap()); this.threatKey = -1; this.plan = null; }
     this.record(target);
+    this.shooter = !target.dead && target.combat.ranged && ammoOf(target.eq, target.eq.weapon) > 0;
     const dx = target.pos.x - k.pos.x, dz = target.pos.z - k.pos.z;
     const dist = DM.hypot(dx, dz);
     const yawTo = DM.atan2(dx, dz);
@@ -258,7 +261,8 @@ export class DuelBot {
     const lowStamina = k.stamina < 26;
     // sangrando forte: recua e enfaixa quando tiver espaço
     const wantsBandage = k.bleed > 1.2 && k.eq.bandages > 0 && k.hp > 12;
-    if (wantsBandage && ready) {
+    // de frente para um arco (besta, cajado) carregado, recuar só dá mais tiros: enfaixa depois, agora vai para cima
+    if (wantsBandage && ready && !this.shooter) {
       const safe = dist > theirReach + 1.0 && !ATTACKS.has(s.act);
       if (safe) { out.buttons |= BTN.BANDAGE; this.plan = null; this.mode = 'watch'; return out; }
       this.move(out, dist, theirReach + 2.2, yawTo, 0.7);
@@ -371,7 +375,8 @@ export class DuelBot {
       return ms >= 0;
     }
     if (!holding) {
-      if (dist > 6.5 && c.act === 'none' && e.active !== bowSlot && swap) { out.slot = bowSlot; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
+      const pick = rangedPick(e);
+      if (dist > 6.5 && c.act === 'none' && pick >= 0 && e.active !== pick && swap) { out.slot = pick; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
       return false;
     }
     const R = k.host.world.radius;
@@ -708,7 +713,7 @@ export class DuelBot {
     }
     out.moveZ = clamp(mz, -1, 1);
     out.moveX = out.moveX || clamp(mx, -1, 1);
-    if (dist > 7 && err > 0) out.buttons |= BTN.SPRINT;
+    if ((dist > 7 || (this.shooter && dist > 2.6 && !this.k.combat.ranged)) && err > 0) out.buttons |= BTN.SPRINT;
   }
 }
 
@@ -722,6 +727,17 @@ export function meleeSlot(e: Equipment, dagger: boolean): number {
     if (w && !isRanged(w.type) && WEAPONS[w.type].tier > bt) { bt = WEAPONS[w.type].tier; best = i; }
   }
   return best >= 0 ? best : dagger && e.dagger ? 2 : -1;
+}
+/** Slot da arma de tiro que vale (re)empunhar: com munição; o cajado, se não está na mão, só com essência para três
+ *  brasas (senão o bot troca para ele, lança uma, volta para a espada e repete a cada dois segundos). -1 = nenhuma. */
+export function rangedPick(e: Equipment): number {
+  for (let i = 0; i < 2; i++) {
+    const w = e.swords[i];
+    if (!w || !isRanged(w.type) || ammoOf(e, w) <= 0) continue;
+    if (w.type === 'staff' && i !== e.active && e.essence < SPELL.ember.cost * 3) continue;
+    return i;
+  }
+  return -1;
 }
 /** Ângulo de tiro (rad) para acertar um ponto a `x` m na horizontal e `y` m acima com velocidade `v` (trajetória baixa). */
 export function ballistic(v: number, x: number, y: number): number {
