@@ -629,3 +629,24 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
 - Troca de arma (1/2/3): a mão busca a arma nova no cinto (adaga, uma mão) ou no ombro (duas mãos) e sobe para a guarda.
 - A adaga mais para fora do corpo aparava sem querer o fim do corte de quem está à frente (teste do combo): fica a 15 cm
   do centro. 294 testes.
+
+## Saque estilo PUBG e achados da segunda crítica
+- Corrigidos antes: seta do jogador no minimapa e seta da zona apontavam para trás; a prévia da classe trocava a besta pela
+  adaga quando o outro chegava perto (bot da prévia não troca de arma); gráficos começam no Baixo e só descem (chave nova
+  `juizo.preset.v2`, a escolha antiga foi zerada); replay do duelo a cavalo lia o índice de um quadro no outro e travava.
+- Saque: E num baú/corpo abre o painel na hora (sem tempo de saque); I abre o inventário com o que está perto; E num item
+  no chão pega direto. Painel com três colunas: proximidades (baú/corpo e "No chão"), bolsa de 6 + munição e bandagens,
+  equipamento (armadura como corpo, armas 1 e 2, adaga). Arrastar entre colunas; duplo clique/botão direito faz o movimento
+  automático; arrastar para a esquerda larga. O item trocado vai para onde o novo estava. Sem tempo de vestir (só 0,5 s de
+  gesto). Aberto, anda a meia velocidade e não ataca; fecha com E/I/Tab/Esc, golpe, queda, montaria ou ao se afastar 2,5 m.
+- Corpos viram baú; armadura e armas ficam no corpo até alguém pegar. Itens largados ficam no chão visíveis (armas como
+  antes, armadura com a malha da peça, flechas/virotes/bandagens em feixes), no máximo 48.
+- Cada ação vai no InputFrame e a sim valida (alcance, linha livre, encaixe); protocolo online v4; hash inclui o inventário.
+  Bots usam as mesmas ações, uma por vez com pausa de 0,35–0,6 s. Testes em inventario.test.ts.
+- Crítica 2: liça com o boneco a 26 m, marcador, painel de instruções e Tab até 45 m montado (Tab com arco/besta/cajado só
+  pegava até 14 m); duelo a cavalo não trava mais de frente (cavalo vira a cabeça e passa; bot sai de lado); cavalo não
+  atravessa cerca; mensagem de desarme com o nome da arma; lição "Primeiros passos" exige A/D; tela de fim do BR sem HUD por
+  baixo e vencedor contando "1 de pé"; S+clique com o nome certo por arma; brasa maior; rodapé com a data da versão;
+  Escudeiro anda até você, ataca menos, quase não agarra e nunca executa quem está de pé.
+- Pendentes: peso da bolsa; flechas pegas sem arco; aviso quando a bolsa está cheia; DESIGN.md descreve o inventário antigo;
+  lança montada segurada de lado (animação); a chapa do chapéu de ferro "bico laranja" não se repetiu nos prints.
