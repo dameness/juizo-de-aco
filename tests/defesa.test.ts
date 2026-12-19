@@ -158,4 +158,21 @@ describe('defesa', () => {
     expect(p.v.eq.weapon!.loaded).toBeFalsy();
     p.sim.dispose();
   });
+
+  it('atordoado logo depois de aparado: o tempo de aberto corre junto (não soma)', async () => {
+    const d = await pair(1.6);
+    let parryAt = -1, freeAt = -1;
+    for (let i = 0; i < 200 && freeAt < 0; i++) {
+      d.ia.buttons = i < 3 ? BTN.ATTACK : 0;
+      d.iv.buttons = i >= 22 && parryAt < 0 ? BTN.GUARD : 0;
+      if (parryAt >= 0 && i === parryAt + 12) { d.a.stun = 0.6; d.a.combat.interrupt(); }
+      d.sim.step([d.ia, d.iv]);
+      if (parryAt < 0 && d.sim.events.some((e) => e.type === 'parry')) parryAt = i;
+      if (parryAt >= 0 && i > parryAt + 12 && d.a.combat.act === 'none' && d.a.stun <= 0) freeAt = i;
+    }
+    expect(parryAt).toBeGreaterThan(0);
+    // aparado 0,75 s (45 passos) + pausa do impacto; o atordoamento de 0,6 s acaba antes
+    expect(freeAt - parryAt).toBeLessThan(56);
+    d.sim.dispose();
+  });
 });

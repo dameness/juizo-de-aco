@@ -337,7 +337,7 @@ export class Combat {
         // caído, o aparo acabou (senão volta de pé ainda na pose de aparado)
         if (k.state !== 'stand' && this.act === 'parried') this.end();
         this.guard = false;
-      }
+      } else if (this.act === 'parried' && (this.t += DT) >= this.dur) this.end(); // atordoado, o tempo de aberto corre (não soma ao atordoamento)
       this.handAssist = 0;
       this.torsoYaw = this.torsoPitch = this.lunge = 0;
       // a mão esquerda solta o que segurava (agarrão, corda) em vez de ficar estendida no ar
