@@ -31,7 +31,7 @@ import { LESSONS, lessonById } from './game/lessons.ts';
 import { heightAt } from './sim/world/terrain.ts';
 import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
-import { Menu, type Settings } from './ui/menu.ts';
+import { Menu, previewFrame, type Settings } from './ui/menu.ts';
 import { Hud } from './ui/hud.ts';
 import { KeyHints, BOW_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
@@ -544,7 +544,7 @@ async function boot() {
     try { url = netUrl(s); } catch { url = null; }
     if (!url) {
       menu.setLobby(null, location.protocol === 'https:' && s.server
-        ? 'Esta página é https e o navegador não deixa ela falar com ws://. Abra o jogo pelo endereço do servidor (http://IP:8787).'
+        ? 'Por esta página o navegador não deixa entrar em salas. Abra o jogo pelo endereço que quem hospeda passou (ex.: http://192.168.0.10:8787).'
         : 'Endereço do servidor inválido.');
       return null;
     }
@@ -585,8 +585,8 @@ async function boot() {
       net = null;
       const addr = s.server.trim();
       menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
-        ? `Não consegui falar com o servidor ${addr}. Confira o endereço e se o npm run server está rodando lá.`
-        : 'Não tem servidor neste endereço. Preencha o campo Servidor (ex.: 192.168.0.10:8787) ou abra o jogo pelo endereço que o npm run server mostra.');
+        ? `Não consegui falar com o servidor ${addr}. Confira o endereço e se o servidor de quem hospeda está ligado.`
+        : 'Não tem servidor neste endereço. Preencha o campo Servidor com o endereço que quem hospeda passou (ex.: 192.168.0.10:8787).');
     };
     return c;
   };
@@ -1037,7 +1037,7 @@ async function boot() {
   const aimDir = new THREE.Vector3();
   const bowM = { x: 0, y: 0, z: 0 }, bowAng = { yaw: 0, pitch: 0 };
   const aimHit: AimHit = { t: 0, knight: null, onTarget: false };
-  let menuYaw = 2.4, menuSnap = true;
+  let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
   const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
@@ -1140,11 +1140,14 @@ async function boot() {
         const dx = pb.x - pa.x, dz = pb.z - pa.z;
         // quase de lado: o parceiro fica à esquerda, atrás do painel, e o cavaleiro da classe aparece inteiro
         const want = Math.atan2(dx, dz) + 1.3 + Math.sin(t * 0.11) * 0.18;
-        camV.set(pa.x, a.pos.y + 1.8, pa.z); // olhar acima da cabeça: o cavaleiro fica abaixo da ficha
-        if (menuSnap) { menuYaw = want; mid.copy(camV); menuSnap = false; }
+        // enquadra o cavaleiro inteiro entre o pé da ficha da classe e o pé da tela (janela baixa: afasta a câmera)
+        const fr = previewFrame(menu.previewBottom(), gfx.camera.fov);
+        camV.set(pa.x, a.pos.y + fr.lookY, pa.z);
+        if (menuSnap) { menuYaw = want; mid.copy(camV); menuD = fr.dist; menuSnap = false; }
         menuYaw += wrapAngle(want - menuYaw) * (1 - Math.exp(-dt * 0.9));
         mid.lerp(camV, 1 - Math.exp(-dt * 4));
-        const d = 3.3, side = Math.tan(THREE.MathUtils.degToRad(gfx.camera.fov) / 2) * gfx.camera.aspect * d * 0.7;
+        menuD += (fr.dist - menuD) * (1 - Math.exp(-dt * 4));
+        const d = menuD, side = Math.tan(THREE.MathUtils.degToRad(gfx.camera.fov) / 2) * gfx.camera.aspect * d * 0.7;
         const r = camV.set(Math.cos(menuYaw), 0, -Math.sin(menuYaw));
         orbit.yaw = menuYaw; orbit.pitch = 0.04; orbit.dist = d;
         env.fillBoost = 1.8;
@@ -1391,6 +1394,7 @@ async function boot() {
       const L = m.lesson, i = LESSONS.indexOf(L.def), last = i === LESSONS.length - 1;
       const wait = L.done ? L.t - L.doneAt : 0;
       lessonHud.update(L, L.done && !last ? 3.5 - wait : -1);
+      if (L.done && scene === 'lesson' && !shot) menu.lessonDone(L.def.id);
       if (scene === 'lesson' && L.done && !lessonNext && !shot && wait > (last ? 6 : 3.5)) {
         lessonNext = true;
         if (last) void toMenu(); else void startLesson(LESSONS[i + 1].id);

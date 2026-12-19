@@ -6,6 +6,14 @@ export const TEAM_NAMES = ['Vermelhos', 'Azuis'];
 /** Posição de tela (px) da cabeça de um cavaleiro, ou null se fora da tela/atrás da câmera. */
 export type HeadOnScreen = (id: number) => { x: number; y: number; dist: number } | null;
 
+/** Margem das bordas e faixa de baixo (vida, fôlego, arma) onde a marca não entra: ali só taparia o HUD. */
+const EDGE = 12, HUD_BOTTOM = 150;
+
+/** A marca de um aliado nesse ponto da tela deve aparecer? (dentro da tela e fora da faixa do HUD de baixo) */
+export function markVisible(x: number, y: number, w: number, h: number): boolean {
+  return Number.isFinite(x) && Number.isFinite(y) && x >= EDGE && x <= w - EDGE && y >= EDGE && y <= h - HUD_BOTTOM;
+}
+
 export class TeamHud {
   readonly root: HTMLDivElement;
   private readonly score: HTMLDivElement;
@@ -39,9 +47,11 @@ export class TeamHud {
     if (p) for (const k of m.sim.knights) {
       if (k === p || k.dead || k.team !== p.team) continue;
       const s = head(k.id);
-      if (!s || s.dist > 45) continue;
+      if (!s || s.dist > 45 || !markVisible(s.x, s.y - 26, innerWidth, innerHeight)) continue;
       const el = this.marks[n] ?? this.mark();
-      el.style.transform = `translate(${s.x.toFixed(0)}px, ${(s.y - 26).toFixed(0)}px)`;
+      // o losango gira DEPOIS de ir para o lugar (com a propriedade `rotate` do CSS o deslocamento girava junto
+      // e as marcas iam parar no canto de baixo à esquerda, em cima do HUD)
+      el.style.transform = `translate(${s.x.toFixed(0)}px, ${(s.y - 26).toFixed(0)}px) rotate(45deg)`;
       el.style.opacity = String(Math.max(0.35, 1 - s.dist / 50));
       el.classList.remove('hidden');
       n++;

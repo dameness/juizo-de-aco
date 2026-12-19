@@ -213,6 +213,8 @@ export class KeyHints {
     r.className = 'hidden';
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
+    // janela mudou de tamanho: mede de novo na próxima atualização
+    addEventListener('resize', () => { this.key = ''; this.t = 0; });
   }
 
   hide() { this.key = ''; this.t = 0; this.root.classList.add('hidden'); this.root.innerHTML = ''; }
@@ -233,7 +235,27 @@ export class KeyHints {
       html += `<div class="kh${r.hot ? ' hot' : r.off ? ' off' : ''}"><span>${esc(r.t)}</span><b class="keys">${keyHtml(r.k)}</b></div>`;
     }
     this.root.innerHTML = html;
+    this.fit();
   }
+
+  /** Janela baixa (ex.: 1024×576): encolhe o painel inteiro para caber, em vez de cortar as últimas linhas. */
+  private fit() {
+    const r = this.root;
+    r.style.maxHeight = '';
+    r.style.removeProperty('--khs');
+    if (r.classList.contains('hidden')) return;
+    const avail = parseFloat(getComputedStyle(r).maxHeight);
+    const s = fitScale(r.scrollHeight, avail);
+    if (s >= 1) return;
+    r.style.maxHeight = 'none';
+    r.style.setProperty('--khs', s.toFixed(3));
+  }
+}
+
+/** Escala do painel de teclas: 1 se a altura natural cabe no espaço, senão encolhe até caber (não abaixo de 0,6). */
+export function fitScale(natural: number, avail: number): number {
+  if (!(natural > 0) || !(avail > 0) || natural <= avail) return 1;
+  return Math.max(0.6, avail / natural);
 }
 
 /** Ícone de mouse com o botão aceso (esquerdo, direito ou só o corpo). */

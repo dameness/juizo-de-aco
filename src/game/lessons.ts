@@ -142,6 +142,18 @@ const bandageFoe = attacker(1.4);
 
 export const lessonById = (id: string) => LESSONS.find((l) => l.id === id) ?? null;
 
+/** Chave no navegador das lições já concluídas (lista de ids). */
+export const LESSONS_DONE_KEY = 'juizo.lessons';
+
+/** Lê a lista salva de lições concluídas; ignora lixo e ids que não existem mais. */
+export function parseLessonsDone(raw: string | null): Set<string> {
+  const ids = new Set(LESSONS.map((l) => l.id));
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && ids.has(x)) : []);
+  } catch { return new Set(); }
+}
+
 /** Andamento de uma lição: conta pelos eventos e guarda a dica mais recente. */
 export class LessonRun {
   readonly def: LessonDef;

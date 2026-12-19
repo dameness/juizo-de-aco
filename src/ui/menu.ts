@@ -5,7 +5,7 @@ import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import { DIFFICULTY_ORDER, LOADOUT_INFO } from '../game/match.ts';
 import { PRESETS, type PresetName } from '../render/presets.ts';
 import type { WarnMode } from './hud.ts';
-import { LESSONS } from '../game/lessons.ts';
+import { LESSONS, LESSONS_DONE_KEY, parseLessonsDone } from '../game/lessons.ts';
 import { CHAMPIONS, TOURNEY_CHANCES, type TourneyState } from '../game/tourney.ts';
 import { ladderHtml } from './tourneyui.ts';
 import type { LobbyState } from '../net/client.ts';
@@ -13,7 +13,7 @@ import type { LobbyState } from '../net/client.ts';
 export interface Settings { volume: number; sensitivity: number; invertY: boolean; loadout: string; foe: string; difficulty: Difficulty; warn: WarnMode; /** times: por lado ('4', '6', '8') */ teamSize: string;
   /** guarda: 'auto' segue o golpe sozinha; 'dir' o jogador escolhe o lado com o mouse. keys: painel de teclas à direita ('on'/'off') */ guardMode: string; keys: string;
   /** cavalos soltos no mapa ('on'/'off') */ horses: string;
-  /** câmera: 'livre' (estilo PUBG: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
+  /** câmera: 'livre' (sobre o ombro: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
   /** online: nome, servidor (vazio = o desta página) e modo da sala */ netName: string; server: string; netMode: string }
 const KEY = 'juizo.settings';
 const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'cavaleiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on' };
@@ -24,23 +24,36 @@ export function loadSettings(): Settings {
 function saveSettings(s: Settings) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* modo privado */ } }
 
 const CONTROLS: [string, string][] = [
-  ['W A S D', 'andar: o corpo segue a mira, A/D de lado e S de costas (trota sem gastar fôlego; guardando, passo)'], ['Alt (segurar)', 'olhar em volta sem virar o corpo'], ['V', 'trocar o ombro da câmera'], ['Shift', 'correr'], ['Espaço', 'cambalhota na direção'],
+  ['W A S D', 'andar: o corpo segue a mira, A/D de lado e S de costas (trota sem gastar fôlego; guardando, passo)'],
+  ['Mouse', 'gira a câmera; o corpo encara o centro da tela (na câmera Solta, vira para onde anda e encara a câmera ao golpear)'],
   ['Botão esquerdo', 'cortar (a altura da câmera escolhe alto/meio/baixo; A/D escolhe o lado; segure para carregar). Apertado durante um golpe fica guardado e sai no encaixe do combo'],
+  ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
+  ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
+  ['Espaço', 'cambalhota na direção'],
+  ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'],
+  ['Shift', 'correr'],
+  ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
+  ['Q', 'chute (quebra a guarda)'],
+  ['C', 'agarrar (vence a guarda; golpe no armado vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte golpe, guarda ou Espaço sem parar para se soltar'],
   ['Shift + esquerdo / R', 'investida: correndo, o golpe sai com passo longo e mais força (gasta mais fôlego)'],
   ['Espaço e logo esquerdo / R', 'golpe saindo do rolamento: mais rápido que o normal'],
-  ['Mouse', 'gira a câmera; o corpo encara o centro da tela (na câmera Solta, vira para onde anda e encara a câmera ao golpear)'], ['Roda do mouse', 'aproxima e afasta a câmera'],
   ['S + esquerdo', 'recuo com corte: rola para trás e corta saindo do rolamento'],
+  ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'],
   ['Guarda direcional (opção)', 'com o alvo travado, puxe o mouse para cima, esquerda ou direita: a guarda fica desse lado e o corte sai de lá (sem alvo, a guarda volta a ser automática)'],
-  ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
+  ['F', 'empunhadura das espadas: normal → meia-espada → mordschlag (golpe com o punho da espada, segurando pela lâmina: guarda e pomo martelam). A de uma mão pula a meia-espada'],
+  ['E', 'executar o caído ou atordoado; no battle royale, revistar e saquear'],
+  ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
+  ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'],
+  ['Alt (segurar)', 'olhar em volta sem virar o corpo'],
+  ['V', 'trocar o ombro da câmera'],
+  ['Roda do mouse', 'aproxima e afasta a câmera'],
   ['Machado e maça', 'o clique golpeia; na sequência, o machado desce de cima no 3º golpe e a maça a cada 2º, mais pesados'],
   ['Arco', 'segure o esquerdo para tensionar e solte para atirar (a flecha cai com a distância); direito desiste do tiro; 3 saca a adaga'],
   ['Besta', 'descarregada, o clique recarrega (2,6 s); armada, segure para erguer e solte para disparar. O virote fura a placa'],
-  ['Cajado', 'segure o esquerdo para concentrar a brasa e solte para lançar; R é a repulsão (empurra quem está na frente). Gasta essência, que volta sozinha; sem ela, o cajado é um bordão'], ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
-  ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
-  ['Q', 'chute (quebra a guarda)'],
-  ['C', 'agarrar (vence a guarda; golpe no armado vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte golpe, guarda ou Espaço sem parar para se soltar'], ['F', 'empunhadura das espadas: normal → meia-espada → mordschlag (a de uma mão pula a meia-espada)'], ['E', 'executar o caído ou atordoado; no battle royale, revistar e saquear'], ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
+  ['Cajado', 'segure o esquerdo para concentrar a brasa e solte para lançar; R é a repulsão (empurra quem está na frente). Gasta essência, que volta sozinha; sem ela, o cajado é um bordão'],
   ['E perto do cavalo', 'montar (de novo E desmonta, só devagar). Montado: W/A/S/D leva o cavalo para onde a câmera aponta (trote), Shift galopa (gasta o fôlego do cavalo), Espaço empina e pisoteia; a galope o cavalo atropela quem estiver na frente e o golpe sai com a força do galope'],
-  ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'], ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'], ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'], ['Esc', 'pausa'], ['F3', 'medidor de desempenho'],
+  ['Esc', 'pausa'],
+  ['F3', 'medidor de desempenho'],
 ];
 
 /** Ficha da prévia: proteção, alcance, agilidade, força do golpe (1 a 5) e uma dica de jeito de lutar. */
@@ -60,6 +73,19 @@ const CLASS_SHEET: Record<string, { s: [number, number, number, number]; tip: st
 const SHEET_LABELS = ['Proteção', 'Alcance', 'Agilidade', 'Força'];
 /** Painéis em que a classe escolhida vale (a prévia aparece só neles). */
 const PREVIEW_PANELS = new Set(['duel', 'tourney', 'team', 'online', 'training']);
+
+/**
+ * Câmera da prévia da classe: o cavaleiro (≈1,9 m com o elmo) de pé entre o pé da ficha (`cardBottom`, fração da altura
+ * da tela) e o pé da tela. Devolve a distância da câmera e a altura do ponto olhado acima do chão. `fov` vertical em graus.
+ */
+export function previewFrame(cardBottom: number, fov: number): { dist: number; lookY: number } {
+  const H = 1.9, feet = 0.96;
+  const top = Math.min(0.7, Math.max(0.3, (Number.isFinite(cardBottom) ? cardBottom : 0.44) + 0.03));
+  const view = H / (feet - top); // altura do mundo que cabe na tela, na distância do cavaleiro
+  const dist = Math.min(6.5, Math.max(3, view / (2 * Math.tan((fov * Math.PI) / 360))));
+  const v = dist * 2 * Math.tan((fov * Math.PI) / 360);
+  return { dist, lookY: (0.5 - feet) * -v };
+}
 
 export class Menu {
   readonly root: HTMLDivElement;
@@ -98,11 +124,11 @@ export class Menu {
           <button data-p="duel">Duelo</button>
           <button data-p="tourney">Torneio</button>
           <button data-p="training">Treino</button>
-          <button data-p="options">Opções</button>
-          <button data-p="controls">Controles</button>
           <button data-p="br">Battle royale</button>
           <button data-p="team">Batalha em times</button>
           <button data-p="online">Online</button>
+          <button data-p="options" class="nav-sep">Opções</button>
+          <button data-p="controls">Controles</button>
         </nav>
         <section class="panel" data-panel="duel">
           <h3>Sua armadura e arma</h3>
@@ -111,10 +137,9 @@ export class Menu {
           <div class="cards grid compact">${card('foe', 'random', 'Qualquer um', 'a sorte escolhe')}${lo.map((k) => card('foe', k, LOADOUT_INFO[k].name, '')).join('')}</div>
           <h3>Dificuldade</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, DIFFICULTIES[d].desc)).join('')}</div>
-          <button class="go" data-a="fight">Lutar</button>
           <h3>A cavalo · a liça</h3>
           <p>Os dois montados num campo cercado e largo: galope, investida, atropelo. Mesmo adversário e dificuldade.</p>
-          <button class="go" data-a="horsefight">Lutar a cavalo</button>
+          <div class="row-go stick-go"><button class="go" data-a="fight">Lutar</button><button class="go quiet" data-a="horsefight">A cavalo</button></div>
         </section>
         <section class="panel" data-panel="tourney">
           <h3>Torneio · o pátio</h3>
@@ -126,7 +151,7 @@ export class Menu {
             <h3>Sua armadura e arma (para o torneio todo)</h3>
             <div class="cards grid">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
           </div>
-          <div class="row-go"><button class="go" data-a="tcont">Continuar</button><button class="go" data-a="tnew">Começar</button></div>
+          <div class="row-go stick-go"><button class="go" data-a="tcont">Continuar</button><button class="go" data-a="tnew">Começar</button></div>
         </section>
         <section class="panel" data-panel="br">
           <h3>Battle royale · o vale</h3>
@@ -135,7 +160,7 @@ export class Menu {
           <h3>Dificuldade dos outros</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
           <p class="hint"><kbd>E</kbd> revistar e saquear · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> trocar de arma · <kbd>G</kbd> largar · <kbd>B</kbd> enfaixar · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
-          <button class="go" data-a="br">Entrar no vale</button>
+          <div class="row-go stick-go"><button class="go" data-a="br">Entrar no vale</button></div>
         </section>
         <section class="panel" data-panel="team">
           <h3>Batalha em times · a esplanada do castelo</h3>
@@ -148,12 +173,13 @@ export class Menu {
           <h3>Dificuldade de todos</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
           <p class="hint"><kbd>Tab</kbd> trava só em inimigos · losango vermelho sobre os aliados · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
-          <button class="go" data-a="team">Para a batalha</button>
+          <div class="row-go stick-go"><button class="go" data-a="team">Para a batalha</button></div>
         </section>
         <section class="panel" data-panel="online">
           <h3>Online · salas por código</h3>
-          <p>Um de vocês roda o servidor (<kbd>npm run server</kbd>) e passa o endereço; os outros abrem esse endereço no navegador.
+          <p>Quem hospeda liga o servidor do jogo no próprio PC e passa o endereço aos outros, que abrem esse endereço no navegador.
           Quem cria a sala recebe um código de quatro letras. As vagas que faltarem ficam com bots.</p>
+          <p class="n-status hidden" role="status"></p>
           <div class="n-form">
             <label class="row">Seu nome <input type="text" maxlength="20" data-s="netName" placeholder="Cavaleiro"></label>
             <label class="row">Servidor <input type="text" maxlength="80" data-s="server" placeholder="este endereço"></label>
@@ -174,12 +200,12 @@ export class Menu {
             <ol class="n-players"></ol>
             <div class="row-go"><button class="go" data-a="nstart">Começar</button><button class="go quiet" data-a="nteam">Trocar de time</button><button class="go quiet" data-a="nleave">Sair da sala</button></div>
           </div>
-          <p class="n-status"></p>
         </section>
         <section class="panel" data-panel="training">
           <h3>Treino guiado</h3>
           <p>Lições curtas contra um boneco que segue um roteiro. Ninguém morre de golpe; cada lição mostra o objetivo e o que deu errado.</p>
-          <div class="lessons">${LESSONS.map((l, i) => `<button class="card" data-a="lesson" data-l="${l.id}"><b>${i + 1}. ${l.title}</b><span>${l.keys}</span></button>`).join('')}</div>
+          <div class="lessons">${LESSONS.map((l, i) => `<button class="card" data-a="lesson" data-l="${l.id}"><b>${i + 1}. ${l.title}<i class="ls-ok" title="concluída">✓</i></b><span>${l.keys}</span></button>`).join('')}</div>
+          <p class="hint ls-count"></p>
           <h3>Campo livre</h3>
           <p>Chão de terra, caixas e um boneco que só se defende. Bom para treinar à vontade.</p>
           <button class="go" data-a="train">Entrar</button>
@@ -192,13 +218,13 @@ export class Menu {
           <div class="cards">${(Object.keys(PRESETS) as PresetName[]).map((p) => card('preset', p, PRESETS[p].label, '')).join('')}</div>
           <p class="hint">Mínimo é para PC fraco (sem sombras, resolução menor). Baixo é o alvo de 60 quadros na GPU integrada. Sem escolha salva, o jogo mede e ajusta sozinho, e desce sozinho se ficar abaixo de 30 quadros.</p>
           <h3>Som e mouse</h3>
-          <label class="row">Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"></label>
+          <label class="row">Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"> <output class="vol-v"></output></label>
           <label class="row">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05" data-s="sensitivity"> <output class="sens-v"></output></label>
           <label class="row"><input type="checkbox" data-s="invertY"> Inverter o eixo vertical</label>
           <h3>Aviso de golpe</h3>
           <div class="cards">${card('warn', 'full', 'Completo', 'de onde vem e o anel do tempo do aparo')}${card('warn', 'dir', 'Só a direção', 'a seta, sem o anel')}${card('warn', 'off', 'Desligado', 'só os olhos')}</div>
           <h3>Câmera</h3>
-          <div class="cards">${card('camMode', 'livre', 'Livre (PUBG)', 'o corpo segue a mira, WASD anda de lado e de costas; Alt olha em volta')}${card('camMode', 'solta', 'Solta', 'o cavaleiro vira para onde anda e encara a câmera ao golpear')}${card('camMode', 'classica', 'Clássica', 'o cavaleiro sempre encara a câmera')}</div>
+          <div class="cards">${card('camMode', 'livre', 'Livre (sobre o ombro)', 'o corpo segue a mira, WASD anda de lado e de costas; Alt olha em volta')}${card('camMode', 'solta', 'Solta', 'o cavaleiro vira para onde anda e encara a câmera ao golpear')}${card('camMode', 'classica', 'Clássica', 'o cavaleiro sempre encara a câmera')}</div>
           <h3>Guarda</h3>
           <div class="cards">${card('guardMode', 'auto', 'Automática', 'vai sozinha para a linha do golpe que vem')}${card('guardMode', 'dir', 'Direcional', 'travado no alvo, o mouse escolhe cima, esquerda ou direita')}</div>
           <h3>Painel de teclas</h3>
@@ -234,7 +260,25 @@ export class Menu {
       this.onSettings(this.settings);
     });
     this.refresh();
+    this.showLessons();
     this.open('duel');
+  }
+
+  /** Lições concluídas (salvas no navegador): marcadas com ✓ na lista do Treino. */
+  private readonly lessonsDone = parseLessonsDone((() => { try { return localStorage.getItem(LESSONS_DONE_KEY); } catch { return null; } })());
+
+  /** Uma lição foi concluída: salva e marca na lista (chamar de novo para a mesma não faz nada). */
+  lessonDone(id: string) {
+    if (this.lessonsDone.has(id) || !LESSONS.some((l) => l.id === id)) return;
+    this.lessonsDone.add(id);
+    try { localStorage.setItem(LESSONS_DONE_KEY, JSON.stringify([...this.lessonsDone])); } catch { /* modo privado */ }
+    this.showLessons();
+  }
+
+  private showLessons() {
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-a="lesson"]')) b.classList.toggle('done', this.lessonsDone.has(b.dataset.l!));
+    const n = this.lessonsDone.size;
+    (this.root.querySelector('.ls-count') as HTMLElement).textContent = n ? `${n} de ${LESSONS.length} lições concluídas.` : '';
   }
 
   private click(e: MouseEvent) {
@@ -265,7 +309,7 @@ export class Menu {
     const q = <T extends HTMLElement>(sel: string) => this.root.querySelector(`[data-panel="online"] ${sel}`) as T;
     q('.n-form').classList.toggle('hidden', !!l);
     q('.n-lobby').classList.toggle('hidden', !l);
-    q('.n-status').textContent = status;
+    this.netStatus(status);
     if (!l) return;
     const me = l.players[l.you];
     const modes: Record<string, string> = { duel: 'Duelo', team: `Times, ${l.cfg.teamSize} contra ${l.cfg.teamSize}`, br: `Battle royale, ${l.cfg.count} no vale` };
@@ -277,11 +321,24 @@ export class Menu {
       + `${l.cfg.mode === 'team' ? ` · <i class="team t${p.team}">${p.team ? 'azul' : 'vermelho'}</i>` : ''}${p.host ? ' · anfitrião' : ''}${p.online ? '' : ' · caiu'}</li>`).join('');
     q('[data-a="nstart"]').classList.toggle('hidden', !me?.host);
     q('[data-a="nteam"]').classList.toggle('hidden', l.cfg.mode !== 'team');
-    if (!me?.host) q('.n-status').textContent = status || 'Esperando o anfitrião começar.';
+    if (!me?.host) this.netStatus(status || 'Esperando o anfitrião começar.');
+  }
+
+  /** Linha de estado do online: fica presa embaixo do painel (visível mesmo rolado) e quebra a linha se for longa. */
+  private netStatus(text: string) {
+    const el = this.root.querySelector('[data-panel="online"] .n-status') as HTMLElement;
+    el.textContent = text;
+    el.classList.toggle('hidden', !text);
   }
 
   /** A prévia da classe está na tela (o fundo do menu enquadra o cavaleiro escolhido). */
   previewOn = false;
+  /** Pé da ficha da classe como fração da altura da janela (para a câmera deixar o cavaleiro abaixo dela). */
+  previewBottom(): number {
+    const pv = this.root.querySelector('.preview') as HTMLElement | null;
+    if (!pv || !this.previewOn) return 0.44;
+    return pv.getBoundingClientRect().bottom / Math.max(1, innerHeight);
+  }
   previewLoading(v: boolean) { this.root.querySelector('.preview')?.classList.toggle('loading', v); }
 
   open(panel: string) {
@@ -319,6 +376,8 @@ export class Menu {
     }
     const sv = this.root.querySelector('.sens-v');
     if (sv) sv.textContent = `${Math.round(this.settings.sensitivity * 100)}%`;
+    const vv = this.root.querySelector('.vol-v');
+    if (vv) vv.textContent = `${Math.round(this.settings.volume * 100)}%`;
   }
 
   /** Sensibilidade vinda de fora (pausa): salva e avisa como o controle do menu. */

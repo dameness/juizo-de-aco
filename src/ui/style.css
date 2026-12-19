@@ -43,6 +43,8 @@ nav.main button:hover:not(:disabled) { color: #fff; padding-left: 28px; }
 nav.main button:hover:not(:disabled)::before { width: 18px; background: rgba(184,149,90,0.7); }
 nav.main button.on { color: #fff; padding-left: 30px; text-shadow: 0 0 18px rgba(200,40,30,0.45); }
 nav.main button.on::before { width: 20px; height: 2px; margin-top: -1px; background: var(--blood-hi); box-shadow: 0 0 8px rgba(200,30,20,0.7); }
+/* modos de jogo juntos; Opções e Controles depois, um pouco afastados */
+nav.main button.nav-sep { margin-top: 14px; }
 nav.main button:disabled { color: #4a4540; cursor: default; }
 nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 0; text-transform: none; color: #6b6158; margin-left: 8px; }
 /* moldura com cantos dourados (fica presa à caixa mesmo rolando) */
@@ -57,7 +59,9 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
   border: 1px solid rgba(184,149,90,0.16); box-shadow: 0 24px 70px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,240,220,0.04); }
 .panel { display: none; position: absolute; left: calc(100% + 3vw); top: 7vh; width: min(640px, 50vw); max-height: 86vh; overflow: auto;
   padding: 22px 28px 26px; backdrop-filter: blur(3px); animation: panelin 0.28s ease-out; scrollbar-width: thin; scrollbar-color: rgba(184,149,90,0.35) transparent; }
-#menu.with-preview .panel { width: min(500px, 37vw); }
+/* com a ficha da classe à direita: o painel termina antes dela (nunca por cima) */
+#menu.with-preview .panel { width: min(500px, 37vw, calc(100vw - min(420px, 38vw) - 3vw - 4vw - min(290px, 24vw) - 1.5vw)); }
+#menu.with-preview .cards.grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 @keyframes panelin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .panel.on { display: block; }
 .panel h3 { display: flex; align-items: center; gap: 12px; font-family: var(--font); font-size: 13px; font-weight: 400; letter-spacing: 0.24em; text-transform: uppercase; color: #a8987f; margin: 20px 0 9px; }
@@ -87,7 +91,7 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
 .go:hover { filter: brightness(1.15); box-shadow: inset 0 1px 0 rgba(255,200,180,0.3), 0 6px 22px rgba(0,0,0,0.7), 0 0 24px rgba(200,30,20,0.4); }
 .go:active { transform: translateY(1px); }
 label.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 17px; margin: 9px 0; }
-label.row input[type=range] { width: 55%; }
+label.row input[type=range] { width: 55%; margin-left: auto; } /* réguas alinhadas, com o % logo depois */
 label.row output { min-width: 3em; text-align: right; color: var(--dim); font-family: var(--mono); font-size: 13px; }
 /* controles: régua fina com losango (sem o azul do navegador) */
 input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 20px; cursor: pointer; --p: 50%; }
@@ -120,6 +124,31 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .panel td { padding: 5px 8px 5px 0; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,0.05); }
 .panel td:first-child { width: 1%; white-space: nowrap; }
 .menu-foot { position: fixed; bottom: 14px; left: 6vw; font-size: 14px; color: var(--faint); font-style: italic; }
+/* janela estreita (ex.: 1024 de largura): lado do título mais estreito, sobra espaço para o painel */
+@media (max-width: 1180px) {
+  .menu-side { width: min(420px, 33vw); }
+  #menu.with-preview .panel { width: min(500px, 37vw, calc(100vw - min(420px, 33vw) - 3vw - 4vw - min(290px, 24vw) - 1.5vw)); }
+  nav.main button { font-size: 18px; }
+  .panel .stick-go .go { font-size: 17px; letter-spacing: 0.18em; padding: 10px 22px; }
+  .panel .stick-go .go.quiet { font-size: 14px; padding: 9px 14px; }
+}
+/* janela baixa (ex.: 576 de altura): tudo do lado esquerdo cabe sem rolar, ficha mais curta */
+@media (max-height: 680px) {
+  .menu-side { padding-top: 4vh; }
+  .title { font-size: clamp(40px, 5vw, 64px); }
+  .tag { font-size: 17px; margin: 8px 0 2.5vh; padding-bottom: 12px; }
+  nav.main button { font-size: 18px; padding-top: 5px; padding-bottom: 5px; }
+  nav.main button.nav-sep { margin-top: 8px; }
+  .panel, .preview { top: 4vh; }
+  .panel { max-height: 90vh; }
+  .preview { padding: 12px 16px 14px; }
+  .preview .pv-name { font-size: 23px; }
+  .preview .pv-desc, .preview .pv-tip { font-size: 14px; }
+  .preview .pv-desc { margin-bottom: 8px; }
+  .preview .pv-row { margin: 3px 0; }
+  .preview .pv-tip { margin-top: 8px; padding-top: 7px; }
+  .menu-foot { bottom: 8px; font-size: 13px; }
+}
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; }
@@ -185,7 +214,10 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
   color: #a01414; text-shadow: 0 3px 0 #000, 0 0 46px rgba(150,0,0,0.55); }
 .end.won h1, .pause h1 { color: #e2d9c6; text-shadow: 0 3px 0 #000, 0 0 40px rgba(255,200,140,0.2); }
 .end h2 { font-weight: 400; font-style: italic; font-size: 25px; margin: 6px 0 28px; color: var(--ink); }
-.end-stats { display: grid; grid-template-columns: repeat(3, 150px); gap: 16px 22px; margin-bottom: 32px; }
+/* números da tela de fim: linhas cheias e a última centralizada (--cols vem do hud.ts conforme quantos são) */
+.end-stats { --cols: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 22px; margin-bottom: 32px;
+  width: calc(var(--cols) * 150px + (var(--cols) - 1) * 22px); max-width: 96vw; }
+.end-stats > div { flex: 0 0 150px; }
 .end-stats b { display: block; text-align: center; font-family: var(--font); font-size: 30px; font-weight: 400; }
 .end-stats span { display: block; text-align: center; font-size: 15px; color: var(--dim); font-style: italic; }
 .end-buttons { display: flex; gap: 14px; }
@@ -316,6 +348,10 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 #lesson.scored .ls-pips i.on:last-of-type { animation: pip 0.5s ease-out; }
 @keyframes pip { 0% { transform: rotate(45deg) scale(1.8); } 100% { transform: rotate(45deg) scale(1); } }
 .panel .lessons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 14px; }
+.panel .lessons .ls-ok { display: none; margin-left: 8px; font-style: normal; color: #d8b77a; text-shadow: 0 0 6px rgba(216,183,122,0.5); }
+.panel .lessons .card.done .ls-ok { display: inline; }
+.panel .lessons .card.done b { color: #e2d9c6; }
+.panel .ls-count:empty { display: none; }
 
 /* ---------- replay da morte ---------- */
 #replay { position: fixed; inset: 0; pointer-events: none; }
@@ -354,6 +390,11 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 .panel .ladder li.beaten b { text-decoration: line-through; text-decoration-color: var(--blood-hi); }
 .panel .ladder li.boss b { color: #c9b89c; }
 .panel .row-go { display: flex; gap: 10px; flex-wrap: wrap; }
+/* botão de começar sempre à vista: preso no pé do painel, por cima das opções que rolam */
+.panel .stick-go { position: sticky; bottom: -24px; z-index: 2; align-items: center; margin: 16px -26px -24px; padding: 12px 26px 14px;
+  background: linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.94) 26%, rgba(10,8,8,0.98) 100%); }
+.panel .stick-go .go { margin-top: 0; }
+.panel .stick-go .go.quiet { font-size: 16px; padding: 10px 22px; }
 .go.quiet { background: rgba(0,0,0,0.35); border-color: rgba(255,255,255,0.22); box-shadow: none; }
 .go.quiet:hover { background: rgba(60,10,10,0.5); }
 .end.champion h1 { color: #ead3a0; text-shadow: 0 3px 0 #000, 0 0 50px rgba(255,190,90,0.35); }
@@ -367,7 +408,7 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 #teamhud .tm-score i { font-style: normal; color: var(--faint); }
 #teamhud .t0 { color: #d8605a; } #teamhud .t1 { color: #6f93e0; }
 #teamhud .tm-ally { position: absolute; left: -6px; top: -6px; width: 11px; height: 11px; border: 1.5px solid #f0b0a8; background: rgba(150,20,20,0.85);
-  box-shadow: 0 0 6px rgba(0,0,0,0.8); rotate: 45deg; }
+  box-shadow: 0 0 6px rgba(0,0,0,0.8); } /* o giro de 45° vai no transform, depois do translate (teamhud.ts) */
 #teamhud .tm-ally.hidden { display: none; }
 #teamhud .tm-watch { position: absolute; left: 50%; bottom: 13vh; transform: translateX(-50%); font-size: 17px; font-style: italic; color: var(--dim); text-shadow: 0 2px 6px #000; }
 
@@ -385,7 +426,9 @@ label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-c
 .panel .n-players .team { font-style: normal; }
 .panel .n-players .team.t0 { color: #c0412f; }
 .panel .n-players .team.t1 { color: #5a7fc9; }
-.panel .n-status { color: var(--dim); font-style: italic; min-height: 1.2em; }
+/* estado do online (erros, "conectando…"): preso no alto do painel, visível mesmo rolado, e quebra a linha */
+.panel .n-status { position: sticky; top: -22px; z-index: 2; margin: 8px 0; padding: 8px 12px; color: var(--ink); font-style: italic;
+  white-space: normal; overflow-wrap: anywhere; background: rgba(28,10,9,0.96); border-left: 2px solid var(--blood-hi); box-shadow: 0 6px 16px rgba(0,0,0,0.6); }
 #net { position: absolute; top: 12px; right: 16px; font: 13px var(--font); letter-spacing: 0.08em; color: var(--faint); pointer-events: none; text-align: right; }
 #net.warn { color: #d9a441; }
 #net b { color: var(--dim); font-weight: 600; }
@@ -399,9 +442,9 @@ body.br-on #net { top: 124px; right: auto; left: 50%; transform: translateX(-50%
 body.team-on #hud .hud-foe { top: 64px; }
 
 /* painel de teclas: o que dá para fazer agora, à direita */
-#keyhints { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+#keyhints { position: absolute; right: 18px; top: 50%; transform: translateY(-50%) scale(var(--khs, 1)); transform-origin: right center; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
   pointer-events: none; font-size: 14px; color: var(--ink); text-shadow: 0 1px 2px #000; max-height: 82vh; overflow: hidden; }
-body.br-on #keyhints { top: 60px; transform: none; max-height: calc(100vh - 290px); }
+body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-origin: right top; max-height: calc(100vh - 290px); }
 @media (max-height: 860px) {
   body.br-on #keyhints { font-size: 12.5px; gap: 0; }
   body.br-on #keyhints .kh { padding: 1px 3px 1px 10px; }

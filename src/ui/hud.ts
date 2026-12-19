@@ -22,6 +22,14 @@ import { deathText, type KnightStats, type MatchResult } from '../game/match.ts'
 import { DMG } from '../sim/combat/damage.ts';
 
 /** Golpe vindo na direção do jogador, como o HUD o mostra (posição de tela do atacante, linha e tempo até chegar). */
+/** Colunas da grade de números da tela de fim: 3 ou 4, a que fecha as linhas ou ao menos não deixa um número sozinho
+ * na última (7 → 4+3, 8 → 4+4, 9 → 3×3, 10 → 4+4+2). */
+export function statCols(n: number): number {
+  if (n <= 4) return Math.max(1, n);
+  const bad = (c: number) => (n % c === 0 ? 0 : n % c === 1 ? 2 : 1);
+  return bad(4) < bad(3) ? 4 : 3;
+}
+
 /** Pinta a parte cheia da régua (o Chrome não tem ::range-progress). */
 export const fillRange = (i: HTMLInputElement) => i.style.setProperty('--p', `${((Number(i.value) - Number(i.min)) / (Number(i.max) - Number(i.min) || 1)) * 100}%`);
 
@@ -431,6 +439,8 @@ export class Hud {
       <div><b>${s.ringen}</b><span>agarrões que deram certo</span></div>` : ''}
       <div><b>${Math.round(s.damage)}</b><span>dano feito</span></div>
       <div><b>${Math.round(s.taken)}</b><span>dano sofrido</span></div>`;
+    const grid = e.querySelector('.end-stats') as HTMLElement;
+    grid.style.setProperty('--cols', String(statCols(grid.children.length)));
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
     e.classList.remove('hidden');
     this.endShown = true;

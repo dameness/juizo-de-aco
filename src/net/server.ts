@@ -118,8 +118,8 @@ export class NetServer {
       const b = String(msg.b ?? '');
       if (msg.v !== NET_VERSION || (b !== 'dev' && b !== this.simId)) {
         this.log(`${String(msg.name ?? '?')}: jogo de outra versão (${b || 'antigo'}; servidor ${this.simId})`);
-        c.send({ t: 'error', msg: 'Seu jogo e o servidor estão em versões diferentes (a luta dessincronizaria). No PC do servidor: git pull, '
-          + 'reinicie o npm run server (ele recompila o jogo); depois todos recarregam a página com Ctrl+F5.' });
+        c.send({ t: 'error', msg: 'Seu jogo e o servidor estão em versões diferentes (a luta sairia dessincronizada). '
+          + 'Quem hospeda atualiza o jogo e reinicia o servidor; depois todos recarregam a página com Ctrl+F5.' });
         return;
       }
       c.name = String(msg.name ?? '');
