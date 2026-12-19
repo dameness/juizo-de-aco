@@ -104,7 +104,8 @@ export function keyRows(c: HintCtx): Row[] {
       : head === 'crossbow' ? (me.eq.weapon!.loaded ? 'segurar: mirar, soltar: disparar' : me.eq.bolts > 0 ? (r.gallop ? 'recarregar (só fora do galope)' : 'recarregar (devagar)') : 'sem virotes: pancada com a besta')
       : head === 'staff' ? (me.eq.essence >= SPELL.ember.cost ? 'segurar: brasa' : 'sem essência: bordão')
       : r.gallop ? 'golpe a galope (mais forte)' : head === 'spear' ? 'estocar do cavalo' : 'golpe montado', armed, !ranged && r.gallop && fd < 8);
-    if (armed && grip !== 'mordschlag') add('R', head === 'staff' ? (me.eq.essence >= SPELL.wave.cost ? 'repulsão' : 'estocada com o cajado') : head === 'spear' ? 'varrer com a ponta' : 'estocada');
+    if (armed && grip !== 'mordschlag') add('R', head === 'staff' ? (me.eq.essence >= SPELL.wave.cost ? 'repulsão' : 'estocada com o cajado') : head === 'spear' ? 'varrer com a ponta'
+      : head === 'bow' || head === 'crossbow' ? pokeText(head) : 'estocada');
     add('Espaço', 'empinar e pisotear', true, fd < 3);
     g = 'Defesa';
     add('Dir', 'guarda', armed, false);
@@ -126,6 +127,7 @@ export function keyRows(c: HintCtx): Row[] {
     else if (loaded) add('Esq', `segurar: mirar, soltar: disparar (+${bolts} virotes)`, free, fd < 40 && fd > 4);
     else add('Esq', bolts > 0 ? `recarregar, 2,6 s (${bolts} virotes)` : 'sem virotes: pancada com a besta', free, bolts > 0 && fd > 6);
     add('Dir', 'guarda');
+    add('R', pokeText('crossbow'), free, fd < 1.8);
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
     closeRows();
     g = 'Movimento';
@@ -161,6 +163,7 @@ export function keyRows(c: HintCtx): Row[] {
     if (drawing) add('Soltar Esq', cb.draw >= 0.95 ? 'atirar (tensão máxima)' : 'atirar', true, cb.draw >= 0.95);
     else add('Esq', arrows > 0 ? `segurar: tensionar (${arrows} flechas)` : 'sem flechas: pancada com o arco', free, arrows > 0 && fd < 30 && fd > 4);
     add('Dir', drawing ? 'desistir do tiro' : 'guarda');
+    add('R', pokeText('bow'), free && !drawing, fd < 1.8);
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
     closeRows();
     g = 'Movimento';
@@ -209,6 +212,9 @@ export function keyRows(c: HintCtx): Row[] {
 }
 
 /** Livre para começar algo (sem golpe, sem tiro em andamento). */
+/** R com arco ou besta: estocada curta com a arma de tiro (a pé e a cavalo, o mesmo texto). */
+function pokeText(head: 'bow' | 'crossbow') { return head === 'bow' ? 'estocada com o arco' : 'estocada com a besta'; }
+
 function act(me: Knight) { return me.combat.act === 'none'; }
 
 export class KeyHints {

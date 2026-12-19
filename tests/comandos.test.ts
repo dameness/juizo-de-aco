@@ -182,6 +182,20 @@ describe('painel de teclas: só o que a tecla faz de verdade', () => {
     }
   });
 
+  it('arco e besta: R (estocada com a arma de tiro) aparece a pé e a cavalo, com o mesmo texto', async () => {
+    for (const [lo, t] of [['archer', 'estocada com o arco'], ['crossbowman', 'estocada com a besta']] as const) {
+      const a = await one(lo);
+      expect(a.row('R')?.t).toBe(t);
+      a.sim.mountHorse(a.me, a.sim.addHorse({ x: 1.2, y: 0, z: 0 }, 0));
+      const ins = [neutralInput(0), neutralInput(Math.PI)];
+      for (let i = 0; i < 60; i++) a.sim.step(ins);
+      expect(a.me.mount).toBeGreaterThanOrEqual(0);
+      const rows = keyRows({ ...a.ctx, ride: { gallop: false, stamina: 100, slow: true } });
+      expect(rows.find((r) => r.k === 'R')?.t).toBe(t);
+      a.sim.dispose();
+    }
+  });
+
   it('revistando ou enfaixando: Q e Espaço interrompem (os dois funcionam na sim)', async () => {
     const r = await one('duelist');
     r.me.combat.act = 'loot';
