@@ -61,7 +61,11 @@ export class AudioEngine {
     this.acoustic = world.acoustic;
     this.maxVoices = quality === 'low' ? 6 : 10;
     this.maxSfx = quality === 'low' ? 20 : 36;
+    this.hrtfRange = quality === 'low' ? 8 : Infinity;
   }
+  /** Até onde o som posicional usa HRTF (convolução por som no thread de áudio); além disso, pan simples. No Baixo
+   *  e no Mínimo só os sons perto (golpes no seu escudo, sua respiração): pesava num PC fraco com muitos sons. */
+  private hrtfRange: number;
 
   /** Cria o contexto (no primeiro gesto do jogador; o navegador bloqueia antes). */
   start() {
@@ -250,7 +254,7 @@ export class AudioEngine {
     src.playbackRate.value = (opts.rate ?? 1) * (0.94 + Math.random() * 0.12);
     const g = ctx.createGain();
     g.gain.value = gain * (0.85 + Math.random() * 0.3);
-    const pan = this.makePanner(pos, 1.6, opts.hrtf ?? true);
+    const pan = this.makePanner(pos, 1.6, (opts.hrtf ?? true) && d < this.hrtfRange);
     src.connect(g); g.connect(pan); pan.connect(this.dry);
     const send = opts.send ?? 0.25;
     if (send > 0) { const s = ctx.createGain(); s.gain.value = send; pan.connect(s); s.connect(this.wetIn); }

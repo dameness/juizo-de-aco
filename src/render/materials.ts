@@ -14,7 +14,7 @@ export function tex(name: string, srgb = false, repeat = true): THREE.Texture {
     t = loader.load(`${BASE}${name}.png`);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
+    t.anisotropy = matQuality.anisotropy;
     cache.set(key, t);
   }
   return t;
@@ -22,8 +22,11 @@ export function tex(name: string, srgb = false, repeat = true): THREE.Texture {
 
 /** Molhado global (chuva): 0 seco, 1 encharcado. Abaixa a rugosidade e escurece o albedo. */
 export const wetness = uniform(0);
-/** Preset Mínimo: materiais sem mapa de normal e com menos leituras de textura (vale para o que for criado depois). */
-export const matQuality = { lite: false };
+/**
+ * Preset Mínimo: materiais sem mapa de normal e com menos leituras de textura (vale para o que for criado depois).
+ * anisotropy: filtro anisotrópico das texturas (até 4 leituras por amostra no chão visto de lado; 1 no Mínimo, 2 no Baixo).
+ */
+export const matQuality = { lite: false, anisotropy: 4 };
 
 /** Muralha de fogo (BR): centro e raio do anel. Fora dele o chão vira cinza, árvores carbonizam, a grama some. */
 export const zoneCenter = uniform(new THREE.Vector2(0, 0));

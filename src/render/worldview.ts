@@ -100,8 +100,80 @@ export class WorldView {
       }
       this.shape(s, burnt);
     }
-    this.flush();
     this.decorate(world);
+    this.flush();
+  }
+
+  /**
+   * Peças soltas paradas (braseiros, chão, janelas, suportes de tocha, estandartes, porta) juntadas por material e
+   * célula: eram um draw call cada (~35 por quadro no pátio do duelo). Mesmo material, mesma geometria no mundo,
+   * mesma sombra; o raio da câmera testa só as peças cuja caixa ele cruza.
+   */
+  private mergeLoose() {
+    const cellMeshes = new Set(this.cells.map((c) => c.mesh));
+    const loose = this.group.children.filter((o) => !cellMeshes.has(o) && !(o as THREE.InstancedMesh).isInstancedMesh);
+    const groups = new Map<string, { mat: THREE.Material; cast: boolean; recv: boolean; cell: string; geos: THREE.BufferGeometry[] }>();
+    const drop: THREE.Object3D[] = [];
+    for (const root of loose) {
+      root.updateMatrixWorld(true);
+      // só malhas simples e grupos (luz, linha, instâncias ou malha com vários materiais ficam como estão)
+      let ok = true;
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh ? Array.isArray(m.material) || (m as any).isInstancedMesh || (m as any).isSkinnedMesh : !(o as any).isGroup && o.type !== 'Object3D') ok = false;
+      });
+      if (!ok) continue;
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        let g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+        if (g.index) { const n = g.toNonIndexed(); g.dispose(); g = n; }
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+        // todas com os mesmos atributos (senão a junção falha)
+        if (!g.getAttribute('normal')) g.computeVertexNormals();
+        if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
+        g.morphAttributes = {};
+        g.clearGroups();
+        g.computeBoundingBox();
+        const c = g.boundingBox!.getCenter(_p4);
+        const cell = `0|${Math.floor(c.x / CELL)}|${Math.floor(c.z / CELL)}`;
+        const mat = m.material as THREE.Material;
+        const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${cell}`;
+        let e = groups.get(key);
+        if (!e) groups.set(key, e = { mat, cast: m.castShadow, recv: m.receiveShadow, cell, geos: [] });
+        e.geos.push(g);
+      });
+      drop.push(root);
+    }
+    for (const e of groups.values()) {
+      const merged = mergeGeometries(e.geos, false);
+      if (!merged) {
+        // não juntou (atributos diferentes): cada peça fica sozinha, já no referencial do mundo
+        for (const g of e.geos) { const m = new THREE.Mesh(g, e.mat); m.castShadow = e.cast; m.receiveShadow = e.recv; m.matrixAutoUpdate = false; this.group.add(m); }
+        continue;
+      }
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, e.mat);
+      const parts: RayPart[] = [];
+      let first = 0;
+      for (const g of e.geos) {
+        const n = g.getAttribute('position').count / 3;
+        parts.push({ box: g.boundingBox!.clone(), first, count: n });
+        first += n;
+        g.dispose();
+      }
+      mesh.raycast = partRaycast(mesh, parts);
+      mesh.castShadow = e.cast; mesh.receiveShadow = e.recv;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+      const bs = merged.boundingSphere!;
+      this.cells.push({ mesh, center: bs.center.clone(), radius: bs.radius, lod: 0 });
+      g4cell.set(mesh, e.cell);
+    }
+    for (const r of drop) {
+      r.removeFromParent();
+      r.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
+    }
   }
 
   /** Caixa (meia-extensão) num referencial local da estática: centro local (lx,ly,lz), giro extra opcional. */
@@ -290,11 +362,13 @@ export class WorldView {
       for (const g of b.geos) g.dispose();
       mesh.castShadow = b.shadow;
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false; // parada: o three não recompõe a matriz a cada quadro
       this.group.add(mesh);
       const bs = merged.boundingSphere!;
       this.cells.push({ mesh, center: bs.center.clone(), radius: bs.radius, lod: b.lod });
       g4cell.set(mesh, b.cell);
     }
+    this.mergeLoose();
     // a célula de 128 m inteira aparece ou some junta (cada material tinha a própria esfera: a torre de madeira da
     // igreja, num balde que ia de uma ponta da vila à outra, ficava no céu depois de as paredes de pedra sumirem)
     const union = new Map<string, THREE.Box3>();
@@ -355,7 +429,7 @@ export class WorldView {
     if (merlons.length) {
       const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), surfaceMaterial('stone', { scale: 2 }), merlons.length);
       merlons.forEach((m, i) => im.setMatrixAt(i, m));
-      im.castShadow = true; im.receiveShadow = true;
+      im.castShadow = true; im.receiveShadow = true; im.matrixAutoUpdate = false;
       this.group.add(im);
     }
     // janelas acesas e suportes de tocha

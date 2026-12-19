@@ -220,6 +220,7 @@ async function boot() {
   // ?pl=N: luzes pontuais do preset (medir o custo delas)
   if (params.has('pl')) PRESETS[preset].maxPointLights = Number(params.get('pl'));
   matQuality.lite = preset === 'minimo';
+  matQuality.anisotropy = preset === 'minimo' ? 1 : preset === 'baixo' ? 2 : 4;
   const gfx = new Gfx({ canvasParent: document.getElementById('app')!, preset });
   await gfx.init((params.get('backend') as Backend | null) ?? 'auto');
   const canvas = gfx.renderer.domElement;

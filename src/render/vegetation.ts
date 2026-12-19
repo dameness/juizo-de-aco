@@ -192,10 +192,10 @@ export class Trees {
         this.sphere.center.set(t.x, t.y + 6 * t.s, t.z); this.sphere.radius = 8 * t.s;
         if (!this.frustum.intersectsSphere(this.sphere)) continue;
         if (d2 < nd2) {
-          if (set.nearIdx[n] !== i) { set.nearIdx[n] = i; na.set(set.mats.subarray(i * 16, i * 16 + 16), n * 16); dn = true; }
+          if (set.nearIdx[n] !== i) { set.nearIdx[n] = i; copy16(na, n, set.mats, i); dn = true; }
           n++;
         } else {
-          if (set.farIdx[f] !== i) { set.farIdx[f] = i; fa.set(set.mats.subarray(i * 16, i * 16 + 16), f * 16); df = true; }
+          if (set.farIdx[f] !== i) { set.farIdx[f] = i; copy16(fa, f, set.mats, i); df = true; }
           f++;
         }
       }
@@ -216,6 +216,11 @@ export class Trees {
   }
 }
 const _Y = new THREE.Vector3(0, 1, 0);
+/** Copia a matriz i de src para a vaga n de dst (sem criar um subarray por vaga: girar a câmera trocava centenas) */
+function copy16(dst: Float32Array, n: number, src: Float32Array, i: number) {
+  const a = n * 16, b = i * 16;
+  for (let k = 0; k < 16; k++) dst[a + k] = src[b + k];
+}
 
 // ---------------- grama ----------------
 /**
