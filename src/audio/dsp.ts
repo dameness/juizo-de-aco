@@ -106,7 +106,8 @@ export function curve(pts: [number, number][], t: number): number {
   if (t <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) {
     if (t <= pts[i][0]) {
-      const [t0, v0] = pts[i - 1], [t1, v1] = pts[i];
+      // sem desestruturar: roda por amostra e o iterador alocava (centenas de MB por minuto de luta)
+      const a = pts[i - 1], b = pts[i], t0 = a[0], v0 = a[1], t1 = b[0], v1 = b[1];
       const u = (t - t0) / (t1 - t0);
       const s = u * u * (3 - 2 * u);
       return v0 + (v1 - v0) * s;

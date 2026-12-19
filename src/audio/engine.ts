@@ -166,10 +166,15 @@ export class AudioEngine {
   private prewarm() {
     const jobs: (() => void)[] = [];
     for (const k of ['clash', 'parry', 'parryPerfect', 'scrape', 'dent', 'flesh', 'whoosh', 'stepStone', 'stepMud', 'fall', 'kick'] as SfxKind[]) for (let v = 0; v < SFX_VARIANTS; v++) jobs.push(() => this.cache.has(`${k}:${v}`) || this.cache.set(`${k}:${v}`, this.toBuffer(synthSfx(k, v + 1), SFX_SR)));
-    for (let a = 0; a < ACTORS.length; a++) for (const c of ['effort', 'painLight', 'painHeavy'] as VoiceCat[]) for (let v = 0; v < 2; v++) jobs.push(() => {
+    // vozes: primeiro duas tomadas das mais comuns, depois o resto delas e as de morte (o sorteio passa pelas 5 tomadas;
+    // uma tomada nova gerada na hora custava alguns ms no meio da luta)
+    const voice = (a: number, c: VoiceCat, v: number) => jobs.push(() => {
       const key = `v:${a}:${c}:${v}`;
       if (!this.cache.has(key)) this.cache.set(key, this.toBuffer(synthVoice(c, ACTORS[a], v + 1 + a * 31), 24000));
     });
+    for (let a = 0; a < ACTORS.length; a++) for (const c of ['effort', 'painLight', 'painHeavy'] as VoiceCat[]) for (let v = 0; v < 2; v++) voice(a, c, v);
+    for (let a = 0; a < ACTORS.length; a++) for (const c of ['effort', 'painLight', 'painHeavy'] as VoiceCat[]) for (let v = 2; v < VOICE_VARIANTS; v++) voice(a, c, v);
+    for (let a = 0; a < ACTORS.length; a++) for (const c of ['death', 'agony'] as VoiceCat[]) for (let v = 0; v < 2; v++) voice(a, c, v);
     const tick = () => {
       const t0 = performance.now();
       while (jobs.length && performance.now() - t0 < 6) jobs.shift()!();
