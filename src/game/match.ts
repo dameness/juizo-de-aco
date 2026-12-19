@@ -67,7 +67,9 @@ export interface MatchCfg {
 /** Um humano numa partida online. team: times (0/1); nos outros modos é ignorado. */
 export interface Seat { name: string; loadout: string; team: number }
 
-export interface KnightStats { kills: number; hits: number; damage: number; gaps: number; parries: number; perfect: number; ripostes: number; ringen: number; blocks: number; severs: number; taken: number }
+export interface KnightStats { kills: number; hits: number; damage: number; gaps: number; parries: number; perfect: number; ripostes: number; ringen: number; blocks: number; severs: number;
+  /** dano sofrido: golpes, sangria e fogo (bled e burned são as partes da sangria e do fogo) */
+  taken: number; bled: number; burned: number }
 export interface MatchResult { winner: number; loser: number; cause: string; region: string; at: number; /** times: o time que venceu (-1 = ninguém) */ team?: number }
 
 /** Nome legível de cada conjunto (menu, HUD). */
@@ -205,6 +207,7 @@ export class Match {
       const me = sim.addKnight({ x: 0, y: 0, z: -h }, 0, lo(def.loadout), 'Você');
       const foe = sim.addKnight({ x: 0, y: 0, z: h }, Math.PI, lo(def.foe), 'Boneco');
       me.training = foe.training = true;
+      if (def.foeUnarmed) { foe.eq.active = -1; foe.onWeaponChanged(); }
       this.player = me;
       this.lesson = new LessonRun(def, me, foe);
     } else if (cfg.mode === 'lineup') {
@@ -256,7 +259,7 @@ export class Match {
     for (const k of sim.knights) {
       this.brBots[k.id] ??= null;
       this.inputs[k.id] = neutralInput(k.yaw);
-      this.stats[k.id] = { kills: 0, hits: 0, damage: 0, gaps: 0, parries: 0, perfect: 0, ripostes: 0, ringen: 0, blocks: 0, severs: 0, taken: 0 };
+      this.stats[k.id] = { kills: 0, hits: 0, damage: 0, gaps: 0, parries: 0, perfect: 0, ripostes: 0, ringen: 0, blocks: 0, severs: 0, taken: 0, bled: 0, burned: 0 };
       this.bots[k.id] ??= null;
     }
     if (cfg.seats) this.netFocus = this.seatKnights.filter(Boolean).map((k) => k.id);
@@ -361,7 +364,14 @@ export class Match {
     sim.step(this.inputs);
     this.simT += 1 / 60;
     for (const e of sim.events) { this.pending.push(e); this.tally(e); }
-    this.lesson?.onEvents(sim.events);
+    // sangria e fogo também são dano sofrido (antes só os golpes contavam: quem sangrava até a morte via 58 de dano)
+    for (const k of sim.knights) {
+      const st = this.stats[k.id];
+      if (!st) continue;
+      st.taken += k.bled - st.bled + k.burned - st.burned;
+      st.bled = k.bled; st.burned = k.burned;
+    }
+    this.lesson?.onEvents(sim.events, this.player ? this.inputs[this.player.id] : null);
     if (this.cfg.mode === 'br') this.brUpdate();
     if (this.cfg.mode === 'team') this.teamUpdate();
     if (!this.result && (this.cfg.mode === 'duel' || this.cfg.mode === 'menu')) {

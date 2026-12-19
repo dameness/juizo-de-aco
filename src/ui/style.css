@@ -275,6 +275,7 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 #hud .parry-flash.perfect.on { animation: parryflash 0.55s ease-out; }
 @keyframes parryflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .end-stats small { font-size: 0.55em; color: var(--dim); }
+.end-stats span small { display: block; font-size: 12px; font-style: normal; }
 
 /* agarrão: técnicas com a chance (segurando) ou a luta para se soltar (preso) */
 #hud .ringen { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); text-align: center; pointer-events: none;

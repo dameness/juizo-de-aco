@@ -11,6 +11,12 @@ export interface LessonCtx {
   tick: number;
   me: Knight;
   foe: Knight;
+  /** em que passo da lição o jogador está (= quantos já contaram) */
+  step: number;
+  /** a entrada do jogador neste passo (a trava do Tab vem nela) */
+  input: InputFrame | null;
+  /** memória da lição (lado do primeiro corte, etc.) */
+  mem: Record<string, number>;
 }
 
 export interface LessonDef {
@@ -21,6 +27,15 @@ export interface LessonDef {
   /** teclas que a lição usa (HUD) */
   keys: string;
   need: number;
+  /** lição em passos: objetivo e teclas de cada passo (índice = quantos já contaram) */
+  goals?: string[];
+  stepKeys?: string[];
+  /** começa sem a trava do Tab (a lição ensina a travar) */
+  unlocked?: boolean;
+  /** o boneco fica de mãos vazias (nada no caminho do corte) */
+  foeUnarmed?: boolean;
+  /** passo que não é evento (andar até ele, travar a mira): conferido a cada passo da sim */
+  check?(c: LessonCtx): boolean;
   /** conjunto do jogador e do boneco */
   loadout: string;
   foe: string;
@@ -67,9 +82,38 @@ function stander(guard: boolean) {
   };
 }
 
+/** Parado no lugar, de frente para o jogador, sem golpear nem se defender (o alvo da primeira lição). */
+function post(c: LessonCtx, out: InputFrame) {
+  face(c, out, 1.5);
+  out.moveZ = 0;
+}
+
+const myCut = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'cut' && !e.deflected && e.damage > 1;
+
 const hitOnMe = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.victim === c.me.id && !e.deflected && e.damage > 2;
 
 export const LESSONS: LessonDef[] = [
+  {
+    id: 'passos', title: 'Primeiros passos', goal: 'Ande até o boneco, trave a mira com Tab e corte dos dois lados.', keys: 'W A S D, Tab, botão esquerdo', need: 4,
+    goals: [
+      'Ande até o boneco: W A S D movem, o mouse vira a câmera.',
+      'Aperte Tab para travar a mira nele (Tab de novo solta).',
+      'Corte com o botão esquerdo. Segure A ou D ao clicar: a tecla escolhe de que lado o golpe vem.',
+      'Agora um corte do outro lado: segure a outra tecla (A ou D) e clique.',
+    ],
+    stepKeys: ['W A S D, mouse', 'Tab', 'Botão esquerdo (+ A ou D)', 'Botão esquerdo (+ a outra tecla)'],
+    unlocked: true, foeUnarmed: true, loadout: 'duelist', foe: 'gambeson', dist: 7, drive: post,
+    check: (c) => c.step === 0 ? c.me.distanceTo(c.foe) < 2.6 : c.step === 1 ? c.input?.lockTarget === c.foe.id : false,
+    counts: (e, c) => {
+      if (c.step < 2 || !myCut(e, c)) return false;
+      const side = c.me.combat.side;
+      if (c.step === 2) { c.mem.side = side; return true; }
+      return side !== c.mem.side;
+    },
+    tip: (e, c) => c.step === 3 && myCut(e, c) ? 'Esse veio do mesmo lado. Segure a outra tecla (A ou D) enquanto clica.'
+      : c.step >= 2 && e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust' ? 'Isso foi estocada (R). O corte é o botão esquerdo.'
+        : c.step < 2 && myCut(e, c) ? (c.step === 0 ? 'Boa! Mas primeiro chegue perto dele.' : 'Boa! Agora trave a mira: Tab.') : null,
+  },
   {
     id: 'guarda', title: 'Guarda', goal: 'Segure o botão direito e pare 4 golpes na guarda.', keys: 'Botão direito', need: 4,
     loadout: 'duelist', foe: 'mail', dist: 2.6, drive: attacker(1.6),
@@ -156,10 +200,13 @@ export class LessonRun {
 
   constructor(def: LessonDef, me: Knight, foe: Knight) {
     this.def = def;
-    this.ctx = { t: 0, tick: 0, me, foe };
+    this.ctx = { t: 0, tick: 0, me, foe, step: 0, input: null, mem: {} };
   }
 
   get done() { return this.doneAt >= 0; }
+  /** objetivo e teclas do passo atual */
+  get goal() { const g = this.def.goals; return g ? g[Math.min(this.count, g.length - 1)] : this.def.goal; }
+  get keys() { const k = this.def.stepKeys; return k ? k[Math.min(this.count, k.length - 1)] : this.def.keys; }
   get t() { return this.ctx.t; }
 
   /** Entrada do boneco neste passo (antes de `sim.step`). */
@@ -168,18 +215,26 @@ export class LessonRun {
     this.def.drive(this.ctx, out);
   }
 
-  /** Eventos do passo (depois de `sim.step`). */
-  onEvents(events: readonly SimEvent[]) {
+  /** Eventos do passo (depois de `sim.step`); `input`: a entrada do jogador neste passo. */
+  onEvents(events: readonly SimEvent[], input: InputFrame | null = null) {
     const c = this.ctx;
+    c.input = input;
     for (const e of events) {
-      if (!this.done && this.def.counts(e, c)) {
-        this.count++; this.scoredAt = c.t;
-        if (this.count >= this.def.need) { this.doneAt = c.t; this.tip = null; }
-        continue;
-      }
+      c.step = this.count;
+      if (!this.done && this.def.counts(e, c)) { this.score(); continue; }
       const tip = !this.done && this.def.tip ? this.def.tip(e, c) : null;
       if (tip) { this.tip = tip; this.tipAt = c.t; }
     }
+    c.step = this.count;
+    if (!this.done && this.def.check?.(c)) this.score();
     c.tick++; c.t = c.tick / 60;
+  }
+
+  private score() {
+    const c = this.ctx;
+    this.count++; this.scoredAt = c.t; c.step = this.count;
+    // passou de passo: a dica do passo anterior não vale mais
+    if (this.def.goals) this.tip = null;
+    if (this.count >= this.def.need) { this.doneAt = c.t; this.tip = null; }
   }
 }

@@ -32,8 +32,8 @@ export class LessonHud {
     this.last = key;
     this.el.n.textContent = `Lição ${i + 1} de ${LESSONS.length}`;
     this.el.title.textContent = d.title;
-    this.el.goal.textContent = d.goal;
-    this.el.keys.textContent = d.keys;
+    this.el.goal.textContent = run.goal;
+    this.el.keys.textContent = run.keys;
     this.el.pips.innerHTML = Array.from({ length: d.need }, (_, k) => `<i class="${k < run.count ? 'on' : ''}"></i>`).join('') + `<span>${run.count}/${d.need}</span>`;
     this.el.tip.textContent = tipOn ? run.tip! : '';
     this.el.done.textContent = run.done ? (next >= 0 ? `Lição concluída. Próxima em ${Math.max(1, Math.ceil(next))}…` : 'Treino completo. Agora é com você.') : '';

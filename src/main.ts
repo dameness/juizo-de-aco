@@ -385,7 +385,8 @@ async function boot() {
       if (cfg.mode === 'menu') menuSnap = true; else env.fillBoost = 0;
       // no duelo começa travado no adversário (Tab solta)
       const foe = match.foe;
-      if ((scene === 'lesson' || (scene === 'duel' && !input.freeCam)) && foe) match.lockTarget = foe.id;
+      // (a primeira lição ensina o Tab: começa solta)
+      if (((scene === 'lesson' && !match.lesson?.def.unlocked) || (scene === 'duel' && !input.freeCam)) && foe) match.lockTarget = foe.id;
       lessonHud.show(!!match.lesson);
       replayBuf.clear(); endReplay(); replayDue = -1;
       lessonNext = false;
@@ -427,7 +428,7 @@ async function boot() {
     const foe = params.get('foe') ?? (s.foe === 'random' ? names[(sd * 5 + 1) % names.length] : s.foe);
     const diff = (params.get('diff') as Difficulty | null) ?? s.difficulty;
     const champion = params.get('champion') ?? undefined;
-    return { mode: 'duel', seed: sd, loadout: params.get('loadout') ?? s.loadout, foe, difficulty: diff in DIFFICULTIES ? diff : 'cavaleiro', ai: 'bot',
+    return { mode: 'duel', seed: sd, loadout: params.get('loadout') ?? s.loadout, foe, difficulty: diff in DIFFICULTIES ? diff : 'escudeiro', ai: 'bot',
       champion: champion && championById(champion) ? champion : undefined };
   };
   const sandboxCfg = (mounted = false): MatchCfg => ({
