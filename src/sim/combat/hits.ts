@@ -142,7 +142,9 @@ export class HitSystem {
     let mx = 0;
     for (let i = 0; i < N_PTS; i++) {
       const c = bl.cur[i], p = bl.prev[i];
-      const s = wasOk ? DM.hypot(c.x - p.x, c.y - p.y, c.z - p.z) / DT : 0;
+      // DM.hypot escrito aqui (a mesma conta): chamado de dentro do step, fica sem embutir e cada número vira objeto
+      const dx = c.x - p.x, dy = c.y - p.y, dz = c.z - p.z;
+      const s = wasOk ? Math.sqrt(dx * dx + dy * dy + dz * dz) / DT : 0;
       bl.spd[i] = s;
       if (s > mx) mx = s;
       if (bl.lastSpd[i] > mx) mx = bl.lastSpd[i];

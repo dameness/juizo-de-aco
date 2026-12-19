@@ -10,6 +10,7 @@ import { handSwordShape } from './knight/ragdoll.ts';
 import { WEAPONS } from './data.ts';
 import type { WeaponItem } from './knight/equipment.ts';
 import { HitSystem } from './combat/hits.ts';
+import { widenNumbers } from './shapes.ts';
 import { ArrowSystem } from './combat/arrows.ts';
 import { Rng } from './rng.ts';
 import type { WorldDef } from './world/types.ts';
@@ -109,6 +110,7 @@ export class Sim {
       const layer = Math.floor(i / 12);
       this.addProp(v3(x, this.phys.groundHeight(x, z, 50, 0) + half.y + 0.01 + layer * 0.82, z), half);
     }
+    widenNumbers(this); // ver shapes.ts
   }
 
   addProp(pos: V3, half: V3, kind = 'crate'): Prop {

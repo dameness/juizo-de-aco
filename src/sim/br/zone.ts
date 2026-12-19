@@ -1,6 +1,7 @@
 // Muralha de fogo do battle royale: anel que fecha em etapas (espera → avanço) até um ponto perto do castelo.
 // Fora do anel o fogo queima (dano contínuo que cresce a cada etapa). Puro dado + passo determinístico.
 import { clamp, smoothstep } from '../math.ts';
+import { widenNumbers } from '../shapes.ts';
 import type { Rng } from '../rng.ts';
 import type { SimEvent } from '../events.ts';
 import { DM } from '../dmath.ts';
@@ -55,6 +56,7 @@ export class Zone {
     this.cur = { ...this.circles[0] };
     this.from = { ...this.circles[0] };
     this.next = { ...this.circles[1] };
+    widenNumbers(this); // ver shapes.ts
   }
 
   get def(): ZoneStage { return ZONE_STAGES[Math.min(this.stage, ZONE_STAGES.length - 1)]; }

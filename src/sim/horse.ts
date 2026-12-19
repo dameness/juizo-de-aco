@@ -11,6 +11,7 @@ import type { SimEvent } from './events.ts';
 import type { Rng } from './rng.ts';
 import type { Knight } from './knight/knight.ts';
 import { DM, sinCosOf } from './dmath.ts';
+import { widenNumbers } from './shapes.ts';
 
 export const HORSE = {
   walk: 2.0, trot: 4.6, gallop: 9.4, back: 1.3,
@@ -148,6 +149,7 @@ export class Horse {
     J.destroy(s);
     host.horseVsHorse.Add(this.char);
     this.char.SetCharacterVsCharacterCollision(host.horseVsHorse);
+    widenNumbers(this); // ver shapes.ts
   }
 
   get dead() { return this.state === 'dead'; }

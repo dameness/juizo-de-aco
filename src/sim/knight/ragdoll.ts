@@ -292,15 +292,18 @@ export class Ragdoll {
       if (this.severed[i]) continue;
       const b = this.bodies[i];
       const cp = current.pos[i], gp = ghost.pos[i], pp = prevGhost.pos[i];
+      // cada Get* lido uma vez (devolve número: cada chamada não embutida era um objeto a mais)
       const lv = b.GetLinearVelocity(), av = b.GetAngularVelocity();
+      const lx = lv.GetX(), ly = lv.GetY(), lz = lv.GetZ();
       const tx = ((gp.x - cp.x) * k + (gp.x - pp.x)) / DT, ty = ((gp.y - cp.y) * k + (gp.y - pp.y)) / DT, tz = ((gp.z - cp.z) * k + (gp.z - pp.z)) / DT;
-      this.tv.Set(lv.GetX() + (tx - lv.GetX()) * gain, lv.GetY() + (ty - lv.GetY()) * gain, lv.GetZ() + (tz - lv.GetZ()) * gain);
+      this.tv.Set(lx + (tx - lx) * gain, ly + (ty - ly) * gain, lz + (tz - lz) * gain);
+      const ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
       qMul(_q, ghost.rot[i], qConj(_q2, current.rot[i]));
       qToRotVec(_rv, qNorm(_q, _q));
       qMul(_q, ghost.rot[i], qConj(_q2, prevGhost.rot[i]));
       qToRotVec(_rv2, qNorm(_q, _q));
       const wx = (_rv.x * kr + _rv2.x) / DT, wy = (_rv.y * kr + _rv2.y) / DT, wz = (_rv.z * kr + _rv2.z) / DT;
-      this.tv2.Set(av.GetX() + (wx - av.GetX()) * gain, av.GetY() + (wy - av.GetY()) * gain, av.GetZ() + (wz - av.GetZ()) * gain);
+      this.tv2.Set(ax + (wx - ax) * gain, ay + (wy - ay) * gain, az + (wz - az) * gain);
       this.phys.bi.SetLinearAndAngularVelocity(b.GetID(), this.tv, this.tv2);
     }
   }
@@ -330,15 +333,17 @@ export class Ragdoll {
         fx = _rv.x / DT; fy = _rv.y / DT; fz = _rv.z / DT;
       }
     }
-    this.tv.Set(lv.GetX() + (tx - lv.GetX()) * gain, lv.GetY() + (ty - lv.GetY()) * gain, lv.GetZ() + (tz - lv.GetZ()) * gain);
+    const lx = lv.GetX(), ly = lv.GetY(), lz = lv.GetZ();
+    this.tv.Set(lx + (tx - lx) * gain, ly + (ty - ly) * gain, lz + (tz - lz) * gain);
     const av = b.GetAngularVelocity();
+    const ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
     if (targetRot) {
       qMul(_q, targetRot, qConj(_q2, current.rot[i]));
       qToRotVec(_rv, qNorm(_q, _q));
       const kr = 0.45;
       const g = Math.min(1, rotGain);
-      this.tv2.Set(av.GetX() + ((_rv.x * kr) / DT + fx - av.GetX()) * g, av.GetY() + ((_rv.y * kr) / DT + fy - av.GetY()) * g, av.GetZ() + ((_rv.z * kr) / DT + fz - av.GetZ()) * g);
-    } else this.tv2.Set(av.GetX(), av.GetY(), av.GetZ());
+      this.tv2.Set(ax + ((_rv.x * kr) / DT + fx - ax) * g, ay + ((_rv.y * kr) / DT + fy - ay) * g, az + ((_rv.z * kr) / DT + fz - az) * g);
+    } else this.tv2.Set(ax, ay, az);
     this.phys.bi.SetLinearAndAngularVelocity(b.GetID(), this.tv, this.tv2);
   }
 

@@ -1,4 +1,5 @@
 // InputFrame: a única forma de dirigir um cavaleiro. Jogador, bot e rede só produzem isto.
+import { widenNumbers } from './shapes.ts';
 export const BTN = {
   ATTACK: 1 << 0, // botão esquerdo: corte (segurar carrega)
   THRUST: 1 << 1, // R: estocada
@@ -48,6 +49,11 @@ export function neutralInput(yaw = 0): InputFrame {
 }
 
 export function cloneInput(i: InputFrame): InputFrame { return { ...i }; }
+
+/** Campos do InputFrame que levam fração (ver shapes.ts). Os literais de InputFrame compartilham a forma: alargar
+ *  um exemplar aqui, na carga do módulo, vale para todos. */
+export const INPUT_REAL = ['moveX', 'moveZ', 'yaw', 'pitch'] as const;
+widenNumbers(neutralInput(), INPUT_REAL);
 
 /** Quantiza para rede/replay (determinismo entre máquinas). */
 export function quantizeInput(i: InputFrame): InputFrame {

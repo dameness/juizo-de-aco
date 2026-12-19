@@ -1,7 +1,7 @@
 // Cavaleiro: cápsula de locomoção (CharacterVirtual) + ragdoll ativo + pose fantasma + estado e atributos.
 import type JoltNS from 'jolt-physics/wasm-compat';
 import { DT, GRAVITY } from '../constants.ts';
-import { BTN, type InputFrame } from '../input.ts';
+import { BTN, INPUT_REAL, type InputFrame } from '../input.ts';
 import {
   DEG, approach, clamp, lerp, q4, qConj, qCopy, qFromYaw, qMul, qNorm, qRot, qToRotVec, smoothstep, v3, vCopy, vDistXZ, vIsFinite,
   vSet, wrapAngle, type Q4, type V3,
@@ -21,6 +21,7 @@ import type { WorldDef } from '../world/types.ts';
 import { surfaceAt } from '../world/surface.ts';
 import { HORSE, type Horse } from '../horse.ts';
 import { DM, sinCosOf } from '../dmath.ts';
+import { widenNumbers } from '../shapes.ts';
 
 /** fôlego: gasto ×0,75, recupera 26/s (menos o peso da armadura) depois de 0,5 s sem gastar */
 export const STAMINA = { costMul: 0.75, regen: 26, delay: 0.5 };
@@ -207,6 +208,8 @@ export class Knight {
     this.body.copy(this.ghost);
     this.prevBody.copy(this.ghost);
     this.createRagdoll();
+    // campos numéricos já como número real (ver shapes.ts): sem ondas de desotimização no meio da partida
+    widenNumbers(this); widenNumbers(this.combat); widenNumbers(this.anim); widenNumbers(this.mountIn, INPUT_REAL);
   }
 
   get phys() { return this.host.phys; }
