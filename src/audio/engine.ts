@@ -175,6 +175,13 @@ export class AudioEngine {
     for (let a = 0; a < ACTORS.length; a++) for (const c of ['effort', 'painLight', 'painHeavy'] as VoiceCat[]) for (let v = 0; v < 2; v++) voice(a, c, v);
     for (let a = 0; a < ACTORS.length; a++) for (const c of ['effort', 'painLight', 'painHeavy'] as VoiceCat[]) for (let v = 2; v < VOICE_VARIANTS; v++) voice(a, c, v);
     for (let a = 0; a < ACTORS.length; a++) for (const c of ['death', 'agony'] as VoiceCat[]) for (let v = 0; v < 2; v++) voice(a, c, v);
+    // o resto dos sons (relincho, pano, machado, trovão...): o primeiro de cada um, gerado na hora, travava 20–50 ms.
+    // Vento, chuva e fogo já nascem no começo; trovão, sino e corvo (longos e raros) só com duas tomadas
+    for (const k of SFX_KINDS) {
+      if (k === 'fire' || k === 'rain' || k === 'wind') continue;
+      const n = k === 'thunder' || k === 'bell' || k === 'crow' ? 2 : SFX_VARIANTS;
+      for (let v = 0; v < n; v++) jobs.push(() => this.cache.has(`${k}:${v}`) || this.cache.set(`${k}:${v}`, this.toBuffer(synthSfx(k, v + 1), SFX_SR)));
+    }
     const tick = () => {
       const t0 = performance.now();
       while (jobs.length && performance.now() - t0 < 6) jobs.shift()!();
