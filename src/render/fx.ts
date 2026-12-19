@@ -59,8 +59,9 @@ export class Fx {
     gfx.scene.add(this.drops.mesh);
     this.flash = new THREE.PointLight(0xffc070, 0, 6, 2);
     this.flash.castShadow = false;
-    // no Mínimo nenhuma luz pontual: cada uma pesa em todo pixel iluminado (fica fora da cena, sem custo)
-    if (gfx.preset.maxPointLights > 0) gfx.scene.add(this.flash);
+    // no Mínimo e no Baixo sem o clarão pontual: cada luz pesa em todo pixel iluminado (fora da cena, sem custo);
+    // as faíscas e brasas continuam
+    if (gfx.preset.flashLight) gfx.scene.add(this.flash);
     this.scene = gfx.scene;
     const add = (r: number, col: [number, number, number]) => {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });

@@ -12,6 +12,8 @@ export interface Preset {
   shadowCascades: number;
   shadowMapSize: number;
   shadowFar: number;
+  /** Refaz o mapa de sombra a cada N quadros (1 = todo quadro). A consulta usa a matriz da última vez: sem deslize. */
+  shadowEvery: number;
   aa: 'none' | 'fxaa' | 'traa';
   ao: 'none' | 'half' | 'full';
   bloom: boolean;
@@ -21,6 +23,8 @@ export interface Preset {
   dof: boolean;
   torchShadows: boolean;
   maxPointLights: number;
+  /** Clarão pontual das faíscas (mais uma luz em todo pixel iluminado): só do Médio para cima. */
+  flashLight: boolean;
   particleScale: number;
   vegetationDensity: number;
   /** Distância de desenho (m). */
@@ -34,29 +38,29 @@ export interface Preset {
 
 export const PRESETS: Record<PresetName, Preset> = {
   minimo: {
-    name: 'minimo', label: 'Mínimo', renderScale: 0.5, minRenderScale: 0.34, shadowCascades: 0, shadowMapSize: 512, shadowFar: 24,
+    name: 'minimo', label: 'Mínimo', renderScale: 0.5, minRenderScale: 0.34, shadowCascades: 0, shadowMapSize: 512, shadowFar: 24, shadowEvery: 1,
     aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 0, particleScale: 0.2, vegetationDensity: 0.1, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true,
+    maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.1, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true,
   },
   baixo: {
-    name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, shadowMapSize: 1024, shadowFar: 40,
+    name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, shadowMapSize: 1024, shadowFar: 40, shadowEvery: 2,
     aa: 'fxaa', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 4, particleScale: 0.4, vegetationDensity: 0.35, drawDistance: 220, lodBias: 0.6, preferWebGPU: false,
+    maxPointLights: 3, flashLight: false, particleScale: 0.4, vegetationDensity: 0.35, drawDistance: 220, lodBias: 0.6, preferWebGPU: false,
   },
   medio: {
-    name: 'medio', label: 'Médio', renderScale: 0.85, minRenderScale: 0.55, shadowCascades: 2, shadowMapSize: 1024, shadowFar: 70,
+    name: 'medio', label: 'Médio', renderScale: 0.85, minRenderScale: 0.55, shadowCascades: 2, shadowMapSize: 1024, shadowFar: 70, shadowEvery: 1,
     aa: 'fxaa', ao: 'half', bloom: true, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 6, particleScale: 0.7, vegetationDensity: 0.6, drawDistance: 320, lodBias: 0.8, preferWebGPU: false,
+    maxPointLights: 6, flashLight: true, particleScale: 0.7, vegetationDensity: 0.6, drawDistance: 320, lodBias: 0.8, preferWebGPU: false,
   },
   alto: {
-    name: 'alto', label: 'Alto', renderScale: 1, minRenderScale: 0.6, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 110,
+    name: 'alto', label: 'Alto', renderScale: 1, minRenderScale: 0.6, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 110, shadowEvery: 1,
     aa: 'traa', ao: 'full', bloom: true, ssr: true, godrays: true, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 10, particleScale: 1, vegetationDensity: 0.85, drawDistance: 450, lodBias: 1, preferWebGPU: true,
+    maxPointLights: 10, flashLight: true, particleScale: 1, vegetationDensity: 0.85, drawDistance: 450, lodBias: 1, preferWebGPU: true,
   },
   ultra: {
-    name: 'ultra', label: 'Ultra', renderScale: 1, minRenderScale: 0.7, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 140,
+    name: 'ultra', label: 'Ultra', renderScale: 1, minRenderScale: 0.7, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 140, shadowEvery: 1,
     aa: 'traa', ao: 'full', bloom: true, ssr: true, godrays: true, motionBlur: true, dof: true, torchShadows: true,
-    maxPointLights: 14, particleScale: 1.5, vegetationDensity: 1.2, drawDistance: 600, lodBias: 1.25, preferWebGPU: true,
+    maxPointLights: 14, flashLight: true, particleScale: 1.5, vegetationDensity: 1.2, drawDistance: 600, lodBias: 1.25, preferWebGPU: true,
   },
 };
 

@@ -43,6 +43,7 @@ export class Environment {
   private envRT: THREE.RenderTarget | null = null;
   private prevEnvRT: THREE.RenderTarget | null = null;
   private fires: Fires | null = null;
+  private shadowFrame = 0;
   readonly fog: THREE.FogExp2;
 
   private gfx: Gfx;
@@ -270,9 +271,18 @@ export class Environment {
     this.hemi.intensity = DUSK.hemiI + (NIGHT.hemiI - DUSK.hemiI) * n + w.lightning * 3;
     this.sun.color.copy(C.duskSun).lerp(C.nightSun, n);
     this.sun.intensity = DUSK.sunI + (NIGHT.sunI - DUSK.sunI) * n + w.lightning * 6;
-    // sol acompanha a câmera (sombra simples)
-    this.sun.target.position.copy(camPos);
-    this.sun.position.copy(camPos).add(SUN_OFF);
+    // sol acompanha a câmera (sombra simples). Sem CSM o centro anda em passos de um texel do mapa no plano da luz:
+    // a sombra não tremula quando a câmera anda (e o mapa refeito a cada 2 quadros no Baixo casa com a consulta)
+    const pr = this.gfx.preset;
+    if (!this.csm && this.sun.castShadow) {
+      const texel = pr.shadowFar / pr.shadowMapSize;
+      const x = Math.round(camPos.dot(L_RIGHT) / texel) * texel, y = Math.round(camPos.dot(L_UP) / texel) * texel, z = camPos.dot(L_BACK);
+      this.sun.target.position.set(0, 0, 0).addScaledVector(L_RIGHT, x).addScaledVector(L_UP, y).addScaledVector(L_BACK, z);
+    } else this.sun.target.position.copy(camPos);
+    this.sun.position.copy(this.sun.target.position).add(SUN_OFF);
+    const sh = this.sun.shadow as THREE.DirectionalLightShadow & { autoUpdate: boolean; needsUpdate: boolean };
+    if (pr.shadowEvery > 1) { sh.autoUpdate = false; if (this.shadowFrame++ % pr.shadowEvery === 0) sh.needsUpdate = true; }
+    else sh.autoUpdate = true;
     this.sky.position.copy(camPos);
     // preenchimento: de trás e acima da câmera para onde ela olha
     if (cam) cam.getWorldDirection(this.fwd); else this.fwd.set(0, 0, -1);
@@ -361,6 +371,10 @@ export class Environment {
 type Torch = { def: LightDef; pos: THREE.Vector3; size: number; seed: number; glow0: number; glowN: number; fake: boolean; gI: number };
 const byDist = (a: { d: number }, b: { d: number }) => a.d - b.d;
 const SUN_OFF = new THREE.Vector3(-40, 34, -25);
+// eixos da câmera de sombra (lookAt do sol para o alvo, com +Y para cima): direita, cima e para trás
+const L_BACK = SUN_OFF.clone().normalize();
+const L_RIGHT = new THREE.Vector3(0, 1, 0).cross(L_BACK).normalize();
+const L_UP = L_BACK.clone().cross(L_RIGHT).normalize();
 const COL = {
   duskSky: new THREE.Color(DUSK.sky), nightSky: new THREE.Color(NIGHT.sky),
   duskHorizon: new THREE.Color(DUSK.horizon), nightHorizon: new THREE.Color(NIGHT.horizon),

@@ -160,7 +160,7 @@ class Views {
     this.gore.groundAt = this.ground;
     this.fx.groundAt = this.ground;
     if (m.sim.br && t && this.heightTex) {
-      this.wall = new FireWall(gfx.scene, t, this.heightTex, pr.particleScale, pr.maxPointLights > 0);
+      this.wall = new FireWall(gfx.scene, t, this.heightTex, pr.particleScale, pr.maxPointLights > 0, pr.name === 'baixo' || pr.name === 'minimo');
       this.bodyFire = new BodyFire(gfx.scene);
       this.loot = new LootView(gfx.scene, m.sim.br);
     }
@@ -173,9 +173,10 @@ class Views {
     if (this.terrain) this.terrain.lodBias = pr.lodBias;
     if (this.trees) { this.trees.nearDist = 30 + 70 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
     this.horses.detailDist = 45 * pr.lodBias;
-    // luzes pontuais (clarão das faíscas, muralha de fogo): no Mínimo saem da cena; apagadas, pesariam em todo pixel
+    // luzes pontuais: a da muralha de fogo sai no Mínimo, o clarão das faíscas no Baixo e no Mínimo (apagadas, pesariam
+    // em todo pixel)
     const lights = pr.maxPointLights > 0;
-    this.fx.setLight(gfx.scene, lights);
+    this.fx.setLight(gfx.scene, pr.flashLight);
     if (this.wall) { if (lights) this.wall.group.add(this.wall.light); else this.wall.light.removeFromParent(); }
     this.grass?.setCount(Math.round(9000 * pr.vegetationDensity));
     if (pr.shadowCascades === 0 && !this.blobs) this.blobs = new BlobShadows(gfx.scene);

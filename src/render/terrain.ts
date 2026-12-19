@@ -4,7 +4,7 @@
 // A triangulação é a mesma do heightfield do Jolt: o chão desenhado é o chão em que os pés pisam (LOD 0).
 import * as THREE from 'three/webgpu';
 import {
-  texture, uniform, vec2, vec3, vec4, float, mix, max, min, smoothstep, positionWorld, normalMap, clamp, dot, pow, time,
+  texture, uniform, vec2, vec3, vec4, float, mix, max, min, smoothstep, positionWorld, normalMap, clamp, dot, pow, time, sin,
 } from 'three/tsl';
 import type { Heightfield } from '../sim/world/types.ts';
 import { cellSize, heightAt } from '../sim/world/terrain.ts';
@@ -279,18 +279,22 @@ function terrainMaterial(t: Heightfield, splat: THREE.Texture, normals: boolean)
   const ormB: any = blend3(orm);
   // macro: manchas grandes quebram a repetição (umidade, terra mais escura)
   const noise = tex('noise_rgba');
-  const macro = texture(noise, p.div(90)).r.mul(0.6).add(texture(noise, p.div(23)).g.mul(0.4));
-  albedo = albedo.mul(mix(float(0.85), float(1.3), macro)).mul(mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 1.0, 0.94), texture(noise, p.div(140)).a));
+  // Baixo (sem mapa de normal): o ruído vem de 2 leituras em vez de 7 (macro, tom, poças, cinza e brasas tiram canais
+  // diferentes das mesmas duas escalas); o terreno é o que mais pixel cobre na tela
+  const nA = normals ? null : texture(noise, p.div(90)), nB = normals ? null : texture(noise, p.div(11));
+  const macro = nA ? nA.r.mul(0.6).add(nB!.g.mul(0.4)) : texture(noise, p.div(90)).r.mul(0.6).add(texture(noise, p.div(23)).g.mul(0.4));
+  const tint = nA ? nA.a : texture(noise, p.div(140)).a;
+  albedo = albedo.mul(mix(float(0.85), float(1.3), macro)).mul(mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 1.0, 0.94), tint));
   // chuva: tudo molhado escurece e brilha; poças nas manchas baixas de lama
-  const puddleN = texture(noise, p.div(11)).r.mul(0.65).add(texture(noise, p.div(4.3)).a.mul(0.35));
+  const puddleN = nB ? nB.r.mul(0.65).add(nB.a.mul(0.35)) : texture(noise, p.div(11)).r.mul(0.65).add(texture(noise, p.div(4.3)).a.mul(0.35));
   const puddle = smoothstep(0.52, 0.6, puddleN.add(W[0].mul(0.22)).sub(W[2].mul(0.5))).mul(smoothstep(0.35, 0.8, wetness));
   const wet = clamp(wetness.mul(float(0.75).add(W[0].mul(0.25))), 0, 1);
   albedo = albedo.mul(mix(float(1), float(0.58), wet)).mul(mix(float(1), float(0.42), puddle));
   // fora da muralha de fogo: cinza e carvão; brasas pulsando na faixa logo depois da borda
   const burnt = burntAt(p);
-  const ash = vec3(0.045, 0.042, 0.04).mul(texture(noise, p.div(6)).r.mul(0.8).add(0.5));
+  const ash = vec3(0.045, 0.042, 0.04).mul((nB ? nB.b : texture(noise, p.div(6)).r).mul(0.8).add(0.5));
   albedo = mix(albedo, ash, burnt.mul(0.92));
-  const flick = texture(noise, p.div(3.1).add(vec2(time.mul(0.05), time.mul(-0.03)))).g;
+  const flick = nB ? sin(time.mul(1.7).add(nB.g.mul(25))).mul(0.5).add(0.5) : texture(noise, p.div(3.1).add(vec2(time.mul(0.05), time.mul(-0.03)))).g;
   m.emissiveNode = vec3(1.0, 0.32, 0.05).mul(emberBand(p)).mul(smoothstep(0.55, 0.85, flick)).mul(2.2);
   m.colorNode = albedo;
   m.roughnessNode = min(mix(ormB.g, float(0.18), wet.mul(0.85)), mix(float(1), float(0.03), puddle));

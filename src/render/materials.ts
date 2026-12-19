@@ -36,9 +36,11 @@ export function emberBand(pxz: any): any {
   return smoothstep(-0.5, 1.5, d).mul(smoothstep(22, 2, d));
 }
 
-export interface MatSet { map: THREE.Texture; normalMap: THREE.Texture; orm: THREE.Texture }
+export interface MatSet { readonly map: THREE.Texture; readonly normalMap: THREE.Texture; readonly orm: THREE.Texture }
 export function matSet(name: string): MatSet {
-  return { map: tex(`${name}_albedo`, true), normalMap: tex(`${name}_normal`), orm: tex(`${name}_orm`) };
+  // normal e ORM carregam na primeira leitura: no Mínimo nenhum mapa de normal é usado (~5 MB de PNG) nem o ORM do
+  // terreno e do cenário triplanar; no Baixo os de normal do terreno (~2 MB) ficam de fora
+  return { map: tex(`${name}_albedo`, true), get normalMap() { return tex(`${name}_normal`); }, get orm() { return tex(`${name}_orm`); } };
 }
 
 const surfaceTex: Record<SurfaceMat, string> = {

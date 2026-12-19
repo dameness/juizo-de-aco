@@ -38,7 +38,8 @@ export class FireWall {
   /** distância da câmera à borda (áudio, HUD) */
   distance = 1e9;
 
-  constructor(scene: THREE.Scene, t: Heightfield, heights: THREE.Texture, particleScale: number, withLight = true) {
+  /** cheap (Baixo/Mínimo): chamas com 2 leituras de ruído em vez de 5 e fumaça com 1 em vez de 2 (a cortina cobre muito pixel) */
+  constructor(scene: THREE.Scene, t: Heightfield, heights: THREE.Texture, particleScale: number, withLight = true, cheap = false) {
     this.t = t;
     // cortina: u = ângulo (0..1), v = altura (0..1); a posição vem do shader (anel atual + chão)
     const geo = new THREE.PlaneGeometry(1, 1, SEG, 6);
@@ -60,11 +61,13 @@ export class FireWall {
       // a altura das chamas varia ao longo do anel e no tempo
       const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 9));
       const v = uv().y;
-      const warp = texture(noise, vec2(around.mul(0.31), v.mul(0.4).sub(time.mul(0.17)))).b;
+      const warp = cheap ? sin(around.mul(1.9).add(v.mul(2.5)).sub(time.mul(1.1))).mul(0.5).add(0.5) : texture(noise, vec2(around.mul(0.31), v.mul(0.4).sub(time.mul(0.17)))).b;
       const n1 = texture(noise, vec2(around.add(warp.mul(0.35)), v.mul(0.55).sub(time.mul(0.5)))).r;
       const n2 = texture(noise, vec2(around.mul(2.1).add(0.37), v.mul(1.4).sub(time.mul(1.15)))).g;
       const n = n1.mul(0.62).add(n2.mul(0.38));
-      const hmax = texture(noise, vec2(around.mul(0.07), time.mul(0.025))).a.mul(0.65).add(0.3);
+      const hmax = cheap
+        ? sin(around.mul(0.44).add(time.mul(0.16))).mul(sin(around.mul(0.17).sub(time.mul(0.09)))).mul(0.5).add(0.5).mul(0.65).add(0.3)
+        : texture(noise, vec2(around.mul(0.07), time.mul(0.025))).a.mul(0.65).add(0.3);
       const fall = v.div(hmax);
       const tongue = smoothstep(0.32, 0.72, n.sub(fall.mul(0.85)).add(0.42));
       const base = smoothstep(0.06, 0.0, v).mul(n.mul(0.3).add(0.06));
@@ -83,8 +86,8 @@ export class FireWall {
       m.positionNode = ring(WALL_H * 0.35, WALL_H * 2.2);
       const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 140));
       const v = uv().y;
-      const n = texture(noise, vec2(around.add(time.mul(0.006)), v.mul(0.45).sub(time.mul(0.03)))).r.mul(0.7)
-        .add(texture(noise, vec2(around.mul(2.1), v.mul(0.9).sub(time.mul(0.06)))).a.mul(0.3));
+      const n0 = texture(noise, vec2(around.add(time.mul(0.006)), v.mul(0.45).sub(time.mul(0.03))));
+      const n = cheap ? n0.r.mul(0.7).add(n0.a.mul(0.3)) : n0.r.mul(0.7).add(texture(noise, vec2(around.mul(2.1), v.mul(0.9).sub(time.mul(0.06)))).a.mul(0.3));
       m.colorNode = mix(vec3(0.16, 0.045, 0.015), vec3(0.02, 0.018, 0.02), smoothstep(0.0, 0.2, v));
       m.opacityNode = smoothstep(0.2, 0.8, n).mul(smoothstep(0.0, 0.12, v)).mul(smoothstep(1.0, 0.35, v)).mul(0.8);
       m.mrtNode = effectOutputs();
