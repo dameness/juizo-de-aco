@@ -127,6 +127,41 @@ describe('online: atraso', () => {
   }, 30000);
 });
 
+describe('online: atraso de ponta a ponta', () => {
+  it('na LAN, do envio da entrada até ela voltar no passo do servidor: poucos passos (pré-carga + fila de 1)', async () => {
+    const srv = new NetServer({ hz: 60, dist: null, log: () => {} });
+    const port = await srv.listen(0);
+    const c = NetClient.connect(`ws://127.0.0.1:${port}/ws`, 'Ana');
+    let m: Match | null = null;
+    c.onStart = (cfg) => void Match.create(cfg).then((mm) => { m = mm; c.ready(); });
+    const lags: number[] = [];
+    let sent = 0;
+    // marca cada entrada na mira (pitch = n/10000) e vê quantas entradas depois ela volta no passo do servidor
+    const pump = setInterval(() => {
+      if (!m) return;
+      for (let n = c.due(); n > 0; n--) {
+        const f = c.next()!;
+        m.stepNet(f); m.pending.length = 0; c.check(m.sim);
+        const back = Math.round(f[m.player!.id].pitch * 10000);
+        if (back > 0 && sent > 120) lags.push(sent - back);
+        const inp = neutralInput(m.player!.yaw);
+        inp.pitch = (++sent % 9000) / 10000;
+        c.sendInput(inp);
+      }
+    }, 2);
+    try {
+      c.create({ mode: 'duel', difficulty: 'escudeiro', teamSize: 2, count: 2, horses: false }, 'fullplate');
+      await until(() => !!c.lobby);
+      c.send({ t: 'start' });
+      await until(() => lags.length > 240, 30000, 'medir');
+      lags.sort((x, y) => x - y);
+      const med = lags[lags.length >> 1];
+      // pré-carga de 2 passos + fila do servidor de 1 + ida e volta na mesma máquina
+      expect(med).toBeLessThanOrEqual(4);
+    } finally { clearInterval(pump); c.close(); (m as Match | null)?.dispose(); srv.close(); }
+  }, 60000);
+});
+
 describe('online: saguão', () => {
   it('pronto e troca de classe no saguão; o pronto zera quando a partida começa; cavalos da sala vão na cfg de todos', async () => {
     const room = new Room('SAGA', sanitizeRoomCfg({ mode: 'team', difficulty: 'escudeiro', teamSize: 2 }), 3);
