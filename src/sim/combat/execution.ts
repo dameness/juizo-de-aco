@@ -7,6 +7,7 @@ import { B } from '../skeleton.ts';
 import type { SwordPose } from '../anim/animator.ts';
 import type { Knight } from '../knight/knight.ts';
 import { DM } from '../dmath.ts';
+import { reachClear } from './grapple.ts';
 
 export type ExecKind = 'visor' | 'armpit' | 'decap';
 
@@ -36,7 +37,8 @@ export const EXEC = {
 export function executable(v: Knight): boolean {
   if (v.dead || v.execBy >= 0 || v.spar) return false;
   if (v.state === 'down' || v.state === 'crawl') return true;
-  return v.state === 'stand' && v.stun > 0.15;
+  // atordoado em pé (na sela não: do chão não se alcança)
+  return v.state === 'stand' && v.stun > 0.15 && v.mount < 0;
 }
 
 /** Melhor vítima à frente e ao alcance. */
@@ -52,6 +54,7 @@ export function findExecVictim(k: Knight): Knight | null {
       const dx = p.x - k.pos.x, dz = p.z - k.pos.z;
       const l = DM.hypot(dx, dz);
       if (l > 1e-3 && (dx * fx + dz * fz) / l < -0.2) continue; // atrás de mim
+      if (l < d && !reachClear(k, p.x, Math.max(p.y, k.pos.y) + 0.6, p.z)) continue; // parede ou cerca no meio
       d = Math.min(d, l);
     }
     if (d < bd) { bd = d; best = o; }

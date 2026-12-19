@@ -5,6 +5,9 @@ import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
 import { flatWorld } from '../src/sim/world/arenas.ts';
 import type { SimEvent } from '../src/sim/events.ts';
 import type { Knight } from '../src/sim/knight/knight.ts';
+import { q4, v3 } from '../src/sim/math.ts';
+import { grabTarget } from '../src/sim/combat/grapple.ts';
+import { executable, findExecVictim } from '../src/sim/combat/execution.ts';
 
 interface Pair { sim: Sim; a: Knight; v: Knight; ia: InputFrame; iv: InputFrame }
 
@@ -42,5 +45,50 @@ describe('defesa', () => {
     const ev2 = run(q, 40, (i) => (i < 2 ? BTN.ATTACK : 0));
     expect(ev2.some((e) => e.type === 'swing' && e.knight === q.a.id)).toBe(true);
     q.sim.dispose();
+  });
+
+  it('não agarra nem executa através de cerca ou parede', async () => {
+    const w = flatWorld();
+    w.statics.push({ pos: v3(0, 1, 0.6), half: v3(2, 1, 0.08), rot: q4(), mat: 'wood', tag: 'fence' });
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: w });
+    const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'fullplate', 'A');
+    const v = sim.addKnight({ x: 0, y: 0, z: 1.15 }, Math.PI, 'duelist', 'V');
+    const p: Pair = { sim, a, v, ia: neutralInput(0), iv: neutralInput(Math.PI) };
+    run(p, 30, () => 0);
+    expect(a.distanceTo(v)).toBeLessThan(1.3);
+    expect(grabTarget(a)).toBe(null);
+    const ev = run(p, 30, grabAt0);
+    expect(ev.some((e) => e.type === 'grab' && e.ok)).toBe(false);
+    expect(v.combat.act).not.toBe('held');
+    v.fall(3);
+    run(p, 30, () => 0);
+    expect(executable(v)).toBe(true);
+    expect(findExecVictim(a)).toBe(null);
+    const ev2 = run(p, 5, (i) => (i < 2 ? BTN.INTERACT : 0));
+    expect(ev2.some((e) => e.type === 'execution')).toBe(false);
+    sim.dispose();
+  });
+
+  it('não agarra nem executa quem está na sela', async () => {
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: flatWorld() });
+    const r = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'R');
+    sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const g = sim.addKnight({ x: 2.4, y: 0, z: -3 }, 0, 'fullplate', 'G');
+    const ir = neutralInput(0), ig = neutralInput(-Math.PI / 2);
+    for (let i = 0; i < 30; i++) sim.step([ir, ig]);
+    for (let i = 0; i < 60; i++) { ir.buttons = i < 2 ? BTN.INTERACT : 0; sim.step([ir, ig]); }
+    ir.buttons = 0;
+    expect(r.mount).toBeGreaterThanOrEqual(0);
+    g.teleport(r.pos.x + 0.9, 0, r.pos.z); g.yaw = -Math.PI / 2;
+    for (let i = 0; i < 10; i++) sim.step([ir, ig]);
+    expect(grabTarget(g)).toBe(null);
+    let grabbed = false;
+    for (let i = 0; i < 30; i++) { ig.buttons = i < 2 ? BTN.GRAB : 0; sim.step([ir, ig]); grabbed ||= sim.events.some((e) => e.type === 'grab' && e.ok); }
+    expect(grabbed).toBe(false);
+    expect(r.combat.act).not.toBe('held');
+    // atordoado na sela: do chão não se executa
+    r.stun = 1.5;
+    expect(executable(r)).toBe(false);
+    sim.dispose();
   });
 });

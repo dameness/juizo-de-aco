@@ -12,16 +12,26 @@ import { DM } from '../dmath.ts';
 export const GRAP = DMG.grapple;
 export type HoldMove = 'throw' | 'disarm' | 'pommel' | 'shove';
 
-/** Quem está ao alcance da mão esquerda: à frente, em pé, livre (não agarrando nem agarrado). */
+const _ro = v3(), _rd = v3();
+/** Nada do mundo (parede, cerca, portão) entre a altura `fromY` acima dos pés de k e o ponto (x,y,z). */
+export function reachClear(k: Knight, x: number, y: number, z: number, fromY = 1.0): boolean {
+  vSet(_ro, k.pos.x, k.pos.y + fromY, k.pos.z);
+  vSet(_rd, x - _ro.x, y - _ro.y, z - _ro.z);
+  return k.host.phys.rayStatic(_ro, _rd) < 0;
+}
+
+/** Quem está ao alcance da mão esquerda: à frente, em pé, a pé, livre (não agarrando nem agarrado), sem parede no meio. */
 export function grabTarget(k: Knight, reach: number = GRAP.reach): Knight | null {
+  if (k.mount >= 0) return null;
   let best: Knight | null = null, bd = reach;
   const fx = DM.sin(k.yaw), fz = DM.cos(k.yaw);
   for (const o of k.host.knights) {
-    if (o === k || o.dead || o.state !== 'stand' || o.invulnerable || o.execBy >= 0 || o.combat.holdId >= 0) continue;
+    if (o === k || o.dead || o.state !== 'stand' || o.invulnerable || o.execBy >= 0 || o.combat.holdId >= 0 || o.mount >= 0) continue;
     if (k.team >= 0 && o.team === k.team) continue;
     const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z, d = DM.hypot(dx, dz);
     if (d > bd || d < 1e-3 || Math.abs(o.pos.y - k.pos.y) > 0.6) continue;
     if ((dx * fx + dz * fz) / d < GRAP.cone) continue;
+    if (!reachClear(k, o.pos.x, o.pos.y + 1.0, o.pos.z)) continue;
     bd = d; best = o;
   }
   return best;
