@@ -309,8 +309,8 @@ export class Combat {
 
   update(input: InputFrame, pressed: number) {
     const k = this.k;
-    const w = k.eq.weapon;
-    const wt = w ? WEAPONS[w.type] : null;
+    let w = k.eq.weapon;
+    let wt = w ? WEAPONS[w.type] : null;
     const st = k.stamina < 20 ? lerp(0.78, 1, k.stamina / 20) : 1;
     this.speed = (wt ? wt.speed * QUALITIES[w!.quality].speed : 1.1) * (1 - 0.06 * k.weight) * st * (this.riposte > 0 || this.rip ? 1.15 : 1);
     this.riposte = Math.max(0, this.riposte - DT);
@@ -375,8 +375,11 @@ export class Combat {
     // troca de arma (1/2/3) e largar a da mão (G)
     if (input.slot >= 0 && this.act === 'none' && input.slot !== k.eq.active) k.selectWeapon(input.slot);
     if (pressed & BTN.DROP && this.act === 'none') k.dropActive();
+    // a arma pode ter mudado aqui (troca, largou, saque): o golpe que sai abaixo é o da arma que está na mão agora
+    w = k.eq.weapon; wt = w ? WEAPONS[w.type] : null;
     // bandagem: parado, sem golpear, 2,4 s; estanca quase todo o sangramento
-    if (pressed & BTN.BANDAGE && this.act === 'none' && k.eq.bandages > 0 && k.bleed > 0.05) {
+    // (na sela não: E e B no mesmo quadro montava e enfaixava em cima do cavalo)
+    if (pressed & BTN.BANDAGE && this.act === 'none' && k.mount < 0 && k.eq.bandages > 0 && k.bleed > 0.05) {
       this.start('bandage', 'recover', BANDAGE.dur);
       k.host.emit({ type: 'bandage', knight: k.id, done: false });
     }
@@ -417,9 +420,16 @@ export class Combat {
         else this.startCut(input);
       } else if (want & BTN.THRUST && this.grip !== 'mordschlag') { this.atkBtn = BTN.THRUST; if (spear) this.startCut(input); else this.startThrust(input.pitch); }
     }
+    // chute: nunca na sela (Q na fila e E no mesmo instante montava chutando)
+    if (this.buf & BTN.KICK && k.mount >= 0) this.buf &= ~BTN.KICK;
     if (this.buf & BTN.KICK && (this.act === 'none' || (this.phase === 'recover' && (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord' || this.act === 'kick' || this.act === 'bandage' || this.act === 'loot')))) {
       this.buf = 0; this.bufT = 0;
-      if (this.cost(16)) { this.start('kick', 'strike', 0.66 + k.weight * 0.08); this.kickHit = false; this.kick = 0; }
+      if (this.cost(16)) {
+        // chute saindo do saque ou da bandagem: larga o que fazia direito (senão o saque ficava pendurado, nunca mais
+        // se saqueava, e o corpo ficava agachado)
+        if (this.act === 'loot' || this.act === 'bandage') this.interrupt();
+        this.start('kick', 'strike', 0.66 + k.weight * 0.08); this.kickHit = false; this.kick = 0;
+      }
     }
     this.guard = guardHeld && this.act === 'none';
 

@@ -298,7 +298,8 @@ export class BattleRoyale {
     }
     // empunha a melhor espada
     const best = weaponScore(e.swords[0]) >= weaponScore(e.swords[1]) ? 0 : 1;
-    const next = e.swords[best] ? best : e.dagger ? 2 : -1;
+    // sem a mão direita não empunha nada (a arma fica no cinto)
+    const next = k.severed[B.HandR] ? -1 : e.swords[best] ? best : e.dagger ? 2 : -1;
     if (next !== e.active || old) { e.active = next; k.onWeaponChanged(); }
     return old;
   }
