@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/sim.ts';
 import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
-import { flatWorld } from '../src/sim/world/arenas.ts';
+import { courtyardWorld, flatWorld } from '../src/sim/world/arenas.ts';
 import type { SimEvent } from '../src/sim/events.ts';
 import { Equipment } from '../src/sim/knight/equipment.ts';
 import { computeStrike, type StrikeInput } from '../src/sim/combat/damage.ts';
@@ -106,5 +106,29 @@ describe('crítica 4', () => {
     expect(swings).toBeGreaterThan(3);
     r.sim.dispose();
   });
+
+  it('apertar R sem parar não vence o Campeão (ele lê o ritmo e ergue a guarda)', async () => {
+    let botWins = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const world = courtyardWorld();
+      const sim = await Sim.create({ seed, mode: 'duel', world });
+      const [sa, sb] = world.spawns;
+      const p = sim.addKnight(sa.pos, sa.yaw, 'duelist', 'P');
+      const b = sim.addKnight(sb.pos, sb.yaw, 'duelist', 'B');
+      const bot = new DuelBot(b, 'campeao', seed * 3);
+      const ip = neutralInput(sa.yaw), ib = neutralInput(sb.yaw);
+      for (let i = 0; i < 90 * 60 && !p.dead && !b.dead; i++) {
+        const dx = b.pos.x - p.pos.x, dz = b.pos.z - p.pos.z;
+        ip.yaw = Math.atan2(dx, dz); ip.lockTarget = b.id; ip.moveZ = Math.hypot(dx, dz) > 1.3 ? 1 : 0;
+        ip.buttons = i % 20 < 2 ? BTN.THRUST : 0;
+        bot.think(p, ib);
+        sim.step([ip, ib]);
+      }
+      if (p.dead && !b.dead) botWins++;
+      sim.dispose();
+    }
+    // antes: o bot perdia ~7 de 10
+    expect(botWins).toBeGreaterThanOrEqual(4);
+  }, 120_000);
 });
 
