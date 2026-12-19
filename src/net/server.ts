@@ -141,7 +141,7 @@ export class NetServer {
         room = this.rooms.get(String(msg.code ?? '').toUpperCase().trim());
         if (!room) { c.send({ t: 'error', msg: 'Não achei essa sala.' }); return; }
       }
-      const err = room.join(c, msg.loadout);
+      const err = room.join(c, msg.loadout, msg.t === 'join' && typeof msg.tok === 'string' ? msg.tok.slice(0, 64) : undefined);
       if (err) { c.send({ t: 'error', msg: err }); if (room.empty) this.rooms.delete(room.code); return; }
       c.room = room;
       return;

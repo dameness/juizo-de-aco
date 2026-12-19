@@ -248,6 +248,21 @@ async function boot() {
   document.getElementById('ui')!.appendChild(netEl);
   let netNote = '', netNoteT = 0;
   const online = () => !!net && !!match?.cfg.seats;
+  // reconexão: a sala e a ficha da partida em que você está. A conexão caiu: o jogo tenta voltar sozinho algumas vezes;
+  // o servidor manda as entradas da partida toda e o cliente refaz sem desenhar até alcançar ("Reconectando… N%")
+  const VOLTA_KEY = 'juizo.volta';
+  const RECONNECT_TRIES = 5;
+  const RECONNECT_WAIT = [0.5, 1.5, 3, 5, 8];
+  let volta: { url: string; code: string; tok: string; loadout: string } | null = null;
+  /** tentativas feitas desde a queda; -1 = desistiu (Esc → Reconectar tenta de novo) */
+  let retry = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** último quadro com a etiqueta do online e desde quando os quadros vêm sem engasgo (vigia da conexão muda) */
+  let netFrameAt = 0, netSmooth = 0;
+  const netCatchEl = document.createElement('div');
+  netCatchEl.id = 'net-catch';
+  netCatchEl.className = 'hidden';
+  document.getElementById('ui')!.appendChild(netCatchEl);
   const headV = new THREE.Vector3();
   /** tela: cabeça de um cavaleiro (marca dos aliados) */
   const headOnScreen = (id: number) => {
@@ -436,10 +451,12 @@ async function boot() {
     };
   };
 
-  const toMenu = async () => {
+  /** keep: a conexão continua (voltou à sala depois que a partida em que caiu acabou) */
+  const toMenu = async (keep: NetClient | null = null) => {
     scene = 'menu';
-    if (net) { net.close(); net = null; menu.setLobby(null); }
-    netEl.classList.add('hidden');
+    if (net && net !== keep) { net.close(); net = null; menu.setLobby(null); }
+    stopRetry(); volta = null;
+    netEl.classList.add('hidden'); netCatchEl.classList.add('hidden');
     inTourney = false; banner.hide(); teamHud.show(false);
     brhud.show(false);
     paused = false; loop.paused = false; hud.setPaused(false); hud.show(false); keyhints.hide();
@@ -531,18 +548,40 @@ async function boot() {
         : 'Endereço do servidor inválido.');
       return null;
     }
+    return openNet(url, s, false);
+  };
+  /** Abre a conexão. back = tentativa de voltar à partida depois de uma queda (a luta antiga segue parada na tela). */
+  const openNet = (url: string, s: Settings, back: boolean): NetClient => {
     const c = NetClient.connect(url, s.netName || 'Cavaleiro');
     net = c;
-    c.onLobby = (l) => { if (scene === 'menu') menu.setLobby(l, l.running ? 'Tem uma partida rolando: você entra na próxima (revanche ou Começar).' : ''); };
-    c.onError = (msg) => { if (scene === 'menu') menu.setLobby(c.lobby, msg); else { netNote = msg; netNoteT = t; } };
-    c.onStart = (cfg) => void startOnline(cfg);
+    c.onLobby = (l) => {
+      if (scene === 'menu') { menu.setLobby(l, l.running ? 'Tem uma partida rolando: você entra na próxima (revanche ou Começar).' : ''); return; }
+      // voltando: o servidor manda a partida antes do saguão; saguão sem partida = a partida em que você caiu acabou
+      // e você entrou na sala de novo como quem chega (joga a próxima)
+      if (back && !c.startCfg) { stopRetry(); volta = null; void toMenu(c).then(() => menu.open('online')).then(() => menu.setLobby(l, 'A partida em que você caiu acabou: você está na sala de novo e joga a próxima.')); }
+    };
+    c.onError = (msg) => {
+      if (scene === 'menu') { menu.setLobby(c.lobby, msg); return; }
+      // a sala recusou a volta (fechou, outra partida começou): não adianta insistir
+      if (back && !c.startCfg) { stopRetry(); retry = -1; c.close(); }
+      netNote = msg; netNoteT = t;
+    };
+    c.onStart = (cfg) => {
+      retry = 0; stopRetry();
+      if (c.code && c.token) {
+        volta = { url, code: c.code, tok: c.token, loadout: s.loadout };
+        store.set(VOLTA_KEY, JSON.stringify({ ...volta, at: Date.now() }));
+      }
+      void startOnline(cfg);
+    };
     c.onLeft = (name) => { netNote = `${name} caiu; um bot luta no lugar.`; netNoteT = t; };
+    c.onBack = (name) => { netNote = `${name} voltou: assume o cavaleiro quando alcançar a partida.`; netNoteT = t; };
     c.onClose = () => {
       if (net !== c) return;
       // na partida a conexão fechada fica: a luta para onde estava e a etiqueta avisa (antes virava uma partida local
-      // muda, com os outros humanos parados, e o aviso sumia junto com a etiqueta)
+      // muda, com os outros humanos parados, e o aviso sumia junto com a etiqueta); caiu sem querer: tenta voltar
       // (vale também caindo enquanto a partida online ainda carrega; fora do menu, toMenu fecha e solta a conexão)
-      if (scene !== 'menu') return;
+      if (scene !== 'menu') { if (c.dropped && retry >= 0) scheduleRetry(); return; }
       net = null;
       const addr = s.server.trim();
       menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
@@ -550,6 +589,34 @@ async function boot() {
         : 'Não tem servidor neste endereço. Preencha o campo Servidor (ex.: 192.168.0.10:8787) ou abra o jogo pelo endereço que o npm run server mostra.');
     };
     return c;
+  };
+  function stopRetry() { if (retryTimer) clearTimeout(retryTimer); retryTimer = null; }
+  /** Próxima tentativa de voltar à partida (até RECONNECT_TRIES; depois Esc → Reconectar). */
+  function scheduleRetry() {
+    stopRetry();
+    if (!volta || retry < 0) return;
+    if (retry >= RECONNECT_TRIES) { retry = -1; return; }
+    const wait = RECONNECT_WAIT[Math.min(retry, RECONNECT_WAIT.length - 1)];
+    retry++;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!volta || scene === 'menu') return;
+      openNet(volta.url, menu.settings, true).join(volta.code, volta.loadout, volta.tok);
+    }, wait * 1000);
+  }
+  /** Esc → Reconectar (ou R na tela de fim): tenta de novo desde o começo. */
+  const reconnectNow = () => {
+    if (!volta) { void toMenu(); return; }
+    net?.close();
+    retry = 0; scheduleRetry();
+    resume();
+  };
+  /** Ficha guardada da última partida online (recarregar a página no meio dela: Entrar com o mesmo código volta). */
+  const savedVolta = (code: string): string | undefined => {
+    try {
+      const v = JSON.parse(store.get(VOLTA_KEY) ?? 'null') as { code?: string; tok?: string; at?: number } | null;
+      return v && v.code === code && typeof v.tok === 'string' && Date.now() - (v.at ?? 0) < 60 * 60 * 1000 ? v.tok : undefined;
+    } catch { return undefined; }
   };
   menu.onNetCreate = (s) => {
     const c = ensureNet(s);
@@ -563,7 +630,7 @@ async function boot() {
     const c = ensureNet(s);
     if (!c) return;
     menu.setLobby(null, 'Conectando…');
-    c.join(code, s.loadout);
+    c.join(code, s.loadout, savedVolta(code));
   };
   // aba escondida: o navegador para o jogo; solta as teclas no servidor na hora (senão o cavaleiro seguia andando e cortando)
   document.addEventListener('visibilitychange', () => { if (document.hidden && online()) net!.release(); });
@@ -587,11 +654,23 @@ async function boot() {
   const netLabel = () => {
     if (!online()) { netEl.classList.add('hidden'); return; }
     const c = net!, bad = c.desyncAt >= 0;
-    const note = c.dropped ? '<br>A conexão com o servidor caiu: a luta parou aqui. Esc → Menu principal, e entre de novo na sala.'
+    // servidor mudo no meio da luta (cabo, Wi-Fi caiu sem fechar a conexão): conta como queda e tenta voltar. Só com o
+    // jogo rodando liso há 5 s: depois de um engasgo longo (shader compilando) as mensagens ainda estão na fila
+    const now = performance.now();
+    if (now - netFrameAt > 500) netSmooth = now;
+    netFrameAt = now;
+    if (!c.closed && c.stepped > 0 && !match.result && !c.catching && c.lastRecv && now - c.lastRecv > 5000 && now - netSmooth > 5000) c.drop();
+    const down = c.closed && !c.startCfg ? c : null; // tentativa de voltar ainda sem resposta
+    const note = c.dropped || down
+      ? retry < 0 ? `<br>${netNote && t - netNoteT < 12 ? `${netNote}<br>` : ''}Não consegui voltar à partida. Esc → Reconectar, ou Menu principal.`
+        : `<br>A conexão com o servidor caiu: tentando voltar à partida (${Math.max(1, retry)} de ${RECONNECT_TRIES})…`
+      : !c.startCfg ? '<br>Voltando à partida…'
       : netNote && t - netNoteT < 6 ? `<br>${netNote}` : '';
+    netCatchEl.classList.toggle('hidden', !c.catching);
+    if (c.catching) netCatchEl.textContent = `${c.catchKind === 'volta' ? 'Reconectando' : 'Alcançando a partida'}… ${Math.floor(c.catchProgress * 100)}%`;
     netEl.classList.remove('hidden');
     netEl.classList.toggle('warn', bad);
-    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? ''}</b>${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
+    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? c.code}</b>${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
       + (bad ? `<br>Esta partida divergiu do servidor no passo ${c.desyncAt}: o que você vê pode não ser o que os outros veem. Recarregue a página (Ctrl+F5) e entre de novo.` : '') + note;
   };
 
@@ -603,7 +682,7 @@ async function boot() {
     banner.show(c, tourney.stage, tourney.chances);
   };
   const rematch = () => {
-    if (online() && net!.closed) { void toMenu(); return; }
+    if (online() && net!.closed) { if (volta) reconnectNow(); else void toMenu(); return; }
     if (online()) { net!.send({ t: 'again' }); netNote = 'Pedindo outra partida…'; netNoteT = t; return; }
     if (scene === 'duel' && inTourney) {
       // depois de vencer o chefe, R volta ao menu; senão a próxima luta (ou a mesma, se perdeu)
@@ -627,7 +706,7 @@ async function boot() {
     if (paused || hud.endVisible || brhud.resultVisible || loading) return;
     paused = true; pausedAt = performance.now();
     loop.paused = !online(); hud.setPaused(true); // online a partida não para: o servidor segue
-    hud.setRestart(online() || (scene === 'duel' && inTourney) ? null
+    hud.setRestart(online() ? (net!.closed && volta ? 'Reconectar' : null) : scene === 'duel' && inTourney ? null
       : scene === 'br' ? 'Nova partida' : scene === 'team' ? 'Nova batalha' : scene === 'sandbox' ? 'Recomeçar o treino' : scene === 'lesson' ? 'Recomeçar a lição' : 'Recomeçar o duelo');
 
     input.enabled = false; input.clear();
@@ -750,6 +829,8 @@ async function boot() {
       if (demo) demoInput(demo, m.simT, p, frame);
     }
     if (net && m.cfg.seats) {
+      // voltando de uma queda (ou muito para trás): refaz a partida sem desenhar, fora do ritmo dos quadros
+      if (net.catching) { catchPump(); return; }
       // online: manda a sua entrada e dá os passos que o servidor já mandou (com as entradas de todos)
       net.sendInput(frame ?? neutralInput(p?.yaw ?? 0));
       for (let n = net.due(); n > 0; n--) { m.stepNet(net.next()!); net.check(m.sim); }
@@ -765,6 +846,18 @@ async function boot() {
       if (scene === 'bench') for (const k of sim.knights) { const f = mm.inputs[k.id]; f.moveZ = Math.sin(simT * 0.5 + k.id) > 0 ? 1 : 0; f.yaw = k.id + simT * 0.3; }
     });
   };
+
+  // Alcance da reconexão: pedaços de ~40 ms de sim, devolvendo a vez ao navegador entre eles (mensagens da rede, o aviso
+  // na tela). Não depende do requestAnimationFrame: com a tela lenta (ou o render parado) alcançaria devagar demais.
+  let catching = false;
+  const catchCh = new MessageChannel();
+  catchCh.port1.onmessage = () => {
+    const c = net, m = match;
+    if (!c || !c.catching || loading || !m?.cfg.seats) { catching = false; return; }
+    c.fastForward(m, 40);
+    catchCh.port2.postMessage(0);
+  };
+  const catchPump = () => { if (!catching) { catching = true; catchCh.port2.postMessage(0); } };
 
   /** Inimigos vivos a até 14 m (candidatos a trava), com x/z para a escolha pelo centro da tela. */
   const lockCands = (sim: { knights: Knight[] }, p: Knight, range = 14) => {
@@ -950,6 +1043,9 @@ async function boot() {
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     if (loading || !match) return;
     t += dt;
+    // refazendo a partida (reconexão): a tela fica no último quadro, com o aviso e a porcentagem; todo o tempo vai para a sim
+    // (e aqui também dá passos, mais quanto mais lento o quadro: com a página engasgada a fila de mensagens anda devagar)
+    if (net?.catching && online()) { net.fastForward(match, Math.min(200, Math.max(10, rawMs * 0.6))); netLabel(); return; }
     const m = match, sim = m.sim, p = m.player;
     react();
     netLabel();
