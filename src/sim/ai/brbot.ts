@@ -5,7 +5,9 @@ import { BTN, type InputFrame } from '../input.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { WEAPONS } from '../data.ts';
 import { Rng } from '../rng.ts';
-import { DuelBot, rangedPick, type Difficulty } from './duelist.ts';
+import { DIFFICULTIES, DuelBot, rangedPick, type Difficulty } from './duelist.ts';
+import { RiderBot } from './rider.ts';
+import { B } from '../skeleton.ts';
 import { executable } from '../combat/execution.ts';
 import { lootValue, planTake, weaponScore } from '../br/loot.ts';
 import { L_AUTO, L_CONT, OP_CLOSE, OP_MOVE, packInv } from '../br/inv.ts';
@@ -13,11 +15,12 @@ import { isRanged } from '../knight/equipment.ts';
 import { LOOT } from '../data.ts';
 import { Obstacles } from '../world/obstacles.ts';
 import type { Knight } from '../knight/knight.ts';
+import type { Horse } from '../horse.ts';
 import type { Sim } from '../sim.ts';
 import type { Enclosure } from '../world/types.ts';
 import { DM } from '../dmath.ts';
 
-export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage';
+export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage' | 'mount';
 
 const obstacleCache = new WeakMap<object, Obstacles>();
 function obstaclesFor(sim: Sim): Obstacles {
@@ -119,9 +122,16 @@ export class BrBot {
   private lastHurt = -1e9;
   readonly aggression: number;
   readonly greed: number;
+  /** cavalo livre escolhido para montar (goal 'mount') */
+  private horseId = -1;
+  /** luta montada: a mesma IA do duelo a cavalo (criada na primeira vez que monta) */
+  private rider: RiderBot | null = null;
+  private readonly diffName: Difficulty;
+  private readonly seed: number;
 
   constructor(k: Knight, diff: Difficulty, seed: number) {
     this.k = k;
+    this.diffName = diff; this.seed = seed;
     this.duel = new DuelBot(k, diff, seed);
     this.rng = new Rng((seed * 2654435761 + k.id * 97) >>> 0);
     this.aggression = this.rng.range(0.3, 1);
@@ -153,6 +163,7 @@ export class BrBot {
     // bandagem em curso: espera (se apanhar, a ação é interrompida e a luta assume)
     if (c.act === 'bandage') { out.yaw = k.yaw; return out; }
     if (this.tick >= this.nextDecide) { this.decide(sim); this.nextDecide = this.tick + 18 + (k.id % 5); }
+    if (k.mount >= 0) { this.thinkMounted(sim, out); this.pickWeapon(out); return out; }
     switch (this.goal) {
       case 'fight': {
         const t = sim.knights[this.targetId];
@@ -173,12 +184,33 @@ export class BrBot {
         if (!this.pressed && c.act === 'none') { out.buttons |= BTN.BANDAGE; this.pressed = true; } else this.pressed = false;
         return out;
       case 'loot': this.doLoot(sim, out); break;
+      case 'mount': {
+        const h = sim.horses[this.horseId];
+        if (!h || !h.free) { this.horseId = -1; this.nextDecide = 0; break; }
+        this.dest.x = h.pos.x; this.dest.z = h.pos.z;
+        const d = DM.hypot(h.pos.x - k.pos.x, h.pos.z - k.pos.z);
+        if (d < 1.9 && sim.nearHorse(k) === h) {
+          // de frente para o cavalo (E escolhe o que está na mira: baú ao lado não ganha)
+          out.yaw = DM.atan2(h.pos.x - k.pos.x, h.pos.z - k.pos.z);
+          if (!this.pressed && k.combat.act === 'none') { out.buttons |= BTN.INTERACT; this.pressed = true; } else this.pressed = false;
+          return out;
+        }
+        this.steer(sim, out, d > 8);
+        if (this.stuck >= 3) { this.unreachable.add(`horse${this.horseId}`); this.horseId = -1; this.nextDecide = 0; }
+        break;
+      }
       case 'flee': case 'zone': case 'hunt': case 'wander':
         this.steer(sim, out, this.goal !== 'wander' || DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z) > 40);
         if (this.goal === 'wander' && DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z) < 4) this.nextDecide = 0;
         break;
     }
-    // fora da luta: empunha a melhor arma
+    this.pickWeapon(out);
+    return out;
+  }
+
+  /** Fora da luta: empunha a melhor arma (montado, a de corpo a corpo: o golpe na passagem não usa arco). */
+  private pickWeapon(out: InputFrame) {
+    const k = this.k, c = k.combat;
     if (c.act === 'none' && this.tick % 30 === 0) {
       const e = k.eq;
       // arco com flechas abre a luta de longe; senão a melhor arma de corpo a corpo
@@ -187,12 +219,106 @@ export class BrBot {
         const ty = e.swords[i]?.type;
         return ty === 'staff' ? weaponScore(e.swords[i]) - 260 : isRanged(ty) ? -1 : weaponScore(e.swords[i]);
       };
-      const bow = rangedPick(e);
+      const bow = k.mount >= 0 ? -1 : rangedPick(e);
       const best = melee(0) >= melee(1) ? 0 : 1;
       const want = bow >= 0 ? bow : e.swords[best] && melee(best) >= 0 ? best : e.dagger ? 2 : -1;
       if (want >= 0 && want !== e.active) out.slot = want;
     }
-    return out;
+  }
+
+  // ---------------------------------------------------------------- a cavalo
+  /** Quem luta de perto e vai longe monta num cavalo livre que esteja no caminho (perto), sem inimigo por perto. */
+  private horseFor(sim: Sim, fd: number): number {
+    const k = this.k;
+    if (k.mount >= 0 || fd < 25 || rangedPick(k.eq) >= 0 || k.hp < 35 || k.severed[B.HandR]) return -1;
+    const dd = DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z);
+    if (dd < 45) return -1;
+    let best = -1, bs = 1e9;
+    for (const h of sim.horses) {
+      if (!h.free || Math.abs(h.pos.y - k.pos.y) > 3) continue;
+      const d = DM.hypot(h.pos.x - k.pos.x, h.pos.z - k.pos.z);
+      // perto e sem desviar muito do destino
+      const detour = d + DM.hypot(this.dest.x - h.pos.x, this.dest.z - h.pos.z) - dd;
+      if (d > 20 || detour > 14 || this.unreachable.has(`horse${h.id}`)) continue;
+      if (d + detour < bs) { bs = d + detour; best = h.id; }
+    }
+    return best;
+  }
+
+  private thinkMounted(sim: Sim, out: InputFrame) {
+    const k = this.k, h = sim.horses[k.mount];
+    out.yaw = k.yaw;
+    if (!h || k.mountDir !== 0) return;
+    const stop = () => {
+      // para e desce (só devagar: o E a galope não faz nada)
+      out.moveX = 0; out.moveZ = 0; out.yaw = k.yaw;
+      if (Math.abs(h.speed) < 2.5 && !this.pressed) { out.buttons |= BTN.INTERACT; this.pressed = true; } else this.pressed = false;
+    };
+    if (this.goal === 'fight') {
+      const t = sim.knights[this.targetId];
+      if (!t || t.dead) { this.nextDecide = 0; return; }
+      const fd = DM.hypot(t.pos.x - k.pos.x, t.pos.z - k.pos.z);
+      // muro ou cerca no meio: contorna como a pé; arco com flechas na mão: desce e atira
+      if (fd > 6 && wallBetween(sim, k, t.pos.x, t.pos.z, fd)) { this.dest.x = t.pos.x; this.dest.z = t.pos.z; this.ride(sim, out, h, fd); return; }
+      if (!this.rider) {
+        const d = DIFFICULTIES[this.diffName];
+        this.rider = new RiderBot(k, this.seed * 5 + 3, clamp(1 - d.error, 0.2, 0.95), 1e4, 1e4, d.reaction, d.pace ?? 1, d.error);
+      }
+      this.rider.think(h, t, out);
+      this.avoidMounted(sim, out, h);
+      return;
+    }
+    if (this.goal === 'bandage') { stop(); return; }
+    if (this.goal === 'loot') {
+      // o saque é a pé: chega devagar e desce perto
+      const d = DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z);
+      if (d < 6) { stop(); return; }
+      this.ride(sim, out, h, d);
+      return;
+    }
+    this.ride(sim, out, h, DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z));
+  }
+
+  /** Cavalga até dest: trote perto, galope longe (com fôlego do cavalo), devagar chegando para descer. */
+  private ride(sim: Sim, out: InputFrame, h: Horse, d: number) {
+    this.steer(sim, out, false);
+    out.buttons &= ~BTN.SPRINT;
+    if (d > 10) out.buttons |= BTN.JOG;
+    if (d > 30 && h.stamina > 20) out.buttons |= BTN.SPRINT;
+    this.avoidMounted(sim, out, h);
+  }
+
+  /** Livre na frente do cavalo até a distância de parar? (o desvio a pé olha só 2 m: a galope o cavalo batia no muro) */
+  private horseClear(sim: Sim, h: Horse, yaw: number): boolean {
+    const obs = obstaclesFor(sim), reach = 2 + Math.max(0, h.speed) * 0.7;
+    const s = DM.sin(yaw), c = DM.cos(yaw);
+    for (let d = 1.6; d <= reach; d += 1.6) if (obs.blocked(h.pos.x + s * d, h.pos.z + c * d, h.pos.y, 0.7)) return false;
+    return true;
+  }
+
+  /** Montado: se o rumo pedido bate num muro/árvore, tira do galope e procura o rumo livre mais perto; rumo quase atrás
+   *  vira giro de um lado só (o cavalo entenderia ré e recuava parado no lugar). */
+  private avoidMounted(sim: Sim, out: InputFrame, h: Horse) {
+    if (out.moveX === 0 && out.moveZ === 0) return;
+    const cy = DM.cos(out.yaw), sy = DM.sin(out.yaw);
+    const wx = sy * out.moveZ - cy * out.moveX, wz = cy * out.moveZ + sy * out.moveX;
+    const want = DM.atan2(wx, wz);
+    let a = want;
+    if (!this.horseClear(sim, h, want)) {
+      out.buttons &= ~BTN.SPRINT;
+      let found = false;
+      for (const o of PROBE_OFFS) {
+        if (this.horseClear(sim, h, want + o * this.side)) { a = want + o * this.side; found = true; break; }
+      }
+      // cercado: devagar
+      if (!found) out.buttons &= ~BTN.JOG;
+    }
+    const dy = wrapAngle(a - h.yaw);
+    if (Math.abs(dy) > 1.2) { a = h.yaw + Math.sign(dy) * 1.2; out.buttons &= ~BTN.SPRINT; }
+    if (a === want) return;
+    // decomposto no referencial do olhar (o golpe continua mirando o alvo)
+    const fx = DM.sin(a), fz = DM.cos(a);
+    out.moveZ = fx * sy + fz * cy; out.moveX = -fx * cy + fz * sy;
   }
 
   // ---------------------------------------------------------------- decisão
@@ -217,7 +343,16 @@ export class BrBot {
     const threatK = this.threatId >= 0 && sim.time < this.threatUntil ? sim.knights[this.threatId] : null;
     const threat = threatK && !threatK.dead && threatK !== k && k.distanceTo(threatK) < 45 ? threatK : null;
     const td = threat ? k.distanceTo(threat) : 1e9;
-    const set = (g: BrGoal) => { if (g !== prevGoal) { this.stuck = 0; this.detourUntil = 0; this.lootStarted = false; this.pressed = false; } this.goal = g; };
+    const set0 = (g: BrGoal) => { if (g !== prevGoal) { this.stuck = 0; this.detourUntil = 0; this.lootStarted = false; this.pressed = false; } this.goal = g; };
+    // viagem longa a pé com um cavalo livre ali perto: vai até ele e monta (o destino volta a valer depois)
+    const set = (g: BrGoal) => {
+      if (g === 'zone' || g === 'hunt' || g === 'wander' || g === 'loot') {
+        if (prevGoal === 'mount' && this.horseId >= 0 && sim.horses[this.horseId]?.free) { set0('mount'); return; }
+        const hid = this.horseFor(sim, fd);
+        if (hid >= 0) { this.horseId = hid; set0('mount'); return; }
+      }
+      set0(g);
+    };
 
     // fugir: pouca vida e inimigo mais inteiro perto (ou quem me alveja de longe)
     const danger = foe && fd < 16 ? foe : threat;
@@ -235,7 +370,7 @@ export class BrBot {
     // lutar: inimigo colado, alguém me atacando, ou alvo executável perto
     // arqueiro com flechas luta de longe (com linha livre)
     const ranged = rangedPick(k.eq) >= 0;
-    const fightR = ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
+    const fightR = k.mount >= 0 ? 28 : ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
     if (foe && (fd < fightR || (foe && executable(foe) && fd < 9)) && !(inside < -4 && fd > 2.5)) { this.targetId = foe.id; set('fight'); return; }
     if (attacker && !attacker.dead && k.distanceTo(attacker) < 9) { this.targetId = attacker.id; set('fight'); return; }
     if (threat && td < 9) { this.targetId = threat.id; set('fight'); return; }

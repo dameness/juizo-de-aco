@@ -143,3 +143,24 @@ describe('bot de lança', () => {
     sim.dispose();
   });
 });
+
+describe('IA do BR a cavalo', () => {
+  it('bot que vai longe monta no cavalo livre ao lado, cavalga até o alvo e golpeia da sela', async () => {
+    const { m, sim, a, b } = await brPair(110, 2);
+    const t = sim.world.terrain!;
+    a.eq.swords[0] = makeWeapon('longsword'); a.eq.active = 0; a.onWeaponChanged();
+    const hx = a.pos.x + 3, hz = a.pos.z + 1;
+    const h = sim.addHorse({ x: hx, y: heightAt(t, hx, hz) + 0.05, z: hz }, 0);
+    let mountedAt = -1, mountedHit = -1;
+    for (let i = 0; i < 60 * 90 && mountedHit < 0 && !a.dead; i++) {
+      m.step(null);
+      m.pending.length = 0;
+      if (mountedAt < 0 && a.mount === h.id) mountedAt = i / 60;
+      for (const e of sim.events) if (e.type === 'hit' && e.attacker === a.id && a.mount >= 0) mountedHit = i / 60;
+    }
+    expect(mountedAt).toBeGreaterThanOrEqual(0);
+    expect(mountedAt).toBeLessThan(20);
+    expect(mountedHit).toBeGreaterThan(mountedAt);
+    m.dispose();
+  }, 120_000);
+});
