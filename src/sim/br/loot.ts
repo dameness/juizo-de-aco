@@ -68,10 +68,16 @@ export function makeContainers(spots: LootSpot[], rng: Rng): Container[] {
 }
 
 // ---------------------------------------------------------------- valor dos itens
+// A IA avalia o saque de tudo à volta várias vezes por segundo: as contas abaixo não criam listas nem objetos por
+// chamada (listas e o plano de rascunho são do módulo). A ordem dos itens e das somas é a mesma de antes.
+/** Object.keys(def.covers) de cada peça, guardado (mesma ordem) */
+const coverKeys = new Map<string, string[]>();
 export function integrityFrac(a: ArmorItem): number {
   const def = PIECES[a.piece];
+  let keys = coverKeys.get(a.piece);
+  if (!keys) coverKeys.set(a.piece, (keys = Object.keys(def.covers)));
   let s = 0, n = 0;
-  for (const r of Object.keys(def.covers)) { s += Math.max(0, (a.integrity as Record<string, number>)[r] ?? 0) / def.integrity; n++; }
+  for (const r of keys) { s += Math.max(0, (a.integrity as Record<string, number>)[r] ?? 0) / def.integrity; n++; }
   return n ? s / n : 0;
 }
 export function armorScore(a: ArmorItem | null): number {
@@ -89,9 +95,15 @@ export function weaponScore(w: WeaponItem | null): number {
 /** O que o morto ainda carrega no corpo: armadura que ainda presta, armas e a bolsa. Bandagens e munição vão para o
  *  recipiente do cadáver na hora da morte (viram itens com uid). */
 export function corpseItems(dead: Knight): Item[] {
-  const out: Item[] = [];
+  return corpseItemsInto(dead, []);
+}
+/** Vagas da armadura na ordem de Object.keys(e.armor) (a mesma em todo Equipment) */
+let armorKeys: (keyof Equipment['armor'])[] | null = null;
+/** corpseItems acrescentando em out (sem lista nova) */
+export function corpseItemsInto(dead: Knight, out: Item[]): Item[] {
   const e = dead.eq;
-  for (const s of Object.keys(e.armor) as (keyof typeof e.armor)[]) { const a = e.armor[s]; if (a && armorScore(a) > 0) out.push(a); }
+  const keys = armorKeys ?? (armorKeys = Object.keys(e.armor) as (keyof typeof e.armor)[]);
+  for (const s of keys) { const a = e.armor[s]; if (a && armorScore(a) > 0) out.push(a); }
   for (const w of e.swords) if (w) out.push(w);
   if (e.dagger) out.push(e.dagger);
   for (const b of e.bag) if (b) out.push(b);
@@ -119,25 +131,38 @@ export function weaponSlot(e: Equipment, w: WeaponItem): 0 | 1 {
 
 /** O que o cavaleiro levaria desta lista (melhora o equipamento). */
 export function planTake(k: Knight, items: Item[]): TakePlan {
+  return planInto(k, items, { items: [], armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 });
+}
+
+// rascunhos do planInto (nada aqui sobrevive à chamada)
+const _slotK: string[] = [], _slotI: ArmorItem[] = [], _swords: WeaponItem[] = [], _have: number[] = [], _bowAt: boolean[] = [];
+const byScoreDesc = (a: WeaponItem, b: WeaponItem) => weaponScore(b) - weaponScore(a);
+
+/** planTake escrevendo em plan (zerado antes). */
+function planInto(k: Knight, items: Item[], plan: TakePlan): TakePlan {
   const e = k.eq;
-  const plan: TakePlan = { items: [], armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 };
-  // armadura: a melhor peça por slot, se for melhor que a vestida
-  const bestBySlot = new Map<string, ArmorItem>();
+  plan.items.length = 0; plan.armor = 0; plan.weapons = 0; plan.bandages = 0; plan.arrows = 0; plan.bolts = 0;
+  // armadura: a melhor peça por slot, se for melhor que a vestida (slots na ordem em que aparecem)
+  _slotK.length = 0; _slotI.length = 0;
   for (const it of items) {
     if (it.kind !== 'armor') continue;
     const slot = PIECES[it.piece].slot;
-    const cur = bestBySlot.get(slot);
-    if (!cur || armorScore(it) > armorScore(cur)) bestBySlot.set(slot, it);
+    const j = _slotK.indexOf(slot);
+    if (j < 0) { _slotK.push(slot); _slotI.push(it); } else if (armorScore(it) > armorScore(_slotI[j])) _slotI[j] = it;
   }
-  for (const [slot, it] of bestBySlot) {
-    if (armorScore(it) > armorScore(e.armor[slot as keyof typeof e.armor]) + 8) { plan.items.push(it); plan.armor++; }
+  for (let j = 0; j < _slotK.length; j++) {
+    const it = _slotI[j];
+    if (armorScore(it) > armorScore(e.armor[_slotK[j] as keyof typeof e.armor]) + 8) { plan.items.push(it); plan.armor++; }
   }
   // armas: as duas melhores espadas entre as atuais e as achadas; adaga se não tiver
-  const swords = items.filter((it): it is WeaponItem => it.kind === 'weapon' && it.type !== 'dagger').sort((a, b) => weaponScore(b) - weaponScore(a));
-  const have = e.swords.map((w) => weaponScore(w));
+  _swords.length = 0;
+  for (const it of items) if (it.kind === 'weapon' && it.type !== 'dagger') _swords.push(it);
+  if (_swords.length > 1) _swords.sort(byScoreDesc);
+  const have = _have, bowAt = _bowAt;
+  have.length = 0; bowAt.length = 0;
+  for (const w of e.swords) { have.push(weaponScore(w)); bowAt.push(isRanged(w?.type)); }
   // arco, besta ou cajado: uma arma de tiro só
-  const bowAt = e.swords.map((w) => isRanged(w?.type));
-  for (const w of swords) {
+  for (const w of _swords) {
     const isBow = isRanged(w.type);
     let worst = have[0] <= have[1] ? 0 : 1;
     if (isBow) {
@@ -152,26 +177,32 @@ export function planTake(k: Knight, items: Item[]): TakePlan {
     if ((weaponScore(w) > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { plan.items.push(w); plan.weapons++; have[worst] = weaponScore(w); bowAt[worst] = isBow; }
   }
   if (!e.dagger && !k.severed[B.HandR]) {
-    const d = items.find((it): it is WeaponItem => it.kind === 'weapon' && it.type === 'dagger');
+    let d: WeaponItem | null = null;
+    for (const it of items) if (it.kind === 'weapon' && it.type === 'dagger') { d = it; break; }
     if (d) { plan.items.push(d); plan.weapons++; }
   }
   // bandagens até o máximo
   let room = LOOT.maxBandages - e.bandages;
   for (const it of items) if (it.kind === 'bandage' && room > 0) { plan.items.push(it); plan.bandages++; room--; }
   // flechas: só com arco (no cinto, na bolsa ou o que vai levar), até encher a aljava
-  const bow = ammoUsable(e, 'arrows') || plan.items.some((it) => it.kind === 'weapon' && it.type === 'bow');
+  const bow = ammoUsable(e, 'arrows') || planHas(plan, 'bow');
   let quiver = ARROW.max - e.arrows;
   for (const it of items) if (it.kind === 'arrows' && bow && quiver > 0) { plan.items.push(it); plan.arrows++; quiver -= it.n; }
   // virotes: só com besta
-  const xbow = ammoUsable(e, 'bolts') || plan.items.some((it) => it.kind === 'weapon' && it.type === 'crossbow');
+  const xbow = ammoUsable(e, 'bolts') || planHas(plan, 'crossbow');
   let pouch = BOLT.max - e.bolts;
   for (const it of items) if (it.kind === 'bolts' && xbow && pouch > 0) { plan.items.push(it); plan.bolts++; pouch -= it.n; }
   return plan;
 }
+function planHas(plan: TakePlan, type: WeaponTypeId): boolean {
+  for (const it of plan.items) if (it.kind === 'weapon' && it.type === type) return true;
+  return false;
+}
 
+const _plan: TakePlan = { items: [], armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 };
 /** Valor de uma lista para quem procura (IA): soma do quanto melhoraria. */
 export function lootValue(k: Knight, items: Item[]): number {
-  const p = planTake(k, items);
+  const p = planInto(k, items, _plan);
   let v = 0;
   for (const it of p.items) {
     if (it.kind === 'bandage') v += 25 * Math.max(0, 1 - k.eq.bandages / 3);
@@ -180,6 +211,7 @@ export function lootValue(k: Knight, items: Item[]): number {
     else if (it.kind === 'armor') v += armorScore(it) - armorScore(k.eq.armor[PIECES[it.piece].slot]);
     else v += Math.max(0, weaponScore(it) - Math.min(weaponScore(k.eq.swords[0]), weaponScore(k.eq.swords[1]))) * 0.9;
   }
+  p.items.length = 0;
   return v;
 }
 

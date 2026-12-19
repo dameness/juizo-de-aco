@@ -20,7 +20,7 @@ import type { SimEvent, VoiceCat } from '../events.ts';
 import type { WorldDef } from '../world/types.ts';
 import { surfaceAt } from '../world/surface.ts';
 import { HORSE, type Horse } from '../horse.ts';
-import { DM } from '../dmath.ts';
+import { DM, sinCosOf } from '../dmath.ts';
 
 /** fôlego: gasto ×0,75, recupera 26/s (menos o peso da armadura) depois de 0,5 s sem gastar */
 export const STAMINA = { costMul: 0.75, regen: 26, delay: 0.5 };
@@ -69,6 +69,8 @@ export const GUARD_POSE: SwordPose = swordPose(v3(-0.12, -0.26, 0.22), v3(-0.42,
 /** giro que sobra para a mão da adaga além do antebraço */
 const DAGGER_HAND_TWIST = 20 * DEG;
 const _q = q4(), _q2 = q4(), _v = v3(), _v2 = v3();
+/** ângulo (a) e seu seno/cosseno (s, c): ver sinCosOf */
+const _sc = { a: 0, s: 0, c: 0 };
 const Z_AXIS = v3(0, 0, 1);
 /** quanto a mão esquerda é puxada para o cabo fora do golpe (0..1 da velocidade por passo) */
 const GRIP_HOLD = 0.9;
@@ -621,10 +623,15 @@ export class Knight {
   private moveCapsule(input: InputFrame) {
     const k = this;
     const J = k.host.phys.J;
+    // Lixo de memória: número passado a (ou devolvido por) função que o V8 não embute vira objeto no heap, e esta
+    // função é grande demais para embutir quase nada. Seno e cosseno saem juntos num objeto fixo (_sc) e as contas
+    // pequenas (clamp, approach, wrapAngle) vão escritas aqui; a conta é a mesma, número a número.
     // direção pedida no mundo (relativa à câmera)
-    const cy = DM.cos(input.yaw), sy = DM.sin(input.yaw);
-    const mx = clamp(input.moveX, -1, 1), mz = clamp(input.moveZ, -1, 1);
-    vSet(k.moveWorld, sy * mz - cy * mx, 0, cy * mz + sy * mx);
+    _sc.a = input.yaw; sinCosOf(_sc);
+    const cy = _sc.c, sy = _sc.s;
+    const ix = input.moveX, iz = input.moveZ;
+    const mx = ix < -1 ? -1 : ix > 1 ? 1 : ix, mz = iz < -1 ? -1 : iz > 1 ? 1 : iz;
+    k.moveWorld.x = sy * mz - cy * mx; k.moveWorld.y = 0; k.moveWorld.z = cy * mz + sy * mx;
     const mag = Math.min(1, DM.hypot(k.moveWorld.x, k.moveWorld.z));
     const sprint = !!(input.buttons & BTN.SPRINT) && mag > 0.3 && k.stamina > 1 && k.state === 'stand' && k.turnRateMul >= 1 && !k.combat.busy && !k.combat.guard;
     k.anim.sprint = sprint;
@@ -676,7 +683,8 @@ export class Knight {
       desired *= 1 - limp * 0.45;
       if (mag > 1e-3) { tx = k.moveWorld.x / mag; tz = k.moveWorld.z / mag; }
       // andar para trás é mais lento
-      const back = tx * DM.sin(k.yaw) + tz * DM.cos(k.yaw);
+      _sc.a = k.yaw; sinCosOf(_sc);
+      const back = tx * _sc.s + tz * _sc.c;
       if (back < -0.3) desired *= 0.72;
       if (sprint) k.useStaminaSoft(9 * DT);
       // giro: correndo vira para onde corre; senão encara a câmera (ou o alvo travado)
@@ -696,7 +704,14 @@ export class Knight {
         targetYaw = DM.atan2(dx, dz);
       }
       const rate = (sprint ? 6 : 8) * k.turnRateMul * (k.stun > 0 ? 0.4 : 1) * (si ? 1.6 : 1);
-      k.yaw = wrapAngle(k.yaw + clamp(wrapAngle(targetYaw - k.yaw), -rate * DT, rate * DT));
+      let dy = targetYaw - k.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      const lo = -rate * DT, hi = rate * DT;
+      let ny = k.yaw + (dy < lo ? lo : dy > hi ? hi : dy);
+      while (ny > Math.PI) ny -= Math.PI * 2;
+      while (ny < -Math.PI) ny += Math.PI * 2;
+      k.yaw = ny;
     } else if (k.state === 'roll') {
       const t = k.stateT / k.stateDur;
       const prof = DM.pow(DM.sin(Math.PI * clamp(t * 1.05, 0, 1)), 0.6) * 1.28;
@@ -708,9 +723,10 @@ export class Knight {
     qFromYaw(k.yawQ, k.yaw);
     // aceleração
     const accel = k.state === 'roll' ? 60 : sprint ? 9 : 12;
-    const dvx = tx * desired + k.push.x, dvz = tz * desired + k.push.z;
-    k.vel.x = approach(k.vel.x, dvx, accel * DT);
-    k.vel.z = approach(k.vel.z, dvz, accel * DT);
+    const dvx = tx * desired + k.push.x, dvz = tz * desired + k.push.z, md = accel * DT;
+    const vx0 = k.vel.x, vz0 = k.vel.z;
+    k.vel.x = vx0 < dvx ? Math.min(vx0 + md, dvx) : Math.max(vx0 - md, dvx);
+    k.vel.z = vz0 < dvz ? Math.min(vz0 + md, dvz) : Math.max(vz0 - md, dvz);
     k.push.x *= 0.85; k.push.z *= 0.85;
     // gravidade
     if (k.onGround) k.vel.y = Math.min(0, k.vel.y); else k.vel.y += GRAVITY * DT;

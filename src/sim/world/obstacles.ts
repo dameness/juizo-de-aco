@@ -5,6 +5,7 @@ import { DM } from '../dmath.ts';
 interface Ob { x: number; z: number; c: number; s: number; hx: number; hz: number; y0: number; y1: number; r: number }
 
 const CELL = 8;
+const _p = { x: 0, z: 0, y: 0 };
 
 export class Obstacles {
   private readonly grid = new Map<number, Ob[]>();
@@ -35,6 +36,14 @@ export class Obstacles {
 
   /** Há obstáculo no ponto (x,z) para alguém com os pés em y? margem = raio do corpo. */
   blocked(x: number, z: number, y: number, margin = 0.45): boolean {
+    _p.x = x; _p.z = z; _p.y = y;
+    return this.blockedAt(_p, margin);
+  }
+
+  /** O mesmo que blocked, com o ponto num objeto: a IA consulta várias vezes por bot por passo, e números soltos
+   *  passados a uma função que o V8 não embute viram objetos no heap. */
+  blockedAt(p: { x: number; z: number; y: number }, margin: number): boolean {
+    const x = p.x, z = p.z, y = p.y;
     const l = this.grid.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL));
     if (!l) return false;
     for (const o of l) {

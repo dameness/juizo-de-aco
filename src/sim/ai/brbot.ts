@@ -15,6 +15,7 @@ import { Obstacles } from '../world/obstacles.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Sim } from '../sim.ts';
 import type { Enclosure } from '../world/types.ts';
+import type { Item } from '../knight/equipment.ts';
 import { DM } from '../dmath.ts';
 
 export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage';
@@ -26,65 +27,103 @@ function obstaclesFor(sim: Sim): Obstacles {
   return o;
 }
 
-function inEnclosure(e: Enclosure, x: number, z: number, pad = 0): boolean {
-  const dx = x - e.x, dz = z - e.z, c = DM.cos(e.yaw), s = DM.sin(e.yaw);
+// Lixo de memória: número passado a (ou devolvido por) uma função que o V8 não embute vira um objeto no heap. As
+// consultas daqui rodam várias vezes por bot por passo, então recebem pontos ({x,z}) em vez de coordenadas soltas e
+// devolvem resultados em objetos fixos do módulo. A conta é a mesma, número a número.
+
+/** cos/sin do giro de cada cercado (os mesmos DM.cos/DM.sin de antes, calculados uma vez) */
+const encTrig = new WeakMap<Enclosure, { c: number; s: number }>();
+function trigOf(e: Enclosure): { c: number; s: number } {
+  let t = encTrig.get(e);
+  if (!t) encTrig.set(e, (t = { c: DM.cos(e.yaw), s: DM.sin(e.yaw) }));
+  return t;
+}
+
+function inEnclosure(e: Enclosure, p: { x: number; z: number }, pad: number): boolean {
+  const t = trigOf(e);
+  const dx = p.x - e.x, dz = p.z - e.z, c = t.c, s = t.s;
   const lx = dx * c - dz * s, lz = dx * s + dz * c;
   return Math.abs(lx) < e.hx + pad && Math.abs(lz) < e.hz + pad;
 }
+
+/** Ponto de consulta dos obstáculos (preenchido antes de cada Obstacles.blockedAt) */
+const _q = { x: 0, z: 0, y: 0 };
 
 /** Algum obstáculo na linha reta até (x,z)? (amostras a cada 0,6 m) */
 function wallBetween(sim: Sim, k: Knight, x: number, z: number, d: number): boolean {
   const obs = obstaclesFor(sim), n = Math.floor(d / 0.6);
   for (let i = 1; i < n; i++) {
     const f = i / n;
-    if (obs.blocked(k.pos.x + (x - k.pos.x) * f, k.pos.z + (z - k.pos.z) * f, k.pos.y, 0.1)) return true;
+    _q.x = k.pos.x + (x - k.pos.x) * f; _q.z = k.pos.z + (z - k.pos.z) * f; _q.y = k.pos.y;
+    if (obs.blockedAt(_q, 0.1)) return true;
   }
   return false;
 }
 
 /** O segmento a→b cruza o retângulo do cercado (com folga)? (sem arrays: rodava várias vezes por bot por passo) */
-function segHitsEnclosure(e: Enclosure, ax: number, az: number, bx: number, bz: number, pad: number): boolean {
-  const c = DM.cos(e.yaw), s = DM.sin(e.yaw);
-  const dax = ax - e.x, daz = az - e.z, dbx = bx - e.x, dbz = bz - e.z;
+function segHitsEnclosure(e: Enclosure, a: { x: number; z: number }, b: { x: number; z: number }, pad: number): boolean {
+  const t = trigOf(e);
+  const c = t.c, s = t.s;
+  const dax = a.x - e.x, daz = a.z - e.z, dbx = b.x - e.x, dbz = b.z - e.z;
   const x0 = dax * c - daz * s, z0 = dax * s + daz * c, x1 = dbx * c - dbz * s, z1 = dbx * s + dbz * c;
-  const r = slab(x0, x1 - x0, e.hx + pad, 0, 1);
-  if (r < 0) return false;
-  return slab(z0, z1 - z0, e.hz + pad, _slabT0, _slabT1) >= 0;
+  _sl.p = x0; _sl.d = x1 - x0; _sl.h = e.hx + pad; _sl.t0 = 0; _sl.t1 = 1;
+  if (slab(_sl) < 0) return false;
+  _sl.p = z0; _sl.d = z1 - z0; _sl.h = e.hz + pad;
+  return slab(_sl) >= 0;
 }
-let _slabT0 = 0, _slabT1 = 1;
+/** Entrada e saída do teste de lâminas: [t0, t1] entra e sai estreitado */
+const _sl = { p: 0, d: 0, h: 0, t0: 0, t1: 1 };
 /** Um eixo do teste de lâminas (slab): estreita [t0, t1]; -1 = o segmento não cruza. */
-function slab(p: number, d: number, h: number, t0: number, t1: number): number {
-  if (Math.abs(d) < 1e-9) { _slabT0 = t0; _slabT1 = t1; return Math.abs(p) > h ? -1 : 0; }
+function slab(q: { p: number; d: number; h: number; t0: number; t1: number }): number {
+  const p = q.p, d = q.d, h = q.h;
+  if (Math.abs(d) < 1e-9) return Math.abs(p) > h ? -1 : 0;
   let ta = (-h - p) / d, tb = (h - p) / d;
   if (ta > tb) { const x = ta; ta = tb; tb = x; }
-  t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
-  _slabT0 = t0; _slabT1 = t1;
+  const t0 = Math.max(q.t0, ta), t1 = Math.min(q.t1, tb);
+  q.t0 = t0; q.t1 = t1;
   return t0 > t1 ? -1 : 0;
 }
 
 const _corner = { x: 0, z: 0 };
+/** melhor saque do bestLoot até agora */
+const _lb = { u: 6, found: false, kind: 'container' as 'container' | 'prop' | 'ground', id: 0, x: 0, z: 0 };
+/** listas de rascunho do bestLoot (lista de um item, conteúdo de cadáver) */
+const _one: Item[] = [null as unknown as Item], _items: Item[] = [];
+/** chaves de searched/unreachable ("container12"), guardadas: a mesma string sem montar uma nova a cada consulta */
+const lootKeys = { container: new Map<number, string>(), prop: new Map<number, string>(), ground: new Map<number, string>() };
+function lootKey(kind: 'container' | 'prop' | 'ground', id: number): string {
+  const l = lootKeys[kind];
+  let key = l.get(id);
+  if (key === undefined) l.set(id, (key = `${kind}${id}`));
+  return key;
+}
+const _sc = { s: 0, c: 0 };
 const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 /** Rumos das sondas à frente (multiplicados pelo lado preferido) */
 const PROBE_OFFS = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.9, -1.9, 2.5, -2.5];
 /** Canto (afastado) do cercado que leva de a até b pelo caminho mais curto sem atravessar. */
-function aroundCorner(e: Enclosure, ax: number, az: number, bx: number, bz: number): { x: number; z: number } | null {
-  const c = DM.cos(e.yaw), s = DM.sin(e.yaw);
+const _w = { x: 0, z: 0 };
+function aroundCorner(e: Enclosure, a: { x: number; z: number }, bx: number, bz: number): { x: number; z: number } | null {
+  const t = trigOf(e);
+  const c = t.c, s = t.s, ax = a.x, az = a.z;
   let best = Infinity, found = false;
   for (const [sx, sz] of CORNERS) {
     const lx = sx * (e.hx + 2.2), lz = sz * (e.hz + 2.2);
     const wx = e.x + lx * c + lz * s, wz = e.z - lx * s + lz * c;
-    if (DM.hypot(wx - ax, wz - az) < 1.2 || segHitsEnclosure(e, ax, az, wx, wz, 0.6)) continue;
+    _w.x = wx; _w.z = wz;
+    if (DM.hypot(wx - ax, wz - az) < 1.2 || segHitsEnclosure(e, a, _w, 0.6)) continue;
     const L = DM.hypot(wx - ax, wz - az) + DM.hypot(bx - wx, bz - wz);
     if (L < best) { best = L; _corner.x = wx; _corner.z = wz; found = true; }
   }
   return found ? _corner : null;
 }
 
-/** Posição relativa ao portão: t ao longo de fora(0)→dentro(1) e distância lateral à linha. */
-function gateLine(e: Enclosure, x: number, z: number): [number, number] {
+/** Posição relativa ao portão: t ao longo de fora(0)→dentro(1) e distância lateral à linha (em _gl). */
+const _gl = { t: 0, perp: 0 };
+function gateLine(e: Enclosure, p: { x: number; z: number }): void {
   const ax = e.gateIn.x - e.gateOut.x, az = e.gateIn.z - e.gateOut.z, L = DM.hypot(ax, az) || 1;
-  const dx = x - e.gateOut.x, dz = z - e.gateOut.z;
-  return [(dx * ax + dz * az) / (L * L), Math.abs(dx * az - dz * ax) / L];
+  const dx = p.x - e.gateOut.x, dz = p.z - e.gateOut.z;
+  _gl.t = (dx * ax + dz * az) / (L * L); _gl.perp = Math.abs(dx * az - dz * ax) / L;
 }
 
 export class BrBot {
@@ -296,41 +335,49 @@ export class BrBot {
   }
 
   private bestLoot(sim: Sim, gear: number, tier: number): { kind: 'container' | 'prop' | 'ground'; id: number; x: number; z: number } | null {
-    const k = this.k, br = sim.br!, z = br.zone;
+    const k = this.k, br = sim.br!;
     const need = clamp((4 - gear) / 4 * 0.7 + (tier < 2 ? 0.45 : tier < 3 ? 0.15 : 0) + (k.eq.bandages < 2 ? 0.2 : 0), 0, 1.4) * this.greed;
-    let best: { kind: 'container' | 'prop' | 'ground'; id: number; x: number; z: number } | null = null, bu = 6;
-    const consider = (kind: 'container' | 'prop' | 'ground', id: number, x: number, zz: number, value: number) => {
-      const key = `${kind}${id}`;
-      if (this.unreachable.has(key) || this.searched.has(key)) return;
-      // dá tempo de saquear e voltar para dentro do próximo anel?
-      const inNext = z.inside(x, zz, z.next);
-      if (inNext < 4 && (z.phase !== 'wait' || -inNext > z.remaining * 1.3)) return;
-      const d = DM.hypot(x - k.pos.x, zz - k.pos.z);
-      if (d > 260) return;
-      const u = value * DM.exp(-d / 85);
-      if (u > bu) { bu = u; best = { kind, id, x, z: zz }; }
-    };
+    // o melhor até agora fica em _lb (sem objeto por candidato nem fechamento por chamada)
+    _lb.u = 6; _lb.found = false;
     for (const c of br.containers) {
       let v: number;
       if (c.knight >= 0) {
-        v = lootValue(k, br.contents(c));
-        if (v > 0) this.searched.delete(`container${c.id}`);
+        _items.length = 0;
+        v = lootValue(k, br.contentsInto(c, _items));
+        _items.length = 0;
+        if (v > 0) this.searched.delete(lootKey('container', c.id));
       } else if (c.opened) v = lootValue(k, c.items);
       else v = (LOOT.kinds[c.kind]?.value ?? 1) * 55 * need;
       if (v <= 0) continue;
-      const [x, zz] = c.knight >= 0 ? [c.pos.x, c.pos.z] : [c.reach.x, c.reach.z];
-      consider('container', c.id, x, zz, v);
+      this.considerLoot(sim, 'container', c.id, c.knight >= 0 ? c.pos : c.reach, v);
     }
     for (const p of sim.props) {
       if (p.kind !== 'weapon' || !p.item) continue;
-      const v = lootValue(k, [p.item]);
-      if (v > 0) consider('prop', p.id, p.pos.x, p.pos.z, v);
+      _one[0] = p.item;
+      const v = lootValue(k, _one);
+      if (v > 0) this.considerLoot(sim, 'prop', p.id, p.pos, v);
     }
     for (const g of br.ground) {
-      const v = lootValue(k, [g.item]);
-      if (v > 0) consider('ground', g.uid, g.pos.x, g.pos.z, v);
+      _one[0] = g.item;
+      const v = lootValue(k, _one);
+      if (v > 0) this.considerLoot(sim, 'ground', g.uid, g.pos, v);
     }
-    return best;
+    return _lb.found ? { kind: _lb.kind, id: _lb.id, x: _lb.x, z: _lb.z } : null;
+  }
+
+  /** Candidato do bestLoot no ponto at (x,z) com valor value: fica em _lb se for o melhor. */
+  private considerLoot(sim: Sim, kind: 'container' | 'prop' | 'ground', id: number, at: { x: number; z: number }, value: number) {
+    const k = this.k, z = sim.br!.zone;
+    const key = lootKey(kind, id);
+    if (this.unreachable.has(key) || this.searched.has(key)) return;
+    const x = at.x, zz = at.z;
+    // dá tempo de saquear e voltar para dentro do próximo anel?
+    const inNext = z.inside(x, zz, z.next);
+    if (inNext < 4 && (z.phase !== 'wait' || -inNext > z.remaining * 1.3)) return;
+    const d = DM.hypot(x - k.pos.x, zz - k.pos.z);
+    if (d > 260) return;
+    const u = value * DM.exp(-d / 85);
+    if (u > _lb.u) { _lb.u = u; _lb.found = true; _lb.kind = kind; _lb.id = id; _lb.x = x; _lb.z = zz; }
   }
 
   // ---------------------------------------------------------------- saque
@@ -340,14 +387,15 @@ export class BrBot {
     out.invItem = uid;
   }
 
+  private lootDone(key: string) { this.searched.add(key); this.lootStarted = false; this.lootTarget = null; this.nextDecide = 0; this.waitT = 0; }
+
   private doLoot(sim: Sim, out: InputFrame) {
     const k = this.k, t = this.lootTarget, br = sim.br!;
     if (!t) { this.nextDecide = 0; return; }
-    let key = `${t.kind}${t.id}`;
-    const done = () => { this.searched.add(key); this.lootStarted = false; this.lootTarget = null; this.nextDecide = 0; this.waitT = 0; };
+    let key = lootKey(t.kind, t.id);
     const pan = br.panel(k);
     // E abriu outro recipiente (o mais perto): saqueia esse
-    if (pan && pan.container >= 0 && (t.kind !== 'container' || pan.container !== t.id) && !this.lootStarted) { t.kind = 'container'; t.id = pan.container; key = `container${t.id}`; }
+    if (pan && pan.container >= 0 && (t.kind !== 'container' || pan.container !== t.id) && !this.lootStarted) { t.kind = 'container'; t.id = pan.container; key = lootKey('container', t.id); }
     if (t.kind === 'container' && pan && pan.container === t.id) {
       // painel aberto no alvo: uma peça por vez, com a pausa de quem arrasta; nada mais que preste, fecha
       this.lootStarted = true;
@@ -356,7 +404,7 @@ export class BrBot {
       if (this.invT > 0) return;
       const c = br.containers[t.id];
       const want = planTake(k, br.contents(c)).items[0];
-      if (!want || this.invN >= 14 || want.uid === this.lastTake) { this.invAct(out, OP_CLOSE); done(); return; }
+      if (!want || this.invN >= 14 || want.uid === this.lastTake) { this.invAct(out, OP_CLOSE); this.lootDone(key); return; }
       this.invAct(out, OP_MOVE, L_CONT, L_AUTO, want.uid);
       this.lastTake = want.uid;
       this.invN++;
@@ -364,14 +412,16 @@ export class BrBot {
       return;
     }
     // pegou do chão (o item sumiu) ou o painel fechou: terminou
-    if (this.lootStarted) { if (pan) this.invAct(out, OP_CLOSE); done(); return; }
+    if (this.lootStarted) { if (pan) this.invAct(out, OP_CLOSE); this.lootDone(key); return; }
     let px: number, pz: number;
     if (t.kind === 'prop') {
-      const p = sim.props.find((q) => q.id === t.id);
+      let p: (typeof sim.props)[number] | undefined;
+      for (const q of sim.props) if (q.id === t.id) { p = q; break; }
       if (!p) { this.lootTarget = null; this.nextDecide = 0; return; }
       px = p.pos.x; pz = p.pos.z; this.dest.x = px; this.dest.z = pz;
     } else if (t.kind === 'ground') {
-      const g = br.ground.find((q) => q.uid === t.id);
+      let g: (typeof br.ground)[number] | undefined;
+      for (const q of br.ground) if (q.uid === t.id) { g = q; break; }
       if (!g) { this.lootTarget = null; this.nextDecide = 0; return; }
       px = g.pos.x; pz = g.pos.z; this.dest.x = px; this.dest.z = pz;
     } else {
@@ -389,9 +439,9 @@ export class BrBot {
         this.invT = this.rng.range(0.3, 0.55); this.invN = 0; this.lastTake = -1;
       } else this.pressed = false;
       // item do chão: E pega na hora
-      if (t.kind !== 'container' && this.waitT > 0.1 && (t.kind === 'prop' ? !sim.props.some((q) => q.id === t.id) : !br.ground.some((q) => q.uid === t.id))) { done(); return; }
+      if (t.kind !== 'container' && this.waitT > 0.1 && (t.kind === 'prop' ? !sim.props.some((q) => q.id === t.id) : !br.ground.some((q) => q.uid === t.id))) { this.lootDone(key); return; }
       // apertou e nada abriu (longe demais, nada a pegar): desiste deste
-      if (this.waitT > 0.6) done();
+      if (this.waitT > 0.6) this.lootDone(key);
       return;
     }
     this.waitT = 0;
@@ -404,18 +454,21 @@ export class BrBot {
     const k = this.k;
     let tx = this.dest.x, tz = this.dest.z;
     // cercados (pátio do castelo, igreja): entra e sai pelo portão
-    for (const e of sim.world.enclosures ?? []) {
-      const dIn = inEnclosure(e, tx, tz), meIn = inEnclosure(e, k.pos.x, k.pos.z, -0.5);
+    // (até sair deste laço, tx/tz são o destino: quem muda tx/tz sai com break)
+    const encs = sim.world.enclosures;
+    if (encs) for (const e of encs) {
+      const dIn = inEnclosure(e, this.dest, 0), meIn = inEnclosure(e, k.pos, -0.5);
       if (dIn === meIn) {
         // os dois do lado de fora com o cercado no meio: contorna por um canto (senão a sonda acha o portão e entra)
-        if (!dIn && segHitsEnclosure(e, k.pos.x, k.pos.z, tx, tz, 0.6)) {
-          const c = aroundCorner(e, k.pos.x, k.pos.z, tx, tz);
+        if (!dIn && segHitsEnclosure(e, k.pos, this.dest, 0.6)) {
+          const c = aroundCorner(e, k.pos, tx, tz);
           if (c) { tx = c.x; tz = c.z; break; }
         }
         continue;
       }
       // no corredor do portão (linha fora→dentro) segue reto; fora dele vai primeiro à boca do lado em que está
-      const [t, perp] = gateLine(e, k.pos.x, k.pos.z);
+      gateLine(e, k.pos);
+      const t = _gl.t, perp = _gl.perp;
       const inLane = perp < 1 && t > -0.3 && t < 1.3;
       const g = dIn ? (inLane ? e.gateIn : e.gateOut) : (inLane ? e.gateOut : e.gateIn);
       tx = g.x; tz = g.z;
@@ -429,8 +482,12 @@ export class BrBot {
       const obs = obstaclesFor(sim);
       for (const o of PROBE_OFFS) {
         const a = want + o * this.side;
-        const s = DM.sin(a), c = DM.cos(a);
-        if (!obs.blocked(k.pos.x + s * 0.9, k.pos.z + c * 0.9, k.pos.y) && !obs.blocked(k.pos.x + s * 1.9, k.pos.z + c * 1.9, k.pos.y)) { yaw = a; break; }
+        DM.sincos(a, _sc);
+        const s = _sc.s, c = _sc.c;
+        _q.x = k.pos.x + s * 0.9; _q.z = k.pos.z + c * 0.9; _q.y = k.pos.y;
+        if (obs.blockedAt(_q, 0.45)) continue;
+        _q.x = k.pos.x + s * 1.9; _q.z = k.pos.z + c * 1.9; _q.y = k.pos.y;
+        if (!obs.blockedAt(_q, 0.45)) { yaw = a; break; }
       }
     }
     out.yaw = wrapAngle(yaw);

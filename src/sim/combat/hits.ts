@@ -128,15 +128,16 @@ export class HitSystem {
     const S = wt.bladeLength - 0.13;
     // besta: girada 180° em X na mão (ver handSwordShape)
     const flip = wt.head === 'crossbow';
-    const Z = (z: number) => (rev ? S - z : flip ? -z : z);
     const wasOk = bl.ok;
+    // campos escritos direto (sem vSet nem fechamento por passo): número passado a função não embutida vira objeto
+    const rc = k.body.rot[H], pc = k.body.pos[H], rp = k.prevBody.rot[H], pp = k.prevBody.pos[H];
     for (let i = 0; i < N_PTS; i++) {
       const z = i < N_BLADE ? BLADE_START + (wt.bladeLength * (i + 1)) / N_BLADE : i === IDX_GUARD ? GUARD_Z : -wt.gripLength + 0.02;
-      vSet(_l, GRIP_LOCAL.x, GRIP_LOCAL.y, GRIP_LOCAL.z + Z(z));
-      qRot(_p, k.body.rot[H], _l);
-      vSet(bl.cur[i], _p.x + k.body.pos[H].x, _p.y + k.body.pos[H].y, _p.z + k.body.pos[H].z);
-      qRot(_p, k.prevBody.rot[H], _l);
-      vSet(bl.prev[i], _p.x + k.prevBody.pos[H].x, _p.y + k.prevBody.pos[H].y, _p.z + k.prevBody.pos[H].z);
+      _l.x = GRIP_LOCAL.x; _l.y = GRIP_LOCAL.y; _l.z = GRIP_LOCAL.z + (rev ? S - z : flip ? -z : z);
+      qRot(_p, rc, _l);
+      const c = bl.cur[i]; c.x = _p.x + pc.x; c.y = _p.y + pc.y; c.z = _p.z + pc.z;
+      qRot(_p, rp, _l);
+      const q = bl.prev[i]; q.x = _p.x + pp.x; q.y = _p.y + pp.y; q.z = _p.z + pp.z;
     }
     let mx = 0;
     for (let i = 0; i < N_PTS; i++) {

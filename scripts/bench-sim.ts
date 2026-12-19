@@ -1,6 +1,6 @@
 // Custo da sim (CPU) no Node: BR de 16 bots. Mede ms de CPU por passo (60 Hz), o hash do estado no fim (uma otimização
 // não pode mudar o resultado) e, com --alloc, quanta memória a sim aloca por passo (lixo para o coletor).
-// Uso: node scripts/bench-sim.ts [--scene=br|br-cavalos|duelo|liça] [--seconds=60] [--seed=3] [--alloc]
+// Uso: node scripts/bench-sim.ts [--scene=br|br-cavalos|duelo|liça] [--seconds=60] [--seed=3] [--warm=300] [--twice] [--alloc [--top] [--callers] [--why=f1,f2]]
 // duelo/liça: o jogador vai no piloto automático (dois bots se enfrentando).
 import { Session } from 'node:inspector/promises';
 import { Match } from '../src/game/match.ts';
@@ -9,12 +9,17 @@ const args = process.argv.slice(2);
 const arg = (k: string, d: string) => args.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const seconds = Number(arg('seconds', '60')), seed = Number(arg('seed', '3')), alloc = args.includes('--alloc');
 const scene = arg('scene', 'br');
-const m = scene === 'duelo' || scene === 'liça' || scene === 'lica'
-  ? await Match.create({ mode: 'duel', seed, loadout: 'duelist', foe: 'duelist', difficulty: 'cavaleiro', ai: 'bot', mounted: scene !== 'duelo' })
-  : await Match.create({ mode: 'br', seed, loadout: 'gambeson', foe: 'gambeson', difficulty: 'cavaleiro', ai: 'idle', allBots: true, horses: scene === 'br-cavalos' });
+const make = () => scene === 'duelo' || scene === 'liça' || scene === 'lica'
+  ? Match.create({ mode: 'duel', seed, loadout: 'duelist', foe: 'duelist', difficulty: 'cavaleiro', ai: 'bot', mounted: scene !== 'duelo' })
+  : Match.create({ mode: 'br', seed, loadout: 'gambeson', foe: 'gambeson', difficulty: 'cavaleiro', ai: 'idle', allBots: true, horses: scene === 'br-cavalos' });
+// --twice: roda a mesma partida (mesma seed) uma vez antes, sem medir: o JIT já viu todos os caminhos e o que sobra
+// é o lixo do código otimizado (sem as desotimizações e recompilações da primeira vez)
+if (args.includes('--twice')) { const m0 = await make(); for (let i = 0, n = Number(arg('warm', '300')) + seconds * 60; i < n && !m0.sim.br?.over; i++) m0.step(null); m0.dispose(); }
+const m = await make();
 if (scene !== 'br' && scene !== 'br-cavalos') m.autopilot('cavaleiro');
 const sim = m.sim;
-for (let i = 0; i < 300; i++) m.step(null); // aquece o JIT
+for (let i = 0, w = Number(arg('warm', '300')); i < w; i++) m.step(null); // aquece o JIT
+if (args.includes('--mark')) console.log('--- medindo');
 let s: Session | null = null;
 let prof: Session | null = null;
 if (args.includes('--cpu')) {
@@ -59,13 +64,30 @@ let bytes = 0;
 if (s) {
   const { profile } = await s.post('HeapProfiler.stopSampling') as { profile: { head: { selfSize: number; children: unknown[] } } };
   const sites = new Map<string, number>();
-  const walk = (x: any): void => {
+  // --callers: alocação de funções embutidas do V8 (next, values, ...) vai para a função do projeto que as chamou
+  const callers = args.includes('--callers');
+  const name = (f: any) => `${f.functionName || '(anon)'} ${String(f.url).split('/').slice(-2).join('/')}:${f.lineNumber + 1}`;
+  const walk = (x: any, up: string | null): void => {
     bytes += x.selfSize;
-    if (x.selfSize) { const f = x.callFrame, k = `${f.functionName || '(anon)'} ${String(f.url).split('/').slice(-2).join('/')}:${f.lineNumber + 1}`; sites.set(k, (sites.get(k) ?? 0) + x.selfSize); }
-    x.children.forEach(walk);
+    const here = String(x.callFrame.url).includes('/src/') ? name(x.callFrame) : null;
+    if (x.selfSize) { const k = callers && !here && up ? `${name(x.callFrame)} <- ${up}` : name(x.callFrame); sites.set(k, (sites.get(k) ?? 0) + x.selfSize); }
+    for (const c of x.children) walk(c, here ?? up);
   };
-  walk(profile.head);
-  if (args.includes('--top')) for (const [k, v] of [...sites].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`${(v / (sim.tick - t0) / 1024).toFixed(1).padStart(7)} KB/passo  ${k}`);
+  walk(profile.head, null);
+  // --why=f1,f2: de onde vêm (cadeia de 3 chamadores) as alocações dessas funções
+  const why = arg('why', '').split(',').filter(Boolean);
+  if (why.length) {
+    const chains = new Map<string, number>();
+    const go = (x: any, path: string[]): void => {
+      const p2 = [...path, name(x.callFrame)];
+      if (x.selfSize && why.includes(x.callFrame.functionName)) { const k = p2.slice(-4).join(' > '); chains.set(k, (chains.get(k) ?? 0) + x.selfSize); }
+      for (const c of x.children) go(c, p2);
+    };
+    go(profile.head, []);
+    for (const [k, v] of [...chains].sort((a, b) => b[1] - a[1]).slice(0, 30)) console.log(`${(v / 1048576).toFixed(1).padStart(6)} MB  ${k}`);
+  }
+  if (args.includes('--top')) for (const [k, v] of [...sites].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`${(v / (sim.tick - t0) / 1024).toFixed(1).padStart(7)} KB/passo  ${(v / 1048576).toFixed(1).padStart(6)} MB  ${k}`);
+  console.log(`total amostrado ${(bytes / 1048576).toFixed(0)} MB em ${n} passos`);
 }
 console.log(`${scene}  passos ${n}  cpu ${((c.user + c.system) / 1000 / n).toFixed(3)} ms/passo  parede ${((performance.now() - w0) / n).toFixed(3)} ms/passo${alloc ? `  aloca ${(bytes / n / 1024).toFixed(1)} KB/passo` : ''}  vivos ${sim.knights.filter((k) => !k.dead).length}  hash ${sim.stateHash()}`);
 m.dispose();

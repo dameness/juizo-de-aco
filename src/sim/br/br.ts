@@ -10,7 +10,7 @@ import type { ArmorItem, Item, WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
-import { autoDest, corpseItems, freeBag, itemName, makeContainers, planTake, type Container } from './loot.ts';
+import { autoDest, corpseItems, corpseItemsInto, freeBag, itemName, makeContainers, planTake, type Container } from './loot.ts';
 import { ARMOR_LOC, INV_REACH, L_ARMOR, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN,
   R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_BUSY, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
 import { DM } from '../dmath.ts';
@@ -201,6 +201,13 @@ export class BattleRoyale {
   /** Tudo o que o recipiente tem: o cadáver ainda veste a armadura e segura as armas até alguém tirar. */
   contents(c: Container): Item[] {
     return c.knight >= 0 ? [...corpseItems(this.sim.knights[c.knight]), ...c.items] : c.items;
+  }
+  /** contents acrescentando em out (a mesma lista, na mesma ordem, sem criar outra) */
+  contentsInto(c: Container, out: Item[]): Item[] {
+    if (c.knight < 0) { for (const it of c.items) out.push(it); return out; }
+    corpseItemsInto(this.sim.knights[c.knight], out);
+    for (const it of c.items) out.push(it);
+    return out;
   }
 
   /** Painel aberto do cavaleiro (null = fechado). */

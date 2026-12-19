@@ -51,6 +51,16 @@ export function cos(x: number): number {
   }
 }
 
+/** sin e cos de x de uma vez, em o (mesmas contas de sin e cos): devolver dois números num objeto fixo não aloca. */
+export function sincos(x: number, o: { s: number; c: number }): void {
+  o.s = sin(x); o.c = cos(x);
+}
+/** sincos com o ângulo também no objeto (o.a): nenhum número solto passa pela chamada. */
+export function sinCosOf(o: { a: number; s: number; c: number }): void {
+  const x = o.a;
+  o.s = sin(x); o.c = cos(x);
+}
+
 const ATANHI = [4.63647609000806093515e-01, 7.85398163397448278999e-01, 9.82793723247329054082e-01, 1.57079632679489655800e+00];
 const ATANLO = [2.26987774529616870924e-17, 3.06161699786838301793e-17, 1.39033110312309984516e-17, 6.12323399573676603587e-17];
 const AT = [3.33333333333329318027e-01, -1.99999999998764832476e-01, 1.42857142725034663711e-01, -1.11111104054623557880e-01,
@@ -162,4 +172,4 @@ export function pow(x: number, y: number): number {
 export function hypot(a: number, b: number, c = 0): number { return Math.sqrt(a * a + b * b + c * c); }
 
 /** Tudo junto, para trocar Math.x por DM.x. */
-export const DM = { sin, cos, atan, atan2, asin, acos, exp, log, pow, hypot } as const;
+export const DM = { sin, cos, sincos, sinCosOf, atan, atan2, asin, acos, exp, log, pow, hypot } as const;
