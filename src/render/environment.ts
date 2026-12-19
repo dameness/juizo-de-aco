@@ -41,7 +41,6 @@ export class Environment {
   private pool: THREE.PointLight[] = [];
   private csm: any = null;
   private envRT: THREE.RenderTarget | null = null;
-  private prevEnvRT: THREE.RenderTarget | null = null;
   private fires: Fires | null = null;
   readonly fog: THREE.FogExp2;
 
@@ -113,35 +112,39 @@ export class Environment {
   }
 
   /** Gera o mapa de ambiente (reflexo do metal) a partir de uma cena simples com céu e brilhos de fogo. */
+  /**
+   * Mapa de ambiente (céu + brilhos de fogo) pré-filtrado. Gerador, cena de apoio e alvo são os mesmos a cada troca
+   * (partida nova ou o clima escurecendo): só as cores mudam. Um alvo novo a cada troca trocava a textura do ambiente
+   * de todos os materiais, e cada um recompilava o shader no meio da partida (~40 programas de uma vez: um tranco).
+   */
+  private envBake: { pmrem: THREE.PMREMGenerator; scene: THREE.Scene; top: any; hor: any; warm: any } | null = null;
   bakeEnvMap() {
-    const envScene = new THREE.Scene();
-    const n = this.weather.night;
-    const top = new THREE.Color(DUSK.sky).lerp(new THREE.Color(NIGHT.sky), n);
-    const hor = new THREE.Color(DUSK.horizon).lerp(new THREE.Color(NIGHT.horizon), n);
-    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide });
-    const d = normalize(positionWorld);
-    m.colorNode = mix(mix(color(0x15110e), color(hor), smoothstep(-0.3, 0.02, d.y)), color(top), smoothstep(0.0, 0.6, d.y));
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
-    // brilhos quentes de fogo ao redor (o metal precisa refletir o fogo)
-    const warm = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.0, 0.45, 0.12).multiplyScalar(2 + n * 6) });
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.4;
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.6 + (i % 2) * 0.4, 8, 6), warm);
-      b.position.set(Math.cos(a) * 8, -0.5 + (i % 3) * 0.8, Math.sin(a) * 8);
-      envScene.add(b);
+    if (!this.envBake) {
+      const scene = new THREE.Scene();
+      const top = uniform(new THREE.Color()), hor = uniform(new THREE.Color()), warm = uniform(new THREE.Color());
+      const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide });
+      const d = normalize(positionWorld);
+      m.colorNode = mix(mix(color(0x15110e), hor, smoothstep(-0.3, 0.02, d.y)), top, smoothstep(0.0, 0.6, d.y));
+      scene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
+      // brilhos quentes de fogo ao redor (o metal precisa refletir o fogo)
+      const wm = new THREE.MeshBasicNodeMaterial();
+      wm.colorNode = warm;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.6 + (i % 2) * 0.4, 8, 6), wm);
+        b.position.set(Math.cos(a) * 8, -0.5 + (i % 3) * 0.8, Math.sin(a) * 8);
+        scene.add(b);
+      }
+      this.envBake = { pmrem: new THREE.PMREMGenerator(this.gfx.renderer), scene, top, hor, warm };
     }
-    const pmrem = new THREE.PMREMGenerator(this.gfx.renderer);
-    const rt = pmrem.fromScene(envScene, 0.02);
-    // a cada partida (e mudança de clima) nascia um alvo novo e a cena de apoio ficava na memória da GPU. Libera o
-    // de duas trocas atrás (o anterior ainda pode estar preso a algum material neste quadro) e a cena de apoio.
-    this.prevEnvRT?.dispose();
-    this.prevEnvRT = this.envRT;
-    this.envRT = rt;
-    this.gfx.scene.environment = rt.texture;
+    const eb = this.envBake;
+    const n = this.weather.night;
+    eb.top.value.set(DUSK.sky).lerp(new THREE.Color(NIGHT.sky), n);
+    eb.hor.value.set(DUSK.horizon).lerp(new THREE.Color(NIGHT.horizon), n);
+    eb.warm.value.setRGB(1.0, 0.45, 0.12).multiplyScalar(2 + n * 6);
+    this.envRT = eb.pmrem.fromScene(eb.scene, 0.02, 0.1, 100, this.envRT ? { renderTarget: this.envRT as any } : {});
+    if (this.gfx.scene.environment !== this.envRT.texture) this.gfx.scene.environment = this.envRT.texture;
     this.gfx.scene.environmentIntensity = 0.7 - n * 0.35;
-    pmrem.dispose();
-    envScene.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
-    m.dispose(); warm.dispose();
   }
 
   setLights(defs: LightDef[]) {

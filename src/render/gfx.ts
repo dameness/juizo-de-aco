@@ -245,6 +245,28 @@ export class Gfx {
   }
   debugNoPost = typeof location !== 'undefined' && location.search.includes('nopost');
 
+  /**
+   * Compila no carregamento o que a partida vai desenhar: um quadro a mais com tudo visível e sem recorte de vista
+   * (muralha de fogo e a luz dela, sangue, faíscas, chuva, construções longe, `extra` = o que está fora da cena, como
+   * cavalos longe). Sem isso cada coisa compilava o shader na primeira vez que aparecia, no meio da luta (tranco de
+   * dezenas a centenas de ms no PC fraco). O quadro de verdade vem logo depois e cobre este.
+   */
+  prewarm(extra: THREE.Object3D[] = []) {
+    const tmp = new THREE.Group();
+    for (const o of extra) if (!o.parent) tmp.add(o);
+    this.scene.add(tmp);
+    const saved: THREE.Object3D[] = [], flags: number[] = [];
+    this.scene.traverse((o) => {
+      saved.push(o); flags.push((o.visible ? 1 : 0) | (o.frustumCulled ? 2 : 0));
+      o.visible = true; o.frustumCulled = false;
+    });
+    try { this.render(); } finally {
+      for (let i = 0; i < saved.length; i++) { saved[i].visible = (flags[i] & 1) !== 0; saved[i].frustumCulled = (flags[i] & 2) !== 0; }
+      for (const o of [...tmp.children]) tmp.remove(o);
+      this.scene.remove(tmp);
+    }
+  }
+
   info() {
     const i = this.renderer.info, pl = (this.renderer as any)._pipelines;
     let objs = 0, lights = 0;

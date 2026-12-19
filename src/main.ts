@@ -318,6 +318,7 @@ async function boot() {
   const endReplay = () => { replay = null; replayEl.classList.add('hidden'); };
   const stats = new StatsOverlay();
   if (params.has('stats')) stats.toggle(true);
+  const fixedGfx = params.has('fixo');
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
   // o ajuste automático desceu o preset: sempre avisa (a escolha gravada do jogador não muda; ver autoSavePreset)
   tuner.onPresetChange = (p) => { env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
@@ -342,6 +343,8 @@ async function boot() {
   let match!: Match;
   let views!: Views;
   let loading = false;
+  /** desenhar o quadro de pré-aquecimento dos shaders (ver Gfx.prewarm) antes do próximo */
+  let warmPending = false;
   let fxFrozen = false;
   let endAt = -1, cineEndT = -1, restartAt = -1;
   let paused = false, pausedAt = 0, everLocked = false;
@@ -370,6 +373,7 @@ async function boot() {
 
   const load = async (cfg: MatchCfg) => {
     loading = true;
+    warmPending = true;
     try {
       if (views) views.dispose();
       if (match) match.dispose();
@@ -812,6 +816,9 @@ async function boot() {
   const benchSeconds = Number(params.get('benchSeconds') ?? 12);
   const benchFrames: number[] = [];
   let benchT = 0;
+  /** passos online dados neste quadro (teto por quadro: ver o step) */
+  let netFrameSteps = 0;
+  const NET_FRAME_STEPS = 12;
   const step = () => {
     if (loading || !match) return;
     const m = match, p = m.player;
@@ -870,7 +877,9 @@ async function boot() {
       if (net.catching) { catchPump(); return; }
       // online: manda a sua entrada e dá os passos que o servidor já mandou (com as entradas de todos)
       net.sendInput(frame ?? neutralInput(p?.yaw ?? 0));
-      for (let n = net.due(); n > 0; n--) { m.stepNet(net.next()!); net.check(m.sim); }
+      // no máximo NET_FRAME_STEPS passos por quadro: atrasado, o loop chama isto até 5 vezes por quadro e cada chamada
+      // andava até 10 passos (50 passos num quadro só: PC fraco travava ainda mais); o resto fica na fila para o próximo
+      if (netFrameSteps < NET_FRAME_STEPS) for (let n = Math.min(net.due(), NET_FRAME_STEPS - netFrameSteps); n > 0; n--) { m.stepNet(net.next()!); net.check(m.sim); netFrameSteps++; }
       return;
     }
     m.step(frame, (mm) => {
@@ -1087,6 +1096,7 @@ async function boot() {
   const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
+    netFrameSteps = 0;
     if (loading || !match) return;
     t += dt;
     // refazendo a partida (reconexão): a tela fica no último quadro, com o aviso e a porcentagem; todo o tempo vai para a sim
@@ -1489,9 +1499,12 @@ async function boot() {
     if (audio) audio.paused = loop.paused;
     audio?.update(dt, { position: gfx.camera.position, forward: camFwd, up: camUp }, sim, scene === 'menu' ? null : p);
     views.wv.syncProps(sim, alpha);
+    // partida nova: um quadro com tudo à mostra compila os shaders agora, não na primeira luta, fogo ou cavalo
+    if (warmPending) { warmPending = false; gfx.prewarm(views.horses.hiddenRoots()); tuner.settle(performance.now()); }
     gfx.render();
     stats.push(dt * 1000);
-    tuner.frame(dt * 1000, performance.now());
+    // ?fixo: sem ajuste automático (nem preset nem resolução), para medir um preset sem ele mudar no meio
+    if (!fixedGfx) tuner.frame(dt * 1000, performance.now());
     stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
       ...(p ? {

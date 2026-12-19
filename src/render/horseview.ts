@@ -614,6 +614,9 @@ export class HorsesView {
     return { h, coat, root, fall, pivot, neck, neck2, head, ears, mane, tail, strands, fine: true, legs, eyes, cloth, tailA: 0.2, tailV: 0, tailS: 0, tailSV: 0, lastT: -1 };
   }
 
+  /** Cavalos fora da cena agora (longe ou fora da vista): o pré-aquecimento dos shaders desenha eles também. */
+  hiddenRoots(): THREE.Object3D[] { return this.entries.filter((e) => !e.root.parent).map((e) => e.root); }
+
   /** Por quadro: posição e pose de cada cavalo (alpha interpola entre os dois últimos passos da sim). */
   sync(sim: Sim, alpha: number, t: number) {
     while (this.entries.length < sim.horses.length) this.entries.push(this.build(sim.horses[this.entries.length]));

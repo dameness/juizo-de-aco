@@ -12,6 +12,17 @@ export class PerfTuner {
   private tuning: boolean;
   private lastScaleChange = 0;
   private smoothed = BUDGET;
+  /** média curta (~6 quadros) que decide a descida da resolução */
+  private fast = BUDGET;
+  /** até quando a resolução não mexe (logo depois de carregar) */
+  private settleUntil = 0;
+  /** tempo seguido (ms) a 60 fps sem folga medível; a espera antes de tentar subir um degrau, e quando tentou */
+  private okFor = 0;
+  private probeAt = -1;
+  /** tempo seguido (ms) acima do orçamento; o degrau de resolução que já falhou e quanto esperar para tentar de novo */
+  private overFor = 0;
+  private failScale = Infinity;
+  private failWait = 5000;
   /** tempo seguido (ms) bem lento já na resolução mínima */
   private slowFor = 0;
   onPresetChange?: (p: PresetName) => void;
@@ -67,13 +78,60 @@ export class PerfTuner {
         const down = PRESET_ORDER[cur - 1];
         // só nesta sessão se o preset foi escolhido pelo jogador (o aviso diz que desceu; Opções mostra o atual)
         this.gfx.setPreset(down); this.save(down); this.onPresetChange?.(down);
-        this.smoothed = BUDGET; this.lastScaleChange = now;
+        this.smoothed = BUDGET; this.fast = BUDGET; this.lastScaleChange = now;
         return;
       }
     }
-    // resolução dinâmica
-    if (now - this.lastScaleChange < 2000) return;
-    if (this.smoothed > BUDGET * 1.08) { this.gfx.setRenderScale(this.gfx.renderScale - 0.05); this.lastScaleChange = now; }
-    else if (this.smoothed < BUDGET * 0.8) { this.gfx.setRenderScale(this.gfx.renderScale + 0.05); this.lastScaleChange = now; }
+    this.dynScale(frameMs, now);
+  }
+
+  /**
+   * Resolução dinâmica: desce rápido (quadro acima do orçamento por ~1/4 s; 2 degraus de uma vez se está bem lento) e
+   * sobe devagar. Com o vsync o quadro fica em ~16,7 ms mesmo com folga, então não dá para medir a folga: depois de
+   * alguns segundos estável ele tenta um degrau acima; se o degrau derruba o quadro, volta um degrau e só tenta esse
+   * degrau de novo depois do dobro do tempo (até 1 min). Um pico isolado (carga, GC) não mexe em nada.
+   */
+  private dynScale(frameMs: number, now: number) {
+    // cada quadro pesa no máximo como 2 orçamentos: um tranco sozinho não parece lentidão
+    this.fast = this.fast * 0.85 + Math.min(frameMs, BUDGET * 2) * 0.15;
+    if (now < this.settleUntil) return;
+    const g = this.gfx, since = now - this.lastScaleChange;
+    if (this.fast > BUDGET * 1.12) {
+      this.okFor = 0;
+      this.overFor += frameMs;
+      if (this.overFor < 250 || since < 400 || g.renderScale <= g.preset.minRenderScale + 0.01) return;
+      this.overFor = 0;
+      let step = this.fast > BUDGET * 1.5 ? 0.1 : 0.05;
+      if (this.probeAt >= 0 && now - this.probeAt < 3000) {
+        // a tentativa de subir não aguentou: volta só ela e espera o dobro antes de tentar esse degrau de novo
+        this.failScale = g.renderScale; this.failWait = Math.min(60000, this.failWait * 2); step = 0.05;
+      }
+      this.probeAt = -1;
+      g.setRenderScale(g.renderScale - step);
+      this.lastScaleChange = now;
+      return;
+    }
+    this.overFor = 0;
+    if (this.probeAt >= 0 && now - this.probeAt > 3000) {
+      // aguentou: esse degrau já não é teto
+      if (g.renderScale >= this.failScale - 0.01) { this.failScale = Infinity; this.failWait = 5000; }
+      this.probeAt = -1;
+    }
+    if (g.renderScale >= g.preset.renderScale - 0.01) { this.okFor = 0; return; }
+    this.okFor = this.fast < BUDGET * 1.06 ? this.okFor + frameMs : 0;
+    // folga de verdade (tela de mais de 60 Hz ou sem vsync): sobe a cada 1,5 s; no limite do vsync, a tentativa espaçada
+    const roomy = this.smoothed < BUDGET * 0.8 && since > 1500;
+    const wait = g.renderScale + 0.05 >= this.failScale - 0.01 ? this.failWait : 5000;
+    if (roomy || (this.okFor > wait && since > 2000)) {
+      g.setRenderScale(g.renderScale + 0.05);
+      this.lastScaleChange = now; this.okFor = 0;
+      this.probeAt = now;
+    }
+  }
+
+  /** Partida nova (o quadro de pré-aquecimento é longo): as médias recomeçam e a resolução fica 1 s sem mexer. */
+  settle(now: number) {
+    this.smoothed = BUDGET; this.fast = BUDGET; this.okFor = 0; this.overFor = 0; this.slowFor = 0;
+    this.settleUntil = now + 1000;
   }
 }

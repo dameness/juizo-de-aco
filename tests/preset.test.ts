@@ -91,4 +91,55 @@ describe('vigia de desempenho', () => {
     expect(loadPresetPref(s)).toEqual({ preset: 'minimo', chosen: false });
     expect(t.isTuning).toBe(false);
   });
+
+  describe('resolução dinâmica', () => {
+    const atMax = (name: PresetName) => {
+      const g = fakeGfx(name);
+      g.renderScale = PRESETS[name].renderScale;
+      g.setRenderScale = (v: number) => { g.renderScale = Math.max(g.preset.minRenderScale, Math.min(g.preset.renderScale, v)); };
+      return g;
+    };
+    it('desce rápido quando o quadro passa do orçamento', () => {
+      const g = atMax('baixo');
+      const t = new PerfTuner(g, false, mem());
+      let ms = 0;
+      for (; ms < 1200; ms += 30) t.frame(30, ms); // ~33 fps
+      expect(g.renderScale).toBeLessThanOrEqual(PRESETS.baixo.minRenderScale + 1e-9);
+    });
+    it('um pico isolado não mexe na resolução', () => {
+      const g = atMax('baixo');
+      const t = new PerfTuner(g, false, mem());
+      for (let i = 0; i < 180; i++) t.frame(i === 90 ? 90 : 16.7, i * 16.7);
+      expect(g.renderScale).toBe(PRESETS.baixo.renderScale);
+    });
+    it('sobe devagar a 60 fps travado no vsync e, se a tentativa derruba o quadro, espera mais para tentar de novo', () => {
+      const g = atMax('baixo');
+      g.renderScale = 0.5;
+      const t = new PerfTuner(g, false, mem());
+      let ms = 0;
+      // GPU aguenta até 0,55: acima disso o quadro cai para ~30 fps
+      const step = () => { const f = g.renderScale > 0.56 ? 33 : 16.7; t.frame(f, ms); ms += f; };
+      while (ms < 4000) step();
+      expect(g.renderScale).toBe(0.5); // nada nos primeiros segundos
+      while (ms < 8000) step();
+      expect(g.renderScale).toBeCloseTo(0.55);
+      const ups: number[] = [];
+      let last = g.renderScale;
+      while (ms < 90_000) { step(); if (g.renderScale > last + 0.01) ups.push(ms); last = g.renderScale; }
+      // tenta 0,6 algumas vezes, cada vez mais espaçado; termina em 0,55
+      expect(ups.length).toBeGreaterThan(0);
+      expect(ups.length).toBeLessThan(8);
+      for (let i = 2; i < ups.length; i++) expect(ups[i] - ups[i - 1]).toBeGreaterThanOrEqual(ups[i - 1] - ups[i - 2] - 100);
+      expect(g.renderScale).toBeLessThan(0.58);
+    });
+    it('depois de carregar a partida, o quadro longo do pré-aquecimento não derruba a resolução', () => {
+      const g = atMax('baixo');
+      const t = new PerfTuner(g, false, mem());
+      t.settle(0);
+      t.frame(100, 0); t.frame(100, 100);
+      for (let ms = 200; ms < 3000; ms += 16.7) t.frame(16.7, ms);
+      expect(g.renderScale).toBe(PRESETS.baixo.renderScale);
+    });
+  });
 });
+
