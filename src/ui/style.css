@@ -610,6 +610,33 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 #invpanel.dragging [data-drop].ok { border-color: rgba(200,175,120,0.55); border-style: solid; }
 #invpanel.dragging .inv-sec[data-drop].ok, #invpanel.dragging .inv-left.ok { background: rgba(184,149,90,0.05); }
 #invpanel.dragging [data-drop].over { border-color: #e9cf8e; background: rgba(233,207,142,0.12); box-shadow: inset 0 0 12px rgba(233,207,142,0.15); }
+/* recusa da sim: aviso no cabeçalho e a vaga (ou o item) pisca em vermelho */
+#invpanel .inv-msg { display: none; flex: 1; font-size: 15px; font-family: var(--font); letter-spacing: 0.06em; color: #f08a74; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#invpanel.warn .inv-help { display: none; }
+#invpanel.warn .inv-msg { display: block; }
+#invpanel .inv-msg.pop { animation: invmsg 0.35s ease-out; }
+@keyframes invmsg { 0% { transform: translateX(-6px); opacity: 0.2; } 40% { transform: translateX(4px); opacity: 1; } 100% { transform: none; } }
+#invpanel .flash { animation: invflash 0.65s ease-out; }
+@keyframes invflash { 0%, 35% { border-color: #e0533e; background: rgba(200,50,30,0.32); box-shadow: inset 0 0 14px rgba(230,70,40,0.45); } 100% { } }
+/* munição sem a arma dela, peso */
+#invpanel .it.nouse .it-i, #invpanel .it.nouse .it-n { opacity: 0.6; }
+#invpanel .it-w { font-weight: 400; font-style: italic; color: #e08a6a; }
+#invpanel .stack .it-n .it-w { font-size: 12.5px; margin-left: 4px; }
+#invpanel .inv-weight { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 3px 4px; font-size: 13.5px; color: var(--dim);
+  border-top: 1px solid rgba(184,149,90,0.14); }
+#invpanel .inv-weight b { font-weight: 400; color: var(--ink); }
+#invpanel .inv-weight.heavy b.it-w { color: #e08a6a; }
+/* nomes nas vagas estreitas (bolsa, armadura, armas): até duas linhas; o nome inteiro e os números na dica */
+#invpanel .slot .it-n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.12; overflow-wrap: anywhere; }
+#invpanel .stack .it-n { display: block; white-space: nowrap; }
+#invpanel .inv-tip { position: fixed; z-index: 120; pointer-events: none; max-width: 280px; padding: 6px 10px 7px; font-size: 13.5px; color: var(--dim);
+  background: rgba(22,18,15,0.97); border: 1px solid rgba(220,190,140,0.45); box-shadow: 0 8px 22px rgba(0,0,0,0.7); }
+#invpanel .inv-tip.hidden { display: none; }
+#invpanel .tip-n { font-size: 15.5px; color: var(--ink); margin-bottom: 2px; }
+#invpanel .tip-n.fine { color: #f0d48a; } #invpanel .tip-n.rusty { color: #b59a84; }
+#invpanel .tip-l { line-height: 1.3; }
+#invpanel .tip-l .cmp { margin-left: 0; font-size: 12.5px; font-weight: 400; }
+.br-pick .no { color: #f08a74; }
 body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, body.inv-on #brhud .br-belt, body.inv-on #hud .lock, body.inv-on #hud .aim { visibility: hidden; }
 @media (max-height: 640px) {
   #invpanel .inv-box { padding: 8px 12px 10px; }

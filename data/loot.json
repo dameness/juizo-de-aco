@@ -1,5 +1,6 @@
 {
   "maxBandages": 5,
+  "bagLoad": 0.75,
   "start": { "loadout": "gambeson", "bandages": 1 },
   "kinds": {
     "barrel": { "name": "Barril", "value": 0.5, "rolls": [1, 1], "quality": { "rusty": 1 },

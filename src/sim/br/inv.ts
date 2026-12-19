@@ -48,3 +48,22 @@ export function packInv(op: number, src = 0, dst = 0, seq = 0): number {
 export function unpackInv(v: number): InvAction {
   return { seq: v & 3, op: (v >> 2) & 15, src: (v >> 6) & 63, dst: (v >> 12) & 63 };
 }
+
+// ---- recusas (a sim decide; o evento 'invFail' leva o código para a interface do cavaleiro que agiu) ----
+/** caído, montado, agarrado, painel fechado */
+export const R_BUSY = 1;
+/** o item saiu do alcance da mão */
+export const R_FAR = 2;
+/** o item já não está lá (outro pegou) */
+export const R_GONE = 3;
+/** a vaga não aceita esse item */
+export const R_FIT = 4;
+/** bolsa sem vaga livre */
+export const R_BAG_FULL = 5;
+export const R_ARROWS_FULL = 6;
+export const R_BOLTS_FULL = 7;
+export const R_BANDAGES_FULL = 8;
+/** pegar automático de flechas sem arco (arrastar ainda leva) */
+export const R_NO_BOW = 9;
+/** pegar automático de virotes sem besta (arrastar ainda leva) */
+export const R_NO_XBOW = 10;

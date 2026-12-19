@@ -1,13 +1,14 @@
 // Saque: recipientes (casas, carroças, baús, armeiros, acampamentos), cadáveres e armas soltas no chão.
 // Quem saqueia leva o que melhora o equipamento; o que trocou fica no lugar (outro pode pegar).
 import { ARROW, BOLT, LOOT, PIECES, QUALITIES, WEAPONS, type QualityId, type WeaponTypeId } from '../data.ts';
-import { hasBow, hasCrossbow, isRanged, makeArmor, makeWeapon, type ArmorItem, type Equipment, type Item, type WeaponItem } from '../knight/equipment.ts';
+import { ammoUsable, isRanged, makeArmor, makeWeapon, type ArmorItem, type Equipment, type Item, type WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Rng } from '../rng.ts';
 import { B } from '../skeleton.ts';
 import type { V3 } from '../math.ts';
 import type { LootSpot } from '../world/types.ts';
-import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_BAG, L_BANDAGE, L_BOLTS, L_DAGGER, L_SWORD0, isBagLoc, isOwnLoc } from './inv.ts';
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_BAG, L_BANDAGE, L_BOLTS, L_DAGGER, L_SWORD0, R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_FIT,
+  R_NO_BOW, R_NO_XBOW, isBagLoc, isOwnLoc } from './inv.ts';
 
 export interface Container {
   id: number;
@@ -157,12 +158,12 @@ export function planTake(k: Knight, items: Item[]): TakePlan {
   // bandagens até o máximo
   let room = LOOT.maxBandages - e.bandages;
   for (const it of items) if (it.kind === 'bandage' && room > 0) { plan.items.push(it); plan.bandages++; room--; }
-  // flechas: só com arco (o que já tem ou o que vai levar), até encher a aljava
-  const bow = hasBow(e) || plan.items.some((it) => it.kind === 'weapon' && it.type === 'bow');
+  // flechas: só com arco (no cinto, na bolsa ou o que vai levar), até encher a aljava
+  const bow = ammoUsable(e, 'arrows') || plan.items.some((it) => it.kind === 'weapon' && it.type === 'bow');
   let quiver = ARROW.max - e.arrows;
   for (const it of items) if (it.kind === 'arrows' && bow && quiver > 0) { plan.items.push(it); plan.arrows++; quiver -= it.n; }
   // virotes: só com besta
-  const xbow = hasCrossbow(e) || plan.items.some((it) => it.kind === 'weapon' && it.type === 'crossbow');
+  const xbow = ammoUsable(e, 'bolts') || plan.items.some((it) => it.kind === 'weapon' && it.type === 'crossbow');
   let pouch = BOLT.max - e.bolts;
   for (const it of items) if (it.kind === 'bolts' && xbow && pouch > 0) { plan.items.push(it); plan.bolts++; pouch -= it.n; }
   return plan;
@@ -189,18 +190,20 @@ export function freeBag(e: Equipment): number {
 }
 
 /**
- * Para onde vai o item com o destino automático (duplo clique, botão direito, E no chão, bots). -1 = não cabe.
- * Do chão ou de um baú: munição e bandagens enchem o que falta; armadura e arma vestem/empunham se a vaga está livre
- * ou se for melhor (a velha volta para onde a nova estava); pior vai para a bolsa; bolsa cheia troca mesmo assim.
+ * Para onde vai o item com o destino automático (duplo clique, botão direito, E no chão, bots). Negativo = não vai, e o
+ * valor é o motivo (-R_*, de inv.ts).
+ * Do chão ou de um baú: munição e bandagens enchem o que falta (munição só com a arma dela, no cinto ou na bolsa: sem
+ * ela, só arrastando); armadura e arma vestem/empunham se a vaga está livre ou se for melhor (a velha volta para onde a
+ * nova estava); pior vai para a bolsa; bolsa cheia troca mesmo assim.
  * Da bolsa: veste/empunha (a de antes volta para a bolsa). Do corpo: guarda na bolsa.
  */
 export function autoDest(k: Knight, it: Item, src: number): number {
   const e = k.eq;
-  if (it.kind === 'bandage') return isOwnLoc(src) || e.bandages >= LOOT.maxBandages ? -1 : L_BANDAGE;
-  if (it.kind === 'arrows') return isOwnLoc(src) || e.arrows >= ARROW.max ? -1 : L_ARROWS;
-  if (it.kind === 'bolts') return isOwnLoc(src) || e.bolts >= BOLT.max ? -1 : L_BOLTS;
+  if (it.kind === 'bandage') return isOwnLoc(src) ? -R_FIT : e.bandages >= LOOT.maxBandages ? -R_BANDAGES_FULL : L_BANDAGE;
+  if (it.kind === 'arrows') return isOwnLoc(src) ? -R_FIT : !ammoUsable(e, 'arrows') ? -R_NO_BOW : e.arrows >= ARROW.max ? -R_ARROWS_FULL : L_ARROWS;
+  if (it.kind === 'bolts') return isOwnLoc(src) ? -R_FIT : !ammoUsable(e, 'bolts') ? -R_NO_XBOW : e.bolts >= BOLT.max ? -R_BOLTS_FULL : L_BOLTS;
   const bag = freeBag(e);
-  if (isOwnLoc(src) && !isBagLoc(src)) return bag; // tirar do corpo: para a bolsa
+  if (isOwnLoc(src) && !isBagLoc(src)) return bag >= 0 ? bag : -R_BAG_FULL; // tirar do corpo: para a bolsa
   const fromBag = isBagLoc(src);
   if (it.kind === 'armor') {
     const slot = PIECES[it.piece].slot, loc = ARMOR_LOC[slot], cur = e.armor[slot];

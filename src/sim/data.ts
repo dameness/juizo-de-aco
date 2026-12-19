@@ -45,7 +45,7 @@ export const LOADOUTS = loadoutsJson as Record<string, Loadout>;
 
 /** Saque: tabela por tipo de recipiente. Item: 'bandage', 'armor:<peça>', 'weapon:<tipo>' ou 'nothing'. */
 export interface LootKindDef { name: string; value: number; rolls: [number, number]; quality: Partial<Record<QualityId, number>>; items: [string, number][] }
-export interface LootDef { maxBandages: number; start: { loadout: string; bandages: number }; kinds: Record<string, LootKindDef> }
+export interface LootDef { maxBandages: number; /** fração da massa da bolsa que conta no peso do cavaleiro (não vestida) */ bagLoad: number; start: { loadout: string; bandages: number }; kinds: Record<string, LootKindDef> }
 export const LOOT = lootJson as unknown as LootDef;
 
 /** Arco e flechas (data/damage.json, "arrow"). */

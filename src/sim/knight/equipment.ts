@@ -33,7 +33,7 @@ export class Equipment {
   readonly armor: Record<Slot, ArmorItem | null> = { helmet: null, chest: null, arms: null, gauntlets: null, legs: null };
   readonly swords: (WeaponItem | null)[] = [null, null];
   dagger: WeaponItem | null = null;
-  /** bolsa do battle royale: armas e peças de armadura sobressalentes (não pesam no corpo nem protegem) */
+  /** bolsa do battle royale: armas e peças de armadura sobressalentes (não protegem; pesam em parte, LOOT.bagLoad) */
   readonly bag: (WeaponItem | ArmorItem | null)[] = [null, null, null, null, null, null];
   /** 0, 1 = espadas; 2 = adaga; -1 = desarmado */
   active = 2;
@@ -99,6 +99,21 @@ export class Equipment {
 
   armorMass(): number { return this.massPerBone().reduce((a, b) => a + b, 0); }
 
+  /** Massa do que vai na bolsa (kg, peso de tabela). */
+  bagMass(): number {
+    let m = 0;
+    for (const it of this.bag) if (it) m += itemMass(it);
+    return m;
+  }
+
+  /** Tudo o que o cavaleiro carrega (kg): armadura vestida, armas do cinto, adaga e bolsa (painel de saque). */
+  carriedMass(): number {
+    let m = this.armorMass() + this.bagMass();
+    for (const w of this.swords) if (w) m += itemMass(w);
+    if (this.dagger) m += itemMass(this.dagger);
+    return m;
+  }
+
   /** Elmo fechado (abafa a voz). */
   helmetClosed(): boolean {
     const h = this.armor.helmet;
@@ -123,6 +138,18 @@ export { REGIONS, LAYERS };
 export function hasBow(e: Equipment): boolean { return e.swords.some((w) => w?.type === 'bow'); }
 /** Tem besta no cinto. */
 export function hasCrossbow(e: Equipment): boolean { return e.swords.some((w) => w?.type === 'crossbow'); }
+/** Tem com o que atirar essa munição, no cinto ou na bolsa? (Sem a arma, a munição ainda pode ser levada à mão, mas o
+ *  pegar automático pula.) */
+export function ammoUsable(e: Equipment, kind: 'arrows' | 'bolts'): boolean {
+  const t = kind === 'arrows' ? 'bow' : 'crossbow';
+  return e.swords.some((w) => w?.type === t) || e.bag.some((w) => w?.kind === 'weapon' && w.type === t);
+}
+/** Massa de tabela do item (kg). Munição e bandagens quase não pesam. */
+export function itemMass(it: Item): number {
+  if (it.kind === 'armor') return PIECES[it.piece].mass;
+  if (it.kind === 'weapon') return WEAPONS[it.type].mass;
+  return 0;
+}
 /** Tem cajado no cinto. */
 export function hasStaff(e: Equipment): boolean { return e.swords.some((w) => w?.type === 'staff'); }
 /** Arma de longe (arco, besta ou cajado). */
