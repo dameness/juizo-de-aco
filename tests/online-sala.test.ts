@@ -240,3 +240,32 @@ describe('online: servidor de arquivos', () => {
     } finally { srv.close(); }
   });
 });
+
+describe('online: sair enquanto a partida é montada', () => {
+  it('ninguém troca de assento; o cavaleiro de quem saiu vira bot', async () => {
+    const room = new Room('ABCJ', { mode: 'team', difficulty: 'escudeiro', teamSize: 2, count: 16 }, 8);
+    const a = peer('Ana'), b = peer('Bia');
+    room.join(a, 'duelist'); room.join(b, 'brute');
+    const starting = room.start();
+    room.leave(a); // sai no meio do Match.create
+    await starting;
+    const st = b.got.find((x) => x.t === 'start') as Extract<ServerMsg, { t: 'start' }>;
+    expect(st.you).toBe(1);
+    expect(st.cfg.seats![1].name).toBe('Bia');
+    const m = room.match!;
+    expect(m.bots[m.seatKnights[0].id]).toBeTruthy();
+    expect(m.bots[m.seatKnights[1].id]).toBeFalsy();
+    room.dispose();
+  }, 30000);
+
+  it('se todos saem enquanto monta, a partida montada é descartada', async () => {
+    const room = new Room('ABCK', { mode: 'duel', difficulty: 'escudeiro', teamSize: 2, count: 2 }, 2);
+    const a = peer('Ana');
+    room.join(a, 'duelist');
+    const starting = room.start();
+    room.leave(a);
+    room.dispose();
+    await starting;
+    expect(room.match).toBeNull();
+  }, 30000);
+});

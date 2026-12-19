@@ -80,16 +80,21 @@ export class Room {
     const i = this.members.findIndex((m) => m.peer === peer);
     if (i < 0) return;
     const mem = this.members[i];
-    if (!this.match) { this.members.splice(i, 1); this.lobby(); return; }
+    // montando a partida, o assento já está nela: não tira da lista (os outros mudariam de assento), vira bot no fim
+    if (!this.match && !this.starting) { this.members.splice(i, 1); this.lobby(); return; }
     mem.peer = null; mem.queue.length = 0;
-    const k = this.match.seatKnights[i];
-    if (k && !k.dead) {
-      const seed = this.match.cfg.seed * 13 + i;
-      if (this.cfg.mode === 'br') this.match.brBots[k.id] = new BrBot(k, this.cfg.difficulty, seed);
-      else this.match.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);
-    }
+    if (this.match) this.botFor(i);
     this.broadcast({ t: 'left', seat: i, name: mem.name });
     this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
+  }
+
+  /** O cavaleiro do assento passa a ser dirigido por um bot no servidor (as entradas dele vão para todos). */
+  private botFor(i: number) {
+    const m = this.match!, k = m.seatKnights[i];
+    if (!k || k.dead) return;
+    const seed = m.cfg.seed * 13 + i;
+    if (this.cfg.mode === 'br') m.brBots[k.id] = new BrBot(k, this.cfg.difficulty, seed);
+    else m.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);
   }
 
   onMessage(peer: Peer, msg: ClientMsg) {
@@ -147,13 +152,15 @@ export class Room {
       this.match?.dispose();
       this.match = null;
       const m = await Match.create({ ...cfg, me: -1 });
+      if (this.disposed) { m.dispose(); return; } // todos saíram enquanto montava: a sala já fechou
       this.match = m; this.step = 0; this.out = []; this.outTick = 0; this.afterResult = 0;
       this.waiting = true; this.waitT = 0;
       for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; }
       this.members.forEach((mem, i) => {
         const k = m.seatKnights[i];
         if (k) mem.last = neutralInput(k.yaw);
-        mem.peer?.send({ t: 'start', cfg, you: i });
+        if (mem.peer) mem.peer.send({ t: 'start', cfg, you: i });
+        else this.botFor(i); // saiu enquanto a partida era montada
       });
       this.lobby();
     } finally { this.starting = false; }
@@ -207,7 +214,8 @@ export class Room {
   /** Só para quem está na partida (quem entrou depois espera a próxima no saguão). */
   private broadcastPlay(msg: ServerMsg) { for (const m of this.members) if (m.playing) m.peer?.send(msg); }
 
-  dispose() { this.match?.dispose(); this.match = null; }
+  private disposed = false;
+  dispose() { this.disposed = true; this.match?.dispose(); this.match = null; }
 }
 
 /** Entrada vinda da rede: inteiros, movimento no máximo 1 e mira dentro do que um jogo de verdade manda. */
