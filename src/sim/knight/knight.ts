@@ -66,6 +66,8 @@ export interface HitMark { bone: number; p: V3; n: V3; dent: number; cut: number
 /** Guarda padrão (peito): mãos na altura do umbigo, ponta para o rosto do oponente. */
 export const GUARD_POSE: SwordPose = swordPose(v3(-0.12, -0.26, 0.22), v3(-0.42, -0.55, 0.72), v3(0.2, -0.75, -0.45));
 
+/** giro que sobra para a mão da adaga além do antebraço */
+const DAGGER_HAND_TWIST = 20 * DEG;
 const _q = q4(), _q2 = q4(), _v = v3(), _v2 = v3();
 const Z_AXIS = v3(0, 0, 1);
 /** quanto a mão esquerda é puxada para o cabo fora do golpe (0..1 da velocidade por passo) */
@@ -774,6 +776,8 @@ export class Knight {
     // 42 cm, ficava fora do alcance do braço com o cajado em guarda e a mão esquerda boiava na barriga)
     a.leftHandOffset = w ? (WEAPONS[w.type].head === 'crossbow' ? 0.3 : WEAPONS[w.type].head === 'staff' ? 0.15 : -Math.min(0.11, WEAPONS[w.type].gripLength * 0.45)) : -0.1;
     a.tightWrist = !!w && WEAPONS[w.type].head === 'staff';
+    // adaga: o armado do corte pedia a mão girada além do pulso e ela virava na mão (ver distributeTwist)
+    a.handTwistMax = w && w.type === 'dagger' ? DAGGER_HAND_TWIST : 0;
     a.gripFlip = !!w && WEAPONS[w.type].head === 'crossbow';
     a.bladeReach = w && WEAPONS[w.type].head !== 'bow' ? 0.07 + WEAPONS[w.type].bladeLength : 0;
     a.legless = this.legless();
