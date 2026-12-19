@@ -40,6 +40,27 @@ const SIDE = { R: -1, L: 1 } as const;
 
 const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+/** Infla uma peça em torno de um pivô (referencial do osso); `w` dosa o quanto cada vértice cresce (0..1). */
+function inflate(g: Geo | Geo[], piv: [number, number, number], s: [number, number, number], w: (x: number, y: number, z: number) => number = () => 1): Geo[] {
+  return (Array.isArray(g) ? g : [g]).map((x) => {
+    const p = x.pos.slice();
+    for (let i = 0; i < p.length; i += 3) {
+      const k = w(p[i], p[i + 1], p[i + 2]);
+      for (let a = 0; a < 3; a++) p[i + a] = piv[a] + (p[i + a] - piv[a]) * (1 + (s[a] - 1) * k);
+    }
+    return { ...x, pos: p };
+  });
+}
+
+// silhueta (nível moderado): o quanto cada marca cresce sobre o desenho base
+const ARMET_BIG = 1.1, PAULDRON_BIG = 1.2, PLATE_CHEST_WIDE = 1.06;
+
+/** Sobreveste e penacho: o pano usa a textura acolchoada do gibão; ampliar a UV vira o losango numa trama miúda (pano liso de longe). */
+const WEAVE = 3.5;
+function weave(g: Geo | Geo[]): Geo[] {
+  return (Array.isArray(g) ? g : [g]).map((x) => ({ ...x, uv: x.uv.map((v) => v * WEAVE) }));
+}
+
 /** Peso que leva vértices de um osso para o vizinho perto da junta (referencial do osso, y=0 na junta de cima). */
 const near = (bone: number, a: number, b: number, m: number): Blend => ({ bone, w: (_x, y) => ss(a, b, y) * m });
 const SHOULDER_Y = 0.19;
@@ -97,6 +118,8 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
       for (const j of jointBlends(bone)) if (!bl.some((b) => b.bone === j.bone)) bl.push(j);
     }
     const ok = bl.filter((b) => pieceOf(b.bone) === pieceOf(bone));
+    // lã do feiticeiro (capuz e manto): mesma trama fina da sobreveste, sem o losango de gibão
+    if (mat === 'cloth' && color === WOOL) g = weave(g);
     for (const x of Array.isArray(g) ? g : [g]) mb.add(mat, bone, x, color, ok);
   };
   const addSide = (mat: MatId, boneR: number, boneL: number, make: (s: number) => Geo | Geo[], color = 0xffffff, blend?: (s: number) => Blend | Blend[] | undefined) => {
@@ -203,27 +226,45 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
     add('mail', B.Head, lathe([[0.106, -0.02], [0.116, 0.06], [0.12, 0.12]], { sz: 1.06, offset: [0, 0, 0.006], phi0: 0.85, phi1: Math.PI * 2 - 0.85 }), MAIL);
     add('mail', B.Neck, lathe([[0.215, -0.1], [0.185, -0.04], [0.12, 0.03], [0.09, 0.09]], { sz: 0.82 }), MAIL);
     add('plate', B.Head, lathe([[0.124, 0.115], [0.13, 0.15], [0.118, 0.21], [0.075, 0.262], [0.012, 0.282], [0, 0.283]], { sz: 1.04 }), STEEL);
-    add('plate', B.Head, twoSided([[0.235, 0.07], [0.215, 0.085], [0.15, 0.112], [0.126, 0.12]], { sz: 1.0 }), STEEL);
+    // aba larga (~15% maior): o chapéu de ferro lido de longe
+    add('plate', B.Head, twoSided([[0.27, 0.066], [0.242, 0.083], [0.158, 0.111], [0.126, 0.12]], { sz: 1.0 }), STEEL);
     add('leather', B.Head, lathe([[0.127, 0.118], [0.129, 0.135]], { sz: 1.04 }), 0x3a2a1c);
   }
   if (helmet === 'bascinet') {
-    add('plate', B.Head, lathe([[0.114, -0.03], [0.126, 0.04], [0.131, 0.11], [0.122, 0.17], [0.095, 0.225], [0.05, 0.275], [0.008, 0.305], [0, 0.307]], { sz: 1.08, offset: [0, 0, -0.012], ridge: 0.04 }), STEEL);
+    // calota com a ponta um pouco mais alta
+    add('plate', B.Head, lathe([[0.114, -0.03], [0.126, 0.04], [0.131, 0.11], [0.122, 0.17], [0.095, 0.228], [0.05, 0.285], [0.008, 0.322], [0, 0.325]], { sz: 1.08, offset: [0, 0, -0.012], ridge: 0.04 }), STEEL);
     // visor de focinho (cão)
     add('plate', B.Head, lathe([[0.125, 0.04], [0.112, 0.09], [0.072, 0.145], [0.03, 0.18], [0, 0.192]], { axis: 'z', sx: 1.0, sz: 0.95, phi0: -2.2, phi1: 2.2, offset: [0, 0.085, 0.02] }), STEEL);
     add('dark', B.Head, [box(0.05, 0.01, 0.06, [-0.036, 0.126, 0.125], [0, -14, 0]), box(0.05, 0.01, 0.06, [0.036, 0.126, 0.125], [0, 14, 0])]);
     add('brass', B.Head, [ellipsoid(0.012, 0.012, 0.008, [-0.118, 0.1, 0.03], { rot: [0, 90, 0] }), ellipsoid(0.012, 0.012, 0.008, [0.118, 0.1, 0.03], { rot: [0, 90, 0] })]);
     // aventail (camal de malha)
     add('mail', B.Neck, lathe([[0.23, -0.1], [0.2, -0.04], [0.14, 0.04], [0.118, 0.1]], { sz: 0.88 }), MAIL);
+    // tufo curto na cor do brasão/time, saindo da nuca da calota
+    const tufts: Geo[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t = i / 2;
+      tufts.push(ellipsoid(0.026 * (1 - 0.25 * t), 0.04, 0.034, [0, 0.235 - 0.06 * t, -0.13 - 0.03 * t], { ws: 10, hs: 6, rot: [-25 - 30 * t, 0, 0] }));
+    }
+    add('cloth', B.Head, weave(tufts), her);
   }
   if (helmet === 'armet') {
-    add('plate', B.Head, lathe([[0.11, -0.045], [0.124, 0.02], [0.132, 0.09], [0.127, 0.16], [0.102, 0.222], [0.055, 0.258], [0.008, 0.268], [0, 0.268]], { sz: 1.08, offset: [0, 0, -0.004] }), STEEL);
+    // armet um pouco maior que a cabeça: elmo fechado lido de longe
+    const big = (g: Geo | Geo[]) => inflate(g, [0, 0.1, 0], [ARMET_BIG, ARMET_BIG, ARMET_BIG]);
+    add('plate', B.Head, big(lathe([[0.11, -0.045], [0.124, 0.02], [0.132, 0.09], [0.127, 0.16], [0.102, 0.222], [0.055, 0.258], [0.008, 0.268], [0, 0.268]], { sz: 1.08, offset: [0, 0, -0.004] })), STEEL);
     // crista
-    add('plate', B.Head, box(0.008, 0.022, 0.2, [0, 0.262, -0.01], [0, 0, 0]), STEEL);
+    add('plate', B.Head, big(box(0.008, 0.022, 0.2, [0, 0.262, -0.01], [0, 0, 0])), STEEL);
     // visor superior e bavier (fenda entre eles)
-    add('plate', B.Head, lathe([[0.142, 0.113], [0.145, 0.14], [0.136, 0.172]], { sz: 1.1, phi0: -1.35, phi1: 1.35, ridge: 0.08, ridgeSharp: 10, offset: [0, 0, -0.004] }), STEEL);
-    add('plate', B.Head, lathe([[0.1, -0.055], [0.124, -0.01], [0.142, 0.05], [0.146, 0.1]], { sz: 1.12, phi0: -1.7, phi1: 1.7, ridge: 0.16, ridgeSharp: 8, offset: [0, 0, -0.004] }), STEEL);
-    add('dark', B.Head, lathe([[0.138, 0.098], [0.14, 0.116]], { sz: 1.1, phi0: -1.2, phi1: 1.2, offset: [0, 0, -0.004] }));
-    add('brass', B.Head, [ellipsoid(0.014, 0.014, 0.008, [-0.136, 0.1, 0.01], { rot: [0, 90, 0] }), ellipsoid(0.014, 0.014, 0.008, [0.136, 0.1, 0.01], { rot: [0, 90, 0] })]);
+    add('plate', B.Head, big(lathe([[0.142, 0.113], [0.145, 0.14], [0.136, 0.172]], { sz: 1.1, phi0: -1.35, phi1: 1.35, ridge: 0.08, ridgeSharp: 10, offset: [0, 0, -0.004] })), STEEL);
+    add('plate', B.Head, big(lathe([[0.1, -0.055], [0.124, -0.01], [0.142, 0.05], [0.146, 0.1]], { sz: 1.12, phi0: -1.7, phi1: 1.7, ridge: 0.16, ridgeSharp: 8, offset: [0, 0, -0.004] })), STEEL);
+    add('dark', B.Head, big(lathe([[0.138, 0.098], [0.14, 0.116]], { sz: 1.1, phi0: -1.2, phi1: 1.2, offset: [0, 0, -0.004] })));
+    add('brass', B.Head, big([ellipsoid(0.014, 0.014, 0.008, [-0.136, 0.1, 0.01], { rot: [0, 90, 0] }), ellipsoid(0.014, 0.014, 0.008, [0.136, 0.1, 0.01], { rot: [0, 90, 0] })]));
+    // penacho na cor do brasão/time: tufos ao longo da crista, caindo para trás
+    const top = 0.1 + 0.17 * ARMET_BIG, tufts: Geo[] = [];
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6, z = 0.06 - t * 0.26, y = top + 0.05 * Math.sin(t * Math.PI * 0.8) - 0.09 * t * t;
+      tufts.push(ellipsoid(0.03 * (1 - 0.3 * t), 0.045, 0.05, [0, y, z], { ws: 10, hs: 6, rot: [-30 - 60 * t, 0, 0] }));
+    }
+    add('cloth', B.Head, weave(tufts), her);
   }
 
   // ---------------- tronco ----------------
@@ -238,12 +279,13 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
     }
     addSide('mail', B.UpperArmR, B.UpperArmL, () => lathe([[0.064, -0.24], [0.072, -0.17], [0.079, -0.07], [0.08, -0.02], [0.068, 0.05], [0.035, 0.08]], { segs: 14 }), MAIL);
     // sobreveste (tabardo) com a cor heráldica
-    add('cloth', B.Chest, lathe([[0.19, -0.06], [0.204, 0.02], [0.217, 0.1], [0.212, 0.16], [0.182, 0.215]], { sz: 0.71, ridge: 0.05, ridgeSharp: 3, backFlat: 0.1 }), her);
-    add('cloth', B.Abdomen, lathe([[0.18, -0.04], [0.175, 0.05], [0.18, 0.14], [0.194, 0.22]], { sz: 0.76 }), her);
-    add('cloth', B.Pelvis, lathe([[0.19, -0.06], [0.19, -0.02], [0.184, 0.06], [0.18, 0.12]], { sz: 0.78 }), her);
+    add('cloth', B.Chest, weave(lathe([[0.19, -0.06], [0.204, 0.02], [0.217, 0.1], [0.212, 0.16], [0.182, 0.215]], { sz: 0.71, ridge: 0.05, ridgeSharp: 3, backFlat: 0.1 })), her);
+    add('cloth', B.Abdomen, weave(lathe([[0.18, -0.04], [0.175, 0.05], [0.18, 0.14], [0.194, 0.22]], { sz: 0.76 })), her);
+    add('cloth', B.Pelvis, weave(lathe([[0.19, -0.06], [0.19, -0.02], [0.184, 0.06], [0.18, 0.12]], { sz: 0.78 })), her);
     for (const s of [-1, 1]) {
       const phi0 = s < 0 ? -Math.PI + 0.2 : 0.2, phi1 = s < 0 ? -0.2 : Math.PI - 0.2;
-      add('cloth', B.Pelvis, twoSided([[0.23, -0.47], [0.212, -0.3], [0.198, -0.14], [0.192, -0.05]], { sz: 0.84, phi0, phi1, segs: 12 }), her, skirtBlend(s));
+      // sobreveste até o joelho, abrindo um pouco: a cota de malha lida de longe pela cor
+      add('cloth', B.Pelvis, weave(twoSided([[0.255, -0.58], [0.236, -0.44], [0.214, -0.3], [0.199, -0.14], [0.192, -0.05]], { sz: 0.84, phi0, phi1, segs: 12 })), her, skirtBlend(s));
     }
     add('leather', B.Pelvis, lathe([[0.199, 0.02], [0.2, 0.055]], { sz: 0.8 }), 0x2a1c12);
   }
@@ -254,7 +296,9 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
     add('cloth', B.Pelvis, lathe([[0.2, -0.16], [0.194, -0.06], [0.186, 0.06], [0.18, 0.12]], { sz: 0.78 }), WOOL);
     for (const s of [-1, 1]) {
       const phi0 = s < 0 ? -Math.PI + 0.05 : 0.05, phi1 = s < 0 ? -0.05 : Math.PI - 0.05;
-      add('cloth', B.Pelvis, twoSided([[0.3, -0.8], [0.27, -0.6], [0.24, -0.4], [0.215, -0.22], [0.2, -0.1]], { sz: 0.86, phi0, phi1, segs: 14 }), WOOL, skirtBlend(s));
+      // abaixo do joelho a barra também segue a canela: perna dobrada não sai pela frente do manto
+      const shin: Blend = { bone: s < 0 ? B.ShinR : B.ShinL, w: (_x, y) => ss(-0.48, -0.66, y) * 0.6 };
+      add('cloth', B.Pelvis, twoSided([[0.3, -0.8], [0.27, -0.6], [0.24, -0.4], [0.215, -0.22], [0.2, -0.1]], { sz: 0.86, phi0, phi1, segs: 14 }), WOOL, [skirtBlend(s), shin]);
     }
     addSide('cloth', B.UpperArmR, B.UpperArmL, () => lathe([[0.082, -0.27], [0.084, -0.17], [0.082, -0.07], [0.076, -0.01], [0.062, 0.05], [0.035, 0.08]], { segs: 14 }), WOOL,
       (s) => ({ bone: s < 0 ? B.ForearmR : B.ForearmL, w: (_x, y) => ss(-0.2, -0.27, y) * 0.5 }));
@@ -274,6 +318,13 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
       rivets.push(ellipsoid(0.008, 0.008, 0.005, [Math.sin(a) * r, y, Math.cos(a) * r * 0.74 + (k === 0 ? 0.012 : 0)], { ws: 6, hs: 4, rot: [0, (a * 180) / Math.PI, 0] }));
     }
     add('brass', B.Chest, rivets);
+    // ombreiras de couro por cima da manga: brigantina lida de longe (some junto com o peito)
+    if ((eq.armor.chest!.integrity.torso ?? 0) > 0) {
+      addSide('leather', B.UpperArmR, B.UpperArmL, (s) => [
+        ellipsoid(0.1, 0.086, 0.106, [s * 0.01, -0.005, 0], { theta1: Math.PI * 0.55, ws: 16, hs: 7 }),
+        lathe([[0.094, -0.065], [0.1, -0.03], [0.098, -0.015]], { phi0: s < 0 ? -Math.PI : -0.3, phi1: s < 0 ? 0.3 : Math.PI, segs: 12, offset: [s * 0.008, 0, 0] }),
+      ], 0x6a4a32);
+    }
     for (const s of [-1, 1]) {
       const phi0 = s < 0 ? -Math.PI + 0.12 : 0.12, phi1 = s < 0 ? -0.12 : Math.PI - 0.12;
       add('mail', B.Pelvis, twoSided([[0.212, -0.38], [0.2, -0.25], [0.19, -0.13]], { sz: 0.82, phi0, phi1, segs: 12 }), MAIL, skirtBlend(s));
@@ -281,10 +332,12 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
   }
   if (plateChest) {
     const f = gothic ? 1.02 : 1;
+    // peito e gorjal um pouco mais largos (ombros de placa lidos de longe)
+    const wide = (g: Geo | Geo[]) => inflate(g, [0, 0.08, 0], [PLATE_CHEST_WIDE, 1, PLATE_CHEST_WIDE]);
     // peito (com quilha) e costas
-    add('plate', B.Chest, lathe([[0.183, -0.085], [0.196, -0.076], [0.198, -0.04], [0.212 * f, 0.03], [0.222 * f, 0.1], [0.216, 0.16], [0.188, 0.21], [0.142, 0.24], [0.13, 0.247]], {
+    add('plate', B.Chest, wide(lathe([[0.183, -0.085], [0.196, -0.076], [0.198, -0.04], [0.212 * f, 0.03], [0.222 * f, 0.1], [0.216, 0.16], [0.188, 0.21], [0.142, 0.24], [0.13, 0.247]], {
       sz: 0.7, ridge: gothic ? 0.13 : 0.1, ridgeSharp: gothic ? 10 : 5, backFlat: 0.15, segs: 32,
-    }), STEEL);
+    })), STEEL);
     // placarte (sobe por baixo do peito)
     add('plate', B.Abdomen, lathe([[0.18, -0.045], [0.188, -0.03], [0.186, 0.04], [0.194, 0.11], [0.198, 0.16]], { sz: 0.76, ridge: gothic ? 0.14 : 0.08, ridgeSharp: 8, backFlat: 0.15, segs: 28 }), STEEL);
     // fraldão: lâminas
@@ -297,13 +350,24 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
       phi0: s < 0 ? -1.5 : -0.7, phi1: s < 0 ? 0.7 : 1.5, offset: [0, 0.01, 0.005], segs: 12,
     }), STEEL);
     // gorjal
-    add('plate', B.Neck, lathe([[0.165, -0.07], [0.148, -0.055], [0.1, -0.02], [0.078, 0.02], [0.074, 0.075], [0.07, 0.085]], { sz: 0.92, segs: 24 }), STEEL);
+    add('plate', B.Neck, wide(lathe([[0.165, -0.07], [0.148, -0.055], [0.1, -0.02], [0.078, 0.02], [0.074, 0.075], [0.07, 0.085]], { sz: 0.92, segs: 24 })), STEEL);
     if (gothic) {
       // caneluras
       for (let k = -2; k <= 2; k++) if (k !== 0) {
         const a = k * 0.22;
-        add('plate', B.Chest, box(0.006, 0.18, 0.006, [Math.sin(a) * 0.205, 0.08, Math.cos(a) * 0.205 * 0.7 + 0.025], [0, (a * 180) / Math.PI, 0]), STEEL);
+        add('plate', B.Chest, wide(box(0.006, 0.18, 0.006, [Math.sin(a) * 0.205, 0.08, Math.cos(a) * 0.205 * 0.7 + 0.025], [0, (a * 180) / Math.PI, 0])), STEEL);
       }
+    }
+    // sobreveste curta por cima da placa: painel no peito e abas na frente e atrás, na cor do brasão/time
+    const tw = 0.75, c = PLATE_CHEST_WIDE;
+    add('cloth', B.Chest, weave(twoSided([[0.226 * c, -0.07], [0.236 * c, 0.03], [0.244 * c, 0.1], [0.236 * c, 0.16]], { sz: 0.72, ridge: 0.1, ridgeSharp: 5, phi0: -tw, phi1: tw, segs: 16 })), her);
+    add('cloth', B.Abdomen, weave(twoSided([[0.205, -0.05], [0.208, 0.05], [0.214, 0.16]], { sz: 0.8, ridge: 0.08, ridgeSharp: 8, phi0: -tw * 0.8, phi1: tw * 0.8, segs: 14 })), her);
+    // abas da frente e de trás, cada uma em duas metades presas às coxas (abrem com o passo, sem atravessar a perna)
+    const fw = tw * 0.7;
+    for (const ph of [0, Math.PI]) for (const s of [-1, 1]) {
+      const right = s < 0 === (ph === 0);
+      const phi0 = right ? ph - fw : ph, phi1 = right ? ph : ph + fw;
+      add('cloth', B.Pelvis, weave(twoSided([[0.26, -0.5], [0.23, -0.3], [0.21, -0.1], [0.2, 0.06]], { sz: 0.82, phi0, phi1, segs: 6 })), her, skirtBlend(s));
     }
     // faixa heráldica na cintura (legibilidade)
     add('cloth', B.Abdomen, lathe([[0.2, -0.045], [0.205, -0.01], [0.2, 0.02]], { sz: 0.8 }), her);
@@ -321,14 +385,15 @@ export function buildKnightModel(eq: Equipment, look: KnightLook, severed?: Arra
   }
   if (arms === 'vambraces') {
     const big = gothic ? 1.12 : 1;
-    addSide('plate', B.UpperArmR, B.UpperArmL, (s) => [
+    // espaldar maior que o braço: ombro de placa lido de longe (só o domo e as lâminas crescem, o braçal não)
+    addSide('plate', B.UpperArmR, B.UpperArmL, (s) => inflate([
       // espaldar (domo + lâminas)
       ellipsoid(0.112 * big, 0.098 * big, 0.118 * big, [s * 0.012, 0.0, 0], { theta1: Math.PI * 0.55, ws: 18, hs: 8 }),
       lathe([[0.104 * big, -0.07], [0.11 * big, -0.03], [0.108 * big, -0.015]], { phi0: s < 0 ? -Math.PI : -0.3, phi1: s < 0 ? 0.3 : Math.PI, segs: 14, offset: [s * 0.01, 0, 0] }),
       lathe([[0.094, -0.11], [0.1, -0.075], [0.098, -0.062]], { phi0: s < 0 ? -Math.PI : -0.3, phi1: s < 0 ? 0.3 : Math.PI, segs: 14, offset: [s * 0.008, 0, 0] }),
       // braçal superior
       lathe([[0.064, -0.27], [0.07, -0.26], [0.077, -0.19], [0.083, -0.1]], { segs: 16 }),
-    ], STEEL);
+    ], [0, -0.03, 0], [PAULDRON_BIG, PAULDRON_BIG, PAULDRON_BIG], (_x, y) => ss(-0.17, -0.06, y)), STEEL);
     addSide('plate', B.ForearmR, B.ForearmL, (s) => [
       // cotoveleira com asa
       ellipsoid(0.07, 0.078, 0.066, [0, 0.0, -0.032], { phi0: Math.PI * 0.5, phiLen: Math.PI, ws: 12, hs: 8 }),
