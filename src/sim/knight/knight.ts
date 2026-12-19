@@ -540,8 +540,10 @@ export class Knight {
     const hl = DM.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
     this.yaw = prone ? DM.atan2(hx, hz) : DM.atan2(-hx, -hz);
     qFromYaw(this.yawQ, this.yaw);
-    // cápsula vai para a pelve
-    this.teleportCapsule(pel.x, this.pos.y, pel.z);
+    // cápsula vai para a pelve. Se o corpo ficou mais alto que a cápsula (ela escorregou encosta abaixo, ou foi
+    // expulsa de um muro), sobe até o chão de lá: ficando abaixo do terreno, ela caía para sempre por baixo do mapa
+    const gy = this.host.phys.groundHeight(pel.x, pel.z, pel.y + 0.6, -Infinity);
+    this.teleportCapsule(pel.x, gy > this.pos.y + 0.25 ? gy + 0.02 : this.pos.y, pel.z);
     // captura a pose real como pose local relativa ao novo yaw
     this.captureLocal(this.captured);
     this.anim.prone = prone;
@@ -699,8 +701,12 @@ export class Knight {
     k.char.ExtendedUpdate(DT, k.gravity, k.updSettings, k.host.phys.bpFilterChar, k.host.phys.objFilterChar, k.host.phys.bodyFilter, k.host.phys.shapeFilter, k.host.phys.iface.GetTempAllocator());
     const p = k.char.GetPosition();
     const nx = p.GetX(), ny = p.GetY(), nz = p.GetZ();
-    // velocidade real (após colisão)
+    // velocidade real (após colisão). Não passa da pedida: a cápsula expulsa de um muro (levantando colado nele,
+    // descendo do cavalo) andava ~10 m/s nesse passo, e essa velocidade ficava, escorregando o cavaleiro metros para longe
+    const want = DM.hypot(k.vel.x, k.vel.z) + 0.5;
     k.vel.x = (nx - k.pos.x) / DT; k.vel.z = (nz - k.pos.z) / DT;
+    const got = DM.hypot(k.vel.x, k.vel.z);
+    if (got > want) { k.vel.x *= want / got; k.vel.z *= want / got; }
     vSet(k.pos, nx, ny, nz);
     k.onGround = k.char.GetGroundState() === J.EGroundState_OnGround;
     if (k.onGround && k.vel.y < 0) k.vel.y = 0;

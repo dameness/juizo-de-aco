@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/sim.ts';
 import { BTN, neutralInput } from '../src/sim/input.ts';
-import { flatWorld } from '../src/sim/world/arenas.ts';
+import { flatWorld, sandboxWorld } from '../src/sim/world/arenas.ts';
 import { makeWeapon } from '../src/sim/knight/equipment.ts';
 import { B } from '../src/sim/skeleton.ts';
 import { q4, v3 } from '../src/sim/math.ts';
@@ -124,5 +124,32 @@ describe('caça (fuzz)', () => {
     const before = free();
     await once(); await once();
     expect(before - free()).toBeLessThan(16 * 1024);
+  });
+
+  it('levantar com a cápsula mais baixa que o corpo não afunda o cavaleiro por baixo do chão', async () => {
+    const r = await pair('duelist', 'gambeson', 8);
+    r.k.fall();
+    r.run(20);
+    // a cápsula escorregou para baixo do corpo (encosta, expulsa de um muro): fica abaixo do chão onde o corpo caiu
+    r.k.teleportCapsule(r.k.pos.x + 1.5, -2.5, r.k.pos.z);
+    for (let i = 0; i < 240 && r.k.state !== 'stand'; i++) r.run(1);
+    r.run(60);
+    expect(r.k.state).toBe('stand');
+    expect(r.k.pos.y).toBeGreaterThan(-0.3);
+    r.sim.dispose();
+  });
+
+  it('cápsula que nasce encostada dentro do muro sai dele sem escorregar metros para longe', async () => {
+    // levantar com a pelve colada no muro (ou descer do cavalo junto dele) põe a cápsula um pouco dentro da parede
+    const sim = await Sim.create({ seed: 1, mode: 'sandbox', world: sandboxWorld() });
+    const k = sim.addKnight({ x: 0, y: 0, z: -9 }, 0, 'duelist', 'A');
+    const i = neutralInput(0);
+    for (let s = 0; s < 30; s++) sim.step([i]);
+    const face = -11.5; // frente do muro do sandbox
+    k.teleportCapsule(0, 0, face + 0.3 - 0.15);
+    for (let s = 0; s < 90; s++) sim.step([i]);
+    expect(k.pos.z).toBeGreaterThan(face + 0.25);
+    expect(k.pos.z).toBeLessThan(face + 1);
+    sim.dispose();
   });
 });

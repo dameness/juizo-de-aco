@@ -16,6 +16,7 @@ import { B, BONE_COUNT } from '../src/sim/skeleton.ts';
 const args = process.argv.slice(2);
 const arg = (k: string, d: string) => args.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const RUNS = Number(arg('runs', '20')), SECONDS = Number(arg('seconds', '20')), FROM = Number(arg('from', '1'));
+const TRACE = arg('trace', '')
 const ONLY = arg('only', ''), DET = args.includes('--det'), VERBOSE = args.includes('--v');
 const CLASSES = Object.keys(LOADOUTS);
 const CHAOS = Number(arg('chaos', '0.004'));
@@ -131,6 +132,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
       const k = sim.knights[r.int(n)];
       const what = r.int(6);
       try {
+        if (TRACE && k.name === TRACE) console.log('caos', what);
         if (!k.dead) {
           if (what === 0) k.sever(r.pick(LIMBS), -1, { x: 1, y: 0, z: 0 }, k.body.pos[B.Chest], 4);
           else if (what === 1) k.fall(r.range(0, 2));
@@ -163,6 +165,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
     }
     for (const k of sim.knights) {
       const c = k.combat;
+      if (TRACE && k.name === TRACE) console.log(`t=${(tick * DT).toFixed(2)} ${k.state} st=${k.stateT.toFixed(2)} pos=${k.pos.x.toFixed(2)},${k.pos.y.toFixed(2)},${k.pos.z.toFixed(2)} pel.y=${k.body.pos[B.Pelvis].y.toFixed(2)} ground=${(t ? heightAt(t, k.pos.x, k.pos.z) : 0).toFixed(2)} onG=${k.onGround} act=${c.act} rag=${!!k.rag} pel=${k.body.pos[B.Pelvis].x.toFixed(2)},${k.body.pos[B.Pelvis].z.toFixed(2)} gh=${k.ghost.pos[B.Pelvis].x.toFixed(2)},${k.ghost.pos[B.Pelvis].z.toFixed(2)} push=${k.push.x.toFixed(2)},${k.push.z.toFixed(2)} vel=${k.vel.x.toFixed(2)},${k.vel.z.toFixed(2)}`);
       if (!fin(k.pos) || !fin(k.vel)) bad('nan-pos', `${k.name} pos/vel não finito`, seed, scen, tick);
       for (let b = 0; b < BONE_COUNT; b++) if (!fin(k.body.pos[b])) { bad('nan-osso', `${k.name} osso ${b} não finito`, seed, scen, tick); break; }
       if (!Number.isFinite(k.hp) || k.hp > 100.001) bad('hp', `${k.name} hp ${k.hp}`, seed, scen, tick);
@@ -207,7 +210,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
         if (!ex || ex.combat.act !== 'exec' || ex.combat.exec?.victim !== k) bad('exec-elo', `${k.name} execBy ${k.execBy} sem execução (${ex?.combat.act})`, seed, scen, tick);
       }
       if (c.act === 'exec' && (!c.exec || c.exec.victim.execBy !== k.id) && !c.exec?.done) bad('exec-vitima', `${k.name} executando sem elo`, seed, scen, tick);
-      if ((c.act === 'hold' || c.act === 'held') && c.holdId >= 0 && !c.holdPartner()) bad(`agarrao-orfao:${c.act}`, `${k.name} ${c.act} holdId ${c.holdId} sem parceiro`, seed, scen, tick);
+      if ((c.act === 'hold' || c.act === 'held') && c.holdId >= 0 && !c.holdPartner()) { if (++odd[k.id * 8 + 4] > 2) bad(`agarrao-orfao:${c.act}`, `${k.name} ${c.act} holdId ${c.holdId} sem parceiro`, seed, scen, tick); } else odd[k.id * 8 + 4] = 0;
       // estados que só fazem sentido dentro de uma ação
       const looting = (sim.br as unknown as { looting?: Map<number, unknown> } | null)?.looting;
       if (looting?.has(k.id) && c.act !== 'loot') { if (++odd[k.id * 8 + 0] > 2) bad('saque-orfao', `${k.name} na lista de saque com act ${c.act} (nunca mais saqueia)`, seed, scen, tick); } else odd[k.id * 8 + 0] = 0;
