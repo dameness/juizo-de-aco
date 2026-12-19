@@ -84,7 +84,12 @@ export function newTwoBone(): TwoBoneResult { return { upper: q4(), lower: q4(),
 export function distributeTwist(lower: Q4, hand: Q4, maxTwist: number, outHandLocal: Q4, prev?: { tw: number }, maxStep = Infinity, maxHandTwist = 0): Q4 {
   qMul(_rel, qConj(_qInv, lower), hand);
   qNorm(_rel, _rel);
-  let tw = clamp(qTwistAngle(_rel, Y_AXIS), -maxTwist, maxTwist);
+  let tw = qTwistAngle(_rel, Y_AXIS);
+  // com o giro da mão limitado (adaga): perto de meia volta o giro pedido pula de +180° para -180°; fica do lado em que
+  // o antebraço já está (senão ele varria de +85° a -85° em poucos quadros e a adaga rodava na mão). Nas outras armas
+  // a mão cobre a sobra e trocar de lado ali sai melhor.
+  if (maxHandTwist > 0 && prev && prev.tw === prev.tw) { if (tw - prev.tw > Math.PI) tw -= 2 * Math.PI; else if (tw - prev.tw < -Math.PI) tw += 2 * Math.PI; }
+  tw = clamp(tw, -maxTwist, maxTwist);
   // continuidade: quando a mão pede ~180° de giro, o limite pulava de +max para -max num quadro (o antebraço dava meia
   // volta e a arma aparecia invertida na mão). Com histórico, o antebraço gira até lá aos poucos; a mão cobre o resto.
   if (prev) {

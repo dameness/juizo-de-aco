@@ -668,3 +668,8 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   giro da mão da adaga fica em 20° (`distributeTwist` maxHandTwist): quadros fora do pedido caíram de ~140 para ~60 em
   10 s de golpes. Tentativa geral (escolher o lado do cotovelo pelo limite do pulso) ajudou umas armas e piorou a lança e
   a espada longa; ficou de fora. 329 testes.
+- Adaga (2ª parte): perto de meia volta o giro pedido do antebraço pulava de +85° para -85° e a adaga rodava na mão;
+  com o giro da mão limitado (só a adaga) ele fica do lado em que já está. Quadros fora do pedido em 10 s de golpes:
+  ~140 → ~60 → ~40. Nas outras armas essa regra piorava (ficou só na adaga).
+- Lança a cavalo: parado, a passo e a trote vai em pé ao lado da coxa direita; no galope, deitada sob o braço com a ponta
+  à frente e um pouco para a esquerda (medido: ~horizontal). Antes ia na guarda baixa, atravessada de lado.
