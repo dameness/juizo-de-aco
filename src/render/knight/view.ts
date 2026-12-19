@@ -16,6 +16,7 @@ import { StaffObject } from '../staff.ts';
 import { SPELL } from '../../sim/data.ts';
 import { smoothstep } from '../../sim/math.ts';
 import { Trails } from '../trail.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 let MATS: Record<MatId, THREE.MeshStandardNodeMaterial> | null = null;
 
@@ -153,6 +154,40 @@ export function buildSwordObject(w: WeaponItem): THREE.Group {
   return g;
 }
 
+/** Arma de lâmina/haste (não arco, besta nem cajado): vai na malha do cavaleiro, presa a um osso a mais. */
+function isBlade(w: WeaponItem | null | undefined): w is WeaponItem {
+  if (!w) return false;
+  const h = WEAPONS[w.type].head;
+  return h !== 'bow' && h !== 'crossbow' && h !== 'staff';
+}
+/** Índice do osso da arma no esqueleto do visual (depois dos ossos da sim). */
+const WEAPON_BONE = BONE_COUNT;
+
+/**
+ * Lâmina e cabo no referencial da mão, presos ao osso da arma, para somar às malhas de aço e de couro do cavaleiro
+ * (dois draw calls a menos por cavaleiro, em cada passo: cena e sombra). Mesma geometria, cor e material de
+ * `buildSwordObject`.
+ */
+function bladeGeometries(w: WeaponItem): Map<MatId, THREE.BufferGeometry> {
+  const def = WEAPONS[w.type];
+  const { steel, grip } = buildSwordGeometry(def, w.type);
+  const tint = w.quality === 'rusty' ? 0x8a6a58 : w.quality === 'fine' ? 0xd8dce2 : 0xc0c4ca;
+  const gripCol = def.head ? (w.quality === 'fine' ? 0x2e1c12 : 0x3a2a1e) : w.quality === 'fine' ? 0x5a2a1a : 0x6a5040;
+  const rp = REST_POS[B.Pelvis];
+  const out = new Map<MatId, THREE.BufferGeometry>();
+  for (const [mat, parts, col] of [['plate', steel, tint], ['leather', grip, gripCol]] as [MatId, Geo[], number][]) {
+    const mb = new ModelBuilder();
+    for (const p of parts) mb.add(mat, B.Pelvis, p, col);
+    const g = mb.geometries().get(mat);
+    if (!g) continue;
+    g.translate(-rp.x, -rp.y, -rp.z);
+    const si = g.getAttribute('skinIndex') as THREE.BufferAttribute, sw = g.getAttribute('skinWeight') as THREE.BufferAttribute;
+    for (let v = 0; v < si.count; v++) { si.setXYZW(v, WEAPON_BONE, 0, 0, 0); sw.setXYZW(v, 1, 0, 0, 0); }
+    out.set(mat, g);
+  }
+  return out;
+}
+
 /** kind: só na malha juntada (pele/escuro/latão), índice em TRIM_SRC por vértice */
 interface MeshBase { mat: MatId | 'trim'; pos: Float32Array; nrm: Float32Array; col: Float32Array; kind?: Uint8Array }
 
@@ -183,6 +218,9 @@ const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3(), _qs = new TH
 class KnightVisual {
   readonly root = new THREE.Group();
   readonly bones: THREE.Bone[] = [];
+  readonly weaponBone = new THREE.Bone();
+  /** a arma de lâmina que está na malha (null: nenhuma, ou arco/besta/cajado, que são objetos à parte) */
+  blade: WeaponItem | null = null;
   readonly skeleton: THREE.Skeleton;
   readonly meshes: THREE.SkinnedMesh[] = [];
   private readonly bases: MeshBase[] = [];
@@ -208,26 +246,53 @@ class KnightVisual {
       this.root.add(b);
     }
     const inv = REST_POS.map((p) => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
-    this.skeleton = new THREE.Skeleton(this.bones, inv);
+    // osso da arma: segue a mão (e a pegada invertida do mordschlag); a lâmina já vem no referencial da mão
+    this.weaponBone.name = 'arma';
+    this.root.add(this.weaponBone);
+    this.skeleton = new THREE.Skeleton([...this.bones, this.weaponBone], [...inv, new THREE.Matrix4()]);
     parent.add(this.root);
   }
 
+  /** Malhas do corpo da última montagem (sem a lâmina; pele/escuro/latão já juntados): trocar só de arma não remonta o corpo. */
+  private body: { geos: [MatId | 'trim', THREE.BufferGeometry][]; kind: Uint8Array | null } | null = null;
+  private disposeBody() { if (this.body) for (const [, g] of this.body.geos) g.dispose(); this.body = null; }
+
   rebuild(k: Knight) {
-    for (const m of this.meshes) { this.root.remove(m); m.geometry.dispose(); }
-    this.meshes.length = 0;
-    this.bases.length = 0;
-    const mats = knightMaterials();
-    const mb: ModelBuilder = buildKnightModel(k.eq, lookFor(k.id, k.team), k.severed);
-    const geos = mb.geometries();
+    this.disposeBody();
+    const geos = buildKnightModel(k.eq, lookFor(k.id, k.team), k.severed).geometries();
     const trim = mergeTrim(geos);
     const list: [MatId | 'trim', THREE.BufferGeometry][] = [...geos];
     if (trim) list.push(['trim', trim.geo]);
+    this.body = { geos: list, kind: trim ? trim.kind : null };
+    this.remesh();
+    this.rebuildStumps(k);
+  }
+
+  /** Malhas desenhadas: cópia do corpo (as marcas escrevem nelas), com a lâmina somada ao aço e ao couro. */
+  remesh() {
+    for (const m of this.meshes) { this.root.remove(m); m.geometry.dispose(); }
+    this.meshes.length = 0;
+    this.bases.length = 0;
+    if (!this.body) return;
+    const mats = knightMaterials();
+    const blade = this.blade ? bladeGeometries(this.blade) : null;
+    // a lâmina vai na malha: a esfera de recorte (no quadril) cresce até a ponta da arma esticada
+    const wd = this.blade ? WEAPONS[this.blade.type] : null;
+    this.sphere.radius = wd ? Math.max(1.6, 1.0 + wd.bladeLength + wd.gripLength) : 1.6;
+    const list: [MatId | 'trim', THREE.BufferGeometry][] = [];
+    for (const [mat, src] of this.body.geos) {
+      const bg = mat !== 'trim' ? blade?.get(mat) : undefined;
+      list.push([mat, (bg && mergeGeometries([src, bg], false)) || src.clone()]);
+    }
+    // corpo sem peça desse material (sem aço ou sem couro): a parte da arma vira malha própria
+    if (blade) for (const [mat, bg] of blade) if (!this.body.geos.some(([m]) => m === mat)) list.push([mat, bg.clone()]);
+    if (blade) for (const g of blade.values()) g.dispose();
     for (const [mat, geo] of list) {
       const mesh = new THREE.SkinnedMesh(geo, mat === 'trim' ? trimMaterial() : mats[mat]);
       this.bases.push({
         mat, pos: (geo.getAttribute('position').array as Float32Array).slice(),
         nrm: (geo.getAttribute('normal').array as Float32Array).slice(), col: (geo.getAttribute('color').array as Float32Array).slice(),
-        kind: mat === 'trim' ? trim!.kind : undefined,
+        kind: mat === 'trim' ? this.body.kind ?? undefined : undefined,
       });
       mesh.bind(this.skeleton, new THREE.Matrix4());
       mesh.castShadow = true;
@@ -237,7 +302,6 @@ class KnightVisual {
       this.root.add(mesh);
     }
     this.marksVer = -1;
-    this.rebuildStumps(k);
   }
 
   /** Um coto em cada lado de cada corte (osso decepado cujo pai continua no corpo). */
@@ -330,7 +394,8 @@ class KnightVisual {
       this.xbow.group.rotation.x = Math.PI; this.xbow.group.position.y = 2 * GRIP_LOCAL.y;
     }
     else if (def.head === 'staff') { this.staff = new StaffObject(w.quality === 'fine'); g = new THREE.Group(); g.add(this.staff.group); }
-    else g = buildSwordObject(w);
+    // lâmina/haste: desenhada na malha do cavaleiro (osso da arma); o grupo fica só como referencial da mão
+    else g = new THREE.Group();
     const outer = new THREE.Group();
     outer.add(g);
     this.swordInner = g;
@@ -404,11 +469,18 @@ class KnightVisual {
     if (this.sword) {
       this.sword.position.copy(this.bones[this.swordBone].position);
       this.sword.quaternion.copy(this.bones[this.swordBone].quaternion);
+      const inner = this.swordInner;
+      if (this.blade && inner) {
+        // osso da arma = mão ∘ pegada (mesma conta do grupo da espada)
+        this.weaponBone.position.copy(inner.position).applyQuaternion(this.sword.quaternion).add(this.sword.position);
+        this.weaponBone.quaternion.copy(this.sword.quaternion).multiply(inner.quaternion);
+      }
     }
   }
 
   dispose() {
     for (const m of this.meshes) m.geometry.dispose();
+    this.disposeBody();
     // arma na mão: malhas próprias (e o material do cristal do cajado), que a troca de partida deixava para trás
     this.sword?.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
     this.bow?.dispose(); this.xbow?.dispose(); this.staff?.dispose();
@@ -431,10 +503,17 @@ export class KnightsView {
     for (const k of sim.knights) {
       let v = this.views.get(k.id);
       if (!v) { v = new KnightVisual(this.group); this.views.set(k.id, v); }
-      if (armorChanged(v, k)) v.rebuild(k);
       // mão decepada leva a espada junto: mantém a malha presa ao osso da mão
       const sk = k.severed[B.HandR] ? v.swordKey : k.eq.weapon ? `${k.eq.weapon.uid}` : '';
-      if (sk !== v.swordKey) { v.swordKey = sk; v.rebuildSword(k); }
+      let bladeChanged = false;
+      if (sk !== v.swordKey) {
+        v.swordKey = sk; v.rebuildSword(k);
+        const blade = isBlade(k.eq.weapon) ? k.eq.weapon : null;
+        if (blade !== v.blade) { v.blade = blade; bladeChanged = true; }
+      }
+      // armadura mudou: remonta o corpo; só a arma: copia o corpo guardado com a lâmina nova
+      if (armorChanged(v, k)) v.rebuild(k);
+      else if (bladeChanged) v.remesh();
       if (!k.severed[B.HandR]) v.setGrip(k.combat.grip);
       v.applyMarks(k);
       v.swordBone = v.bow && !k.severed[B.HandL] && !k.severed[B.ForearmL] ? B.HandL : B.HandR;
