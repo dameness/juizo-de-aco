@@ -136,7 +136,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
         if (!k.dead) {
           if (what === 0) k.sever(r.pick(LIMBS), -1, { x: 1, y: 0, z: 0 }, k.body.pos[B.Chest], 4);
           else if (what === 1) k.fall(r.range(0, 2));
-          else if (what === 2) k.stun = Math.max(k.stun, r.range(0.2, 1.5));
+          else if (what === 2) { k.stun = Math.max(k.stun, r.range(0.2, 1.5)); k.combat.interrupt(); }
           else if (what === 3) k.stagger(r.range(0.2, 1.2), { x: r.range(-1, 1), y: 0, z: r.range(-1, 1) });
           else if (what === 4 && sim.horses.length) sim.horses[r.int(sim.horses.length)].hurt(r.range(10, 120), sim.rng);
           else k.bleed = Math.max(k.bleed, r.range(0.5, 3));
@@ -165,7 +165,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
     }
     for (const k of sim.knights) {
       const c = k.combat;
-      if (TRACE && k.name === TRACE) console.log(`t=${(tick * DT).toFixed(2)} ${k.state} st=${k.stateT.toFixed(2)} pos=${k.pos.x.toFixed(2)},${k.pos.y.toFixed(2)},${k.pos.z.toFixed(2)} pel.y=${k.body.pos[B.Pelvis].y.toFixed(2)} ground=${(t ? heightAt(t, k.pos.x, k.pos.z) : 0).toFixed(2)} onG=${k.onGround} act=${c.act} rag=${!!k.rag} pel=${k.body.pos[B.Pelvis].x.toFixed(2)},${k.body.pos[B.Pelvis].z.toFixed(2)} gh=${k.ghost.pos[B.Pelvis].x.toFixed(2)},${k.ghost.pos[B.Pelvis].z.toFixed(2)} push=${k.push.x.toFixed(2)},${k.push.z.toFixed(2)} vel=${k.vel.x.toFixed(2)},${k.vel.z.toFixed(2)}`);
+      if (TRACE && k.name === TRACE) console.log(`t=${(tick * DT).toFixed(2)} ${k.state} st=${k.stateT.toFixed(2)} pos=${k.pos.x.toFixed(2)},${k.pos.y.toFixed(2)},${k.pos.z.toFixed(2)} pel.y=${k.body.pos[B.Pelvis].y.toFixed(2)} ground=${(t ? heightAt(t, k.pos.x, k.pos.z) : 0).toFixed(2)} onG=${k.onGround} act=${c.act}/${c.phase} t=${c.t.toFixed(2)} ch=${c.charge.toFixed(2)} hs=${c.hitstop.toFixed(2)} stun=${k.stun.toFixed(2)} btn=${k.input?.buttons} rag=${!!k.rag} pel=${k.body.pos[B.Pelvis].x.toFixed(2)},${k.body.pos[B.Pelvis].z.toFixed(2)} gh=${k.ghost.pos[B.Pelvis].x.toFixed(2)},${k.ghost.pos[B.Pelvis].z.toFixed(2)} push=${k.push.x.toFixed(2)},${k.push.z.toFixed(2)} vel=${k.vel.x.toFixed(2)},${k.vel.z.toFixed(2)}`);
       if (!fin(k.pos) || !fin(k.vel)) bad('nan-pos', `${k.name} pos/vel não finito`, seed, scen, tick);
       for (let b = 0; b < BONE_COUNT; b++) if (!fin(k.body.pos[b])) { bad('nan-osso', `${k.name} osso ${b} não finito`, seed, scen, tick); break; }
       if (!Number.isFinite(k.hp) || k.hp > 100.001) bad('hp', `${k.name} hp ${k.hp}`, seed, scen, tick);
