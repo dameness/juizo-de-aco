@@ -88,4 +88,16 @@ describe('golpes', () => {
     expect(d.a.combat.t).toBeGreaterThan(0);
     d.sim.dispose();
   });
+
+  it('mordschlag não herda a força do golpe final do combo de outra arma', async () => {
+    const d = await duel('fullplate', 'gambeson', 6);
+    run(d, 4, BTN.GRIP, 1); run(d, 4, BTN.GRIP, 1);
+    expect(d.a.combat.grip).toBe('mordschlag');
+    // sobra de um combo de machado (3º golpe ×1,3) antes de trocar de arma
+    d.a.combat.chain = 2; d.a.combat.finisher = 1.3;
+    const sw = run(d, 60, BTN.ATTACK).filter((e) => e.type === 'swing' && e.knight === d.a.id) as Extract<SimEvent, { type: 'swing' }>[];
+    d.sim.dispose();
+    expect(sw.length).toBe(1);
+    expect(sw[0].speed).toBeCloseTo(10, 5);
+  });
 });
