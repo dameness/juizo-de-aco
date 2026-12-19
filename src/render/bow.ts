@@ -180,7 +180,7 @@ export class ArrowsView {
     this.wood = new THREE.InstancedMesh(g.wood, M.shaft, max);
     this.feather = new THREE.InstancedMesh(g.feather, M.fletch, max);
     this.head = new THREE.InstancedMesh(g.head, M.steel, max);
-    for (const m of [this.wood, this.feather, this.head]) { m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+    for (const m of [this.wood, this.feather, this.head]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; scene.add(m); }
   }
 
   sync(sim: Sim, alpha: number) {
@@ -198,7 +198,7 @@ export class ArrowsView {
       this.wood.setMatrixAt(n, this.mtx); this.feather.setMatrixAt(n, this.mtx); this.head.setMatrixAt(n, this.mtx);
       n++;
     }
-    for (const m of [this.wood, this.feather, this.head]) { m.count = n; m.instanceMatrix.needsUpdate = true; }
+    for (const m of [this.wood, this.feather, this.head]) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
   }
 
   dispose() { for (const m of [this.wood, this.feather, this.head]) { m.removeFromParent(); m.dispose(); } }

@@ -26,6 +26,7 @@ export class BlobShadows {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.count = 0;
+    this.mesh.visible = false;
     scene.add(this.mesh);
   }
 
@@ -50,7 +51,8 @@ export class BlobShadows {
     }
     for (const h of sim.horses) put(h.pos.x, h.pos.z, h.pos.y - 0.9, 1.3, 2.6, h.yaw);
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = n > 0;
+    if (n) this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }

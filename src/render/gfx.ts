@@ -246,7 +246,10 @@ export class Gfx {
   debugNoPost = typeof location !== 'undefined' && location.search.includes('nopost');
 
   info() {
-    const i = this.renderer.info;
-    return { calls: i.render.drawCalls, tris: i.render.triangles, geos: i.memory.geometries, texs: i.memory.textures };
+    const i = this.renderer.info, pl = (this.renderer as any)._pipelines;
+    let objs = 0;
+    this.scene.traverseVisible((o) => { if ((o as any).isMesh || (o as any).isPoints || (o as any).isLine || (o as any).isSprite) objs++; });
+    return { calls: i.render.drawCalls, tris: i.render.triangles, geos: i.memory.geometries, texs: i.memory.textures,
+      progs: pl ? pl.programs.vertex.size + pl.programs.fragment.size : 0, pipes: pl ? pl.caches.size : 0, objs };
   }
 }

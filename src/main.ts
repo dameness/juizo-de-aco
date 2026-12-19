@@ -12,7 +12,7 @@ import { KnightsView } from './render/knight/view.ts';
 import { ArrowsView } from './render/bow.ts';
 import { aimCast, bowAimAt, bowMuzzle, type AimHit } from './sim/combat/arrows.ts';
 import { PerfTuner } from './render/perf.ts';
-import { PRESETS, savedPreset, savePreset, type PresetName } from './render/presets.ts';
+import { PRESETS, savedPreset, choosePreset, startPreset, type PresetName } from './render/presets.ts';
 import { Rain } from './render/rain.ts';
 import { matQuality, wetness } from './render/materials.ts';
 import { BlobShadows } from './render/blobshadow.ts';
@@ -215,7 +215,9 @@ const MENU_PAIRS: [string, string][] = [['duelist', 'fullplate'], ['brute', 'mai
 
 async function boot() {
   const presetParam = params.get('preset') as PresetName | null;
-  const preset: PresetName = presetParam && presetParam in PRESETS ? presetParam : savedPreset() ?? 'baixo';
+  const preset: PresetName = startPreset(presetParam);
+  // ?pl=N: luzes pontuais do preset (medir o custo delas)
+  if (params.has('pl')) PRESETS[preset].maxPointLights = Number(params.get('pl'));
   matQuality.lite = preset === 'minimo';
   const gfx = new Gfx({ canvasParent: document.getElementById('app')!, preset });
   await gfx.init((params.get('backend') as Backend | null) ?? 'auto');
@@ -312,7 +314,8 @@ async function boot() {
   const stats = new StatsOverlay();
   if (params.has('stats')) stats.toggle(true);
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
-  tuner.onPresetChange = (p) => { env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); if (p === 'minimo' || p === 'baixo') hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 2.5); };
+  // o ajuste automático desceu o preset: sempre avisa (a escolha gravada do jogador não muda; ver autoSavePreset)
+  tuner.onPresetChange = (p) => { env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
   let audio: AudioEngine | null = null;
 
   const applySettings = (s: Settings) => {
@@ -439,7 +442,9 @@ async function boot() {
     const diff = (params.get('diff') as Difficulty | null) ?? s.difficulty;
     const champion = params.get('champion') ?? undefined;
     return { mode: 'duel', seed: sd, loadout: params.get('loadout') ?? s.loadout, foe, difficulty: diff in DIFFICULTIES ? diff : 'escudeiro', ai: 'bot',
-      champion: champion && championById(champion) ? champion : undefined };
+      champion: champion && championById(champion) ? champion : undefined,
+      // ?mounted: duelo a cavalo direto pela URL (bench/perfil)
+      ...(params.has('mounted') && !champion ? { map: 'tiltyard' as const, mounted: true } : {}) };
   };
   const sandboxCfg = (mounted = false): MatchCfg => ({
     mode: shot === 'lineup' ? 'lineup' : 'sandbox', seed,
@@ -743,7 +748,7 @@ async function boot() {
   brhud.onNew = rematch;
   brhud.onMenu = () => void toMenu();
   brhud.onWatch = brWatch;
-  menu.onPreset = (p) => { tuner.cancel(); savePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
+  menu.onPreset = (p) => { tuner.cancel(); choosePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
   menu.onSettings = (st) => {
     applySettings(st);
     // prévia: o cavaleiro ao fundo passa a ser a classe escolhida
@@ -1468,14 +1473,14 @@ async function boot() {
     gfx.render();
     stats.push(dt * 1000);
     tuner.frame(dt * 1000, performance.now());
-    stats.update(dt, {
+    stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
       ...(p ? {
         estado: `${p.state} st ${p.stamina.toFixed(0)} eq ${p.balance.toFixed(0)} hp ${p.hp.toFixed(0)}`,
         golpe: `${p.combat.act}/${p.combat.phase} ${p.combat.grip}${p.combat.guard ? ' guarda' : ''}`,
       } : {}),
       ...gfx.info(), recursos: gfx.features.join(' '), ajuste: tuner.isTuning ? 'medindo' : 'ok',
-    });
+    }));
     window.__juizo.frames++;
     if (window.__juizo.frames > 30) window.__juizo.ready = true;
   });
@@ -1519,6 +1524,7 @@ async function boot() {
   }
   window.__juizo.loop = loop;
   (window.__juizo as any).input = input; // depuração e scripts de teste no navegador
+  (window.__juizo as any).gfx = gfx; // idem (scripts/prof-draws.ts conta os draw calls por objeto)
   window.__juizo.info = () => ({ backend: gfx.backend, preset: gfx.preset.name, scale: gfx.renderScale, features: gfx.features, ...gfx.info(), audio: audio?.ctx?.state ?? 'off', sons: audio?.cached });
 
   // ---------------- prints (cenas congeladas) ----------------

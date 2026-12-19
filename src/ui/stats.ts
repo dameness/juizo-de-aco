@@ -26,7 +26,8 @@ export class StatsOverlay {
     const p50 = f[Math.floor(f.length * 0.5)] ?? 0;
     return { avg, p50, p95, fps: avg > 0 ? 1000 / avg : 0 };
   }
-  update(dt: number, info: Record<string, string | number>) {
+  /** info: função, chamada só com o painel aberto e na hora de redesenhar (montar o texto todo quadro custava). */
+  update(dt: number, info: () => Record<string, string | number>) {
     if (!this.visible) return;
     this.acc += dt;
     if (this.acc < 0.25) return;
@@ -34,7 +35,7 @@ export class StatsOverlay {
     const s = this.stats();
     const lines = [
       `<b>${s.fps.toFixed(0)} fps</b>  ${s.avg.toFixed(1)} ms  p95 ${s.p95.toFixed(1)} ms`,
-      ...Object.entries(info).map(([k, v]) => `${k}: ${typeof v === 'number' ? (Number.isInteger(v) ? v : v.toFixed(2)) : v}`),
+      ...Object.entries(info()).map(([k, v]) => `${k}: ${typeof v === 'number' ? (Number.isInteger(v) ? v : v.toFixed(2)) : v}`),
     ];
     this.el.innerHTML = lines.join('<br>');
   }

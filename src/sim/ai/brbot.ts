@@ -42,31 +42,35 @@ function wallBetween(sim: Sim, k: Knight, x: number, z: number, d: number): bool
   return false;
 }
 
-function toLocalE(e: Enclosure, x: number, z: number): [number, number] {
-  const dx = x - e.x, dz = z - e.z, c = DM.cos(e.yaw), s = DM.sin(e.yaw);
-  return [dx * c - dz * s, dx * s + dz * c];
-}
-
-/** O segmento a→b cruza o retângulo do cercado (com folga)? */
+/** O segmento a→b cruza o retângulo do cercado (com folga)? (sem arrays: rodava várias vezes por bot por passo) */
 function segHitsEnclosure(e: Enclosure, ax: number, az: number, bx: number, bz: number, pad: number): boolean {
-  const [x0, z0] = toLocalE(e, ax, az), [x1, z1] = toLocalE(e, bx, bz);
-  let t0 = 0, t1 = 1;
-  for (const [p, d, h] of [[x0, x1 - x0, e.hx + pad], [z0, z1 - z0, e.hz + pad]]) {
-    if (Math.abs(d) < 1e-9) { if (Math.abs(p) > h) return false; continue; }
-    let ta = (-h - p) / d, tb = (h - p) / d;
-    if (ta > tb) [ta, tb] = [tb, ta];
-    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
-    if (t0 > t1) return false;
-  }
-  return true;
+  const c = DM.cos(e.yaw), s = DM.sin(e.yaw);
+  const dax = ax - e.x, daz = az - e.z, dbx = bx - e.x, dbz = bz - e.z;
+  const x0 = dax * c - daz * s, z0 = dax * s + daz * c, x1 = dbx * c - dbz * s, z1 = dbx * s + dbz * c;
+  const r = slab(x0, x1 - x0, e.hx + pad, 0, 1);
+  if (r < 0) return false;
+  return slab(z0, z1 - z0, e.hz + pad, _slabT0, _slabT1) >= 0;
+}
+let _slabT0 = 0, _slabT1 = 1;
+/** Um eixo do teste de lâminas (slab): estreita [t0, t1]; -1 = o segmento não cruza. */
+function slab(p: number, d: number, h: number, t0: number, t1: number): number {
+  if (Math.abs(d) < 1e-9) { _slabT0 = t0; _slabT1 = t1; return Math.abs(p) > h ? -1 : 0; }
+  let ta = (-h - p) / d, tb = (h - p) / d;
+  if (ta > tb) { const x = ta; ta = tb; tb = x; }
+  t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+  _slabT0 = t0; _slabT1 = t1;
+  return t0 > t1 ? -1 : 0;
 }
 
 const _corner = { x: 0, z: 0 };
+const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+/** Rumos das sondas à frente (multiplicados pelo lado preferido) */
+const PROBE_OFFS = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.9, -1.9, 2.5, -2.5];
 /** Canto (afastado) do cercado que leva de a até b pelo caminho mais curto sem atravessar. */
 function aroundCorner(e: Enclosure, ax: number, az: number, bx: number, bz: number): { x: number; z: number } | null {
   const c = DM.cos(e.yaw), s = DM.sin(e.yaw);
   let best = Infinity, found = false;
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+  for (const [sx, sz] of CORNERS) {
     const lx = sx * (e.hx + 2.2), lz = sz * (e.hz + 2.2);
     const wx = e.x + lx * c + lz * s, wz = e.z - lx * s + lz * c;
     if (DM.hypot(wx - ax, wz - az) < 1.2 || segHitsEnclosure(e, ax, az, wx, wz, 0.6)) continue;
@@ -423,8 +427,7 @@ export class BrBot {
     else {
       // sondas à frente: primeiro rumo livre perto do desejado (prefere um lado)
       const obs = obstaclesFor(sim);
-      const offs = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.9, -1.9, 2.5, -2.5];
-      for (const o of offs) {
+      for (const o of PROBE_OFFS) {
         const a = want + o * this.side;
         const s = DM.sin(a), c = DM.cos(a);
         if (!obs.blocked(k.pos.x + s * 0.9, k.pos.z + c * 0.9, k.pos.y) && !obs.blocked(k.pos.x + s * 1.9, k.pos.z + c * 1.9, k.pos.y)) { yaw = a; break; }

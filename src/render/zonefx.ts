@@ -220,11 +220,13 @@ export class BodyFire {
       this.life[i] -= dt;
       this.pos[i * 3 + 1] += dt * 1.6;
       const u = 1 - Math.max(0, this.life[i]) / this.max[i];
-      this.data.set([this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2], u], live * 4);
+      const o = live * 4, d = this.data;
+      d[o] = this.pos[i * 3]; d[o + 1] = this.pos[i * 3 + 1]; d[o + 2] = this.pos[i * 3 + 2]; d[o + 3] = u;
       live++;
     }
     this.mesh.count = live;
-    this.attr.needsUpdate = true;
+    this.mesh.visible = live > 0;
+    if (live) this.attr.needsUpdate = true;
   }
 
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }

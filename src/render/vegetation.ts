@@ -201,6 +201,8 @@ export class Trees {
       }
       if (n !== set.near.count) { set.near.count = n; dn = true; }
       if (f !== set.far.count) { set.far.count = f; df = true; }
+      // tipo de árvore sem nenhuma à vista: sem draw call (nem no mapa de sombra)
+      set.near.visible = n > 0; set.far.visible = f > 0;
       if (dn) set.near.instanceMatrix.needsUpdate = true;
       if (df) set.far.instanceMatrix.needsUpdate = true;
       this.stats.near += n; this.stats.far += f;

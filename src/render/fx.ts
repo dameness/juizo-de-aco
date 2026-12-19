@@ -67,7 +67,7 @@ export class Fx {
       m.colorNode = vec3(...col);
       m.mrtNode = effectOutputs();
       const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(r, 1), m, 24);
-      im.count = 0; im.frustumCulled = false;
+      im.count = 0; im.visible = false; im.frustumCulled = false;
       gfx.scene.add(im);
       return im;
     };
@@ -103,7 +103,7 @@ export class Fx {
       }
     }
     this.one.set(1, 1, 1);
-    for (const m of [this.emberCore, this.emberHalo]) { m.count = n; m.instanceMatrix.needsUpdate = true; }
+    for (const m of [this.emberCore, this.emberHalo]) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
   }
 
   private waveAt(pos: { x: number; y: number; z: number }, yaw: number) {

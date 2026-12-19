@@ -223,8 +223,9 @@ export class BrHud {
       } else dir.classList.add('hidden');
     } else this.els['br-zone-dir'].classList.add('hidden');
 
-    // mapa
-    this.drawMap(sim, me);
+    // mapa: 20 vezes por segundo bastam (redesenhar o canvas todo quadro pesava no PC fraco)
+    this.mapT -= dt;
+    if (this.mapT <= 0 || me !== this.mapMe) { this.mapT = 0.05; this.mapMe = me; this.drawMap(sim, me); }
 
     // prompt de E (só o jogador vivo; com o painel de saque aberto, o painel mostra tudo)
     const pl = player && !player.dead ? player : null;
@@ -271,6 +272,8 @@ export class BrHud {
     }
   }
 
+  private mapT = 0;
+  private mapMe: Knight | null = null;
   private drawMap(sim: Sim, me: Knight | null) {
     const c = this.map, g = c.getContext('2d')!, N = c.width, s = this.mapScale, R = N / (2 * s);
     if (!this.mapBg) return;

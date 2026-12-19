@@ -11,6 +11,7 @@ const label = (args.find((a) => a.startsWith('--label='))?.split('=')[1] ?? (hea
 const presets = (args.find((a) => a.startsWith('--presets='))?.split('=')[1] ?? 'baixo,medio,alto,ultra').split(',');
 const seconds = Number(args.find((a) => a.startsWith('--seconds='))?.split('=')[1] ?? (headed ? 20 : 12));
 const backend = args.find((a) => a.startsWith('--backend='))?.split('=')[1] ?? (headed ? 'auto' : 'webgl2');
+const extra = args.find((a) => a.startsWith('--q='))?.slice(4) ?? ''; // parâmetros extras na URL (ex.: off=bloom)
 const size = headed ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
 
 mkdirSync('bench', { recursive: true });
@@ -18,7 +19,7 @@ const s = await startSession({ headed });
 const results: Record<string, unknown> = {};
 try {
   for (const preset of presets) {
-    const { page, errors } = await openGame(s, `scene=bench&preset=${preset}&backend=${backend}&benchSeconds=${seconds}${map ? `&map=${map}` : ''}`, size);
+    const { page, errors } = await openGame(s, `scene=bench&preset=${preset}&backend=${backend}&benchSeconds=${seconds}${map ? `&map=${map}` : ''}${extra ? `&${extra}` : ''}`, size);
     await waitReady(page, 240_000);
     await page.waitForFunction(() => (window as any).__juizo.bench?.done === true, null, { timeout: headed ? (seconds + 120) * 1000 : 1_500_000, polling: 500 });
     const r = await page.evaluate(() => (window as any).__juizo.bench);

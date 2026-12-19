@@ -1,6 +1,6 @@
 // Céu, luzes, névoa, mapa de ambiente e tochas. Clima interpolado entre entardecer cinzento e noite de chuva.
 import * as THREE from 'three/webgpu';
-import { uniform, positionWorld, normalize, mix, vec3, float, smoothstep, texture, vec2, time, max, color, uv } from 'three/tsl';
+import { uniform, positionWorld, normalize, mix, vec3, float, smoothstep, texture, vec2, time, max, color, uv, attribute } from 'three/tsl';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { Gfx } from './gfx.ts';
 import type { LightDef } from '../sim/world/types.ts';
@@ -16,7 +16,6 @@ export interface Weather {
   lightning: number;
 }
 
-type UniformF = THREE.UniformNode<'float', number>;
 const DUSK = { sky: 0x5d656e, horizon: 0x8a8682, fog: 0x4d5257, sun: 0xb7bcc4, sunI: 1.6, hemiSky: 0x6e7782, hemiGround: 0x2a241f, hemiI: 0.9 };
 const NIGHT = { sky: 0x0a0d13, horizon: 0x1a202b, fog: 0x11161e, sun: 0x7d90c0, sunI: 1.0, hemiSky: 0x2c3a52, hemiGround: 0x0e0c0b, hemiI: 0.68 };
 
@@ -32,6 +31,11 @@ export class Environment {
   readonly sky: THREE.Mesh;
   private uSky = { zenith: uniform(new THREE.Color()), horizon: uniform(new THREE.Color()), night: uniform(0), flash: uniform(0) };
   private torches: Torch[] = [];
+  private flames: THREE.Mesh | null = null;
+  private flameList: Torch[] = [];
+  private glows: THREE.Mesh | null = null;
+  private glowFull: Float32Array | null = null;
+  private glowMoved = true;
   /** tochas com a distância à câmera (reaproveitado: ordenado por quadro sem alocar) */
   private sorted: { tt: Torch; d: number }[] = [];
   private pool: THREE.PointLight[] = [];
@@ -141,61 +145,113 @@ export class Environment {
   }
 
   setLights(defs: LightDef[]) {
-    for (const t of this.torches) {
-      this.gfx.scene.remove(t.flame); (t.flame.material as THREE.Material).dispose();
-      for (const g of t.glow) { this.gfx.scene.remove(g); g.geometry.dispose(); }
-      (t.glow[0]?.material as THREE.Material | undefined)?.dispose(); // as manchas de uma tocha dividem o material
+    for (const m of [this.flames, this.glows]) {
+      if (!m) continue;
+      m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose();
     }
+    this.flames = this.glows = null;
     this.torches = [];
     this.fires?.dispose();
     this.fires = new Fires(this.gfx.scene, defs, this.gfx.preset.particleScale);
-    const flameTex = tex('spark', false, false);
     defs.forEach((def, i) => {
-      const mat = new THREE.SpriteNodeMaterial({ map: flameTex, color: new THREE.Color(1.0, 0.5, 0.18).multiplyScalar(def.kind === 'window' ? 0 : 0.55), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
-      mat.mrtNode = effectOutputs();
-      const flame = new THREE.Sprite(mat);
-      flame.position.set(def.pos.x, def.pos.y, def.pos.z);
-      flame.scale.setScalar(def.kind === 'brazier' ? 1.3 : 0.6);
-      flame.visible = def.kind !== 'window';
-      this.gfx.scene.add(flame);
-      const gI: UniformF = uniform(0);
-      const glow = def.kind === 'window' ? [] : this.makeGlow(def, gI);
-      this.torches.push({ def, light: null, flame, seed: i * 1.37, glow, gI });
+      this.torches.push({ def, pos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z), size: 0, seed: i * 1.37, glow0: -1, glowN: 0, fake: true, gI: 0 });
     });
+    this.buildFlames();
+    this.buildGlows();
     this.sorted = this.torches.map((tt) => ({ tt, d: 0 }));
   }
 
   /**
-   * Luz falsa das tochas sem luz real (o Baixo tem só 4): mancha quente aditiva na parede atrás e no chão embaixo.
-   * Custa dois quads por tocha e some quando a tocha ganha uma luz de verdade.
+   * Chamas das tochas: todas numa malha só (um draw call), quads virados para a câmera refeitos por quadro.
+   * Antes era um Sprite (e um draw call) por tocha: ~25 a mais por quadro na vila do BR. Mesmo visual do Sprite:
+   * quad no plano da câmera, cor × textura, aditivo, sem névoa.
    */
-  private makeGlow(def: LightDef, gI: UniformF): THREE.Mesh[] {
+  private buildFlames() {
+    const lit = this.torches.filter((t) => t.def.kind !== 'window');
+    if (!lit.length) return;
+    const n = lit.length, g = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
+    const uvs = new Float32Array(n * 8), idx = new Uint16Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      uvs.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8);
+      idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
+    }
+    g.setAttribute('position', pos);
+    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    const mat = new THREE.MeshBasicNodeMaterial({ map: tex('spark', false, false), color: new THREE.Color(1.0, 0.5, 0.18).multiplyScalar(0.55), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
+    mat.mrtNode = effectOutputs();
+    const m = new THREE.Mesh(g, mat);
+    m.frustumCulled = false;
+    m.matrixAutoUpdate = false;
+    this.gfx.scene.add(m);
+    this.flames = m;
+    this.flameList = lit;
+  }
+
+  /**
+   * Luz falsa das tochas sem luz real (o Baixo tem poucas): mancha quente aditiva na parede atrás e no chão embaixo.
+   * Todas as manchas numa malha só (um draw call); a intensidade de cada tocha vai num atributo por vértice, e a
+   * tocha que ganha luz de verdade tem as manchas recolhidas a um ponto (sem custo de pixel).
+   */
+  private buildGlows() {
+    const quads: { tt: Torch; corners: THREE.Vector3[] }[] = [];
+    const c4 = (w: number, h: number, o: THREE.Object3D) => {
+      o.updateMatrix();
+      return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(o.matrix));
+    };
+    for (const tt of this.torches) {
+      const def = tt.def;
+      if (def.kind === 'window') continue;
+      const toC = def.facing !== undefined ? new THREE.Vector3(Math.sin(def.facing) * 5, 0, Math.cos(def.facing) * 5) : new THREE.Vector3(-def.pos.x, 0, -def.pos.z);
+      const dC = toC.length();
+      toC.normalize();
+      const gy = def.pos.y - (def.above ?? def.pos.y);
+      const size = def.kind === 'brazier' ? 7.5 : def.kind === 'fire' ? 9 + 3 * (def.size ?? 1) : 5.2;
+      const ground = new THREE.Object3D();
+      ground.rotation.x = -Math.PI / 2;
+      const shift = def.kind === 'torch' && dC > 1 ? 0.7 : 0;
+      ground.position.set(def.pos.x + toC.x * shift, gy + 0.04, def.pos.z + toC.z * shift);
+      tt.glow0 = quads.length * 4;
+      quads.push({ tt, corners: c4(size, size, ground) });
+      if (def.kind === 'torch' && dC > 1) {
+        const wall = new THREE.Object3D();
+        wall.position.set(def.pos.x - toC.x * 0.3, def.pos.y + 0.05, def.pos.z - toC.z * 0.3);
+        wall.lookAt(def.pos.x + toC.x, def.pos.y, def.pos.z + toC.z);
+        quads.push({ tt, corners: c4(3.6, 3.2, wall) });
+      }
+      tt.glowN = quads.length * 4 - tt.glow0;
+    }
+    if (!quads.length) return;
+    const n = quads.length, g = new THREE.BufferGeometry();
+    const full = new Float32Array(n * 12), uvs = new Float32Array(n * 8), col = new Float32Array(n * 12), idx = new Uint16Array(n * 6);
+    const c = new THREE.Color();
+    quads.forEach((q, i) => {
+      q.corners.forEach((v, k) => { full[i * 12 + k * 3] = v.x; full[i * 12 + k * 3 + 1] = v.y; full[i * 12 + k * 3 + 2] = v.z; });
+      uvs.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8);
+      c.setHex(q.tt.def.color);
+      for (let k = 0; k < 4; k++) col.set([c.r, c.g, c.b], i * 12 + k * 3);
+      idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
+    });
+    this.glowFull = full;
+    g.setAttribute('position', new THREE.BufferAttribute(full.slice(), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g.setAttribute('gcol', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('gint', new THREE.BufferAttribute(new Float32Array(n * 4), 1).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
     const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const r = uv().sub(0.5).length().mul(2);
     const fall = float(1).sub(smoothstep(0, 1, r));
-    mat.colorNode = color(def.color);
-    mat.opacityNode = fall.mul(fall).mul(fall).mul(gI);
+    mat.colorNode = attribute('gcol', 'vec3') as any;
+    mat.opacityNode = fall.mul(fall).mul(fall).mul(attribute('gint', 'float') as any);
     mat.mrtNode = effectOutputs();
     mat.polygonOffset = true; mat.polygonOffsetFactor = -4; mat.polygonOffsetUnits = -4;
-    const out: THREE.Mesh[] = [];
-    const toC = def.facing !== undefined ? new THREE.Vector3(Math.sin(def.facing) * 5, 0, Math.cos(def.facing) * 5) : new THREE.Vector3(-def.pos.x, 0, -def.pos.z);
-    const dC = toC.length();
-    toC.normalize();
-    const gy = def.pos.y - (def.above ?? def.pos.y);
-    const size = def.kind === 'brazier' ? 7.5 : def.kind === 'fire' ? 9 + 3 * (def.size ?? 1) : 5.2;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
-    ground.rotation.x = -Math.PI / 2;
-    const shift = def.kind === 'torch' && dC > 1 ? 0.7 : 0;
-    ground.position.set(def.pos.x + toC.x * shift, gy + 0.04, def.pos.z + toC.z * shift);
-    out.push(ground);
-    if (def.kind === 'torch' && dC > 1) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.2), mat);
-      wall.position.set(def.pos.x - toC.x * 0.3, def.pos.y + 0.05, def.pos.z - toC.z * 0.3);
-      wall.lookAt(def.pos.x + toC.x, def.pos.y, def.pos.z + toC.z);
-      out.push(wall);
-    }
-    for (const m of out) { m.renderOrder = 2; m.frustumCulled = true; this.gfx.scene.add(m); }
-    return out;
+    const m = new THREE.Mesh(g, mat);
+    m.renderOrder = 2;
+    m.matrixAutoUpdate = false;
+    this.gfx.scene.add(m);
+    this.glows = m;
   }
 
   /** Atualiza clima, céu, sombra, tochas (as mais próximas da câmera ganham luz real). */
@@ -229,7 +285,7 @@ export class Environment {
     // tochas: escolhe as mais próximas para luzes reais
     const maxL = this.gfx.preset.maxPointLights;
     const sorted = this.sorted;
-    for (let i = 0; i < sorted.length; i++) sorted[i].d = camPos.distanceToSquared(sorted[i].tt.flame.position);
+    for (let i = 0; i < sorted.length; i++) sorted[i].d = camPos.distanceToSquared(sorted[i].tt.pos);
     sorted.sort(byDist);
     while (this.pool.length < maxL) {
       const l = new THREE.PointLight(0xff8a3a, 0, 12, 2);
@@ -243,10 +299,10 @@ export class Environment {
     for (let i = 0; i < sorted.length; i++) {
       const tt = sorted[i].tt;
       const flick = 0.78 + 0.22 * (Math.sin(t * 13 + tt.seed * 7) * 0.5 + Math.sin(t * 7.3 + tt.seed) * 0.3 + Math.sin(t * 23 + tt.seed * 3) * 0.2);
-      tt.flame.scale.setScalar((tt.def.kind === 'brazier' ? 1.3 : 0.6) * (0.85 + flick * 0.3));
+      tt.size = (tt.def.kind === 'brazier' ? 1.3 : 0.6) * (0.85 + flick * 0.3);
       const fake = i >= maxL;
-      for (const g of tt.glow) g.visible = fake;
-      if (fake) tt.gI.value = (tt.def.kind === 'brazier' ? 0.55 : 0.5) * flick * (0.4 + n * 0.6);
+      if (fake !== tt.fake) { tt.fake = fake; this.glowMoved = true; }
+      tt.gI = fake ? (tt.def.kind === 'brazier' ? 0.55 : 0.5) * flick * (0.4 + n * 0.6) : 0;
       if (i < maxL) {
         const l = this.pool[i];
         l.position.set(tt.def.pos.x, tt.def.pos.y + 0.15, tt.def.pos.z);
@@ -256,10 +312,53 @@ export class Environment {
         l.castShadow = this.gfx.preset.torchShadows && i < 2;
       }
     }
+    this.syncGlows();
+    if (cam) this.syncFlames(cam);
+  }
+
+  /** Intensidade das manchas (por vértice); as da tocha com luz de verdade recolhidas a um ponto. */
+  private syncGlows() {
+    const m = this.glows;
+    if (!m || !this.glowFull) return;
+    const gint = m.geometry.getAttribute('gint') as THREE.BufferAttribute, gi = gint.array as Float32Array;
+    for (const tt of this.torches) for (let v = tt.glow0; v < tt.glow0 + tt.glowN; v++) gi[v] = tt.gI;
+    gint.needsUpdate = true;
+    if (this.glowMoved) {
+      this.glowMoved = false;
+      const pa = m.geometry.getAttribute('position') as THREE.BufferAttribute, p = pa.array as Float32Array, F = this.glowFull;
+      for (const tt of this.torches) for (let v = tt.glow0; v < tt.glow0 + tt.glowN; v++) {
+        const src = tt.fake ? v : tt.glow0; // sem mancha: os vértices vão todos para o primeiro canto (área zero)
+        p[v * 3] = F[src * 3]; p[v * 3 + 1] = F[src * 3 + 1]; p[v * 3 + 2] = F[src * 3 + 2];
+      }
+      pa.needsUpdate = true;
+    }
+  }
+
+  /** Quads das chamas no plano da câmera (como o Sprite fazia). */
+  private syncFlames(cam: THREE.Camera) {
+    const m = this.flames;
+    if (!m) return;
+    cam.updateMatrixWorld(); // a câmera acabou de mexer neste quadro
+    const e = cam.matrixWorld.elements;
+    const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6];
+    const pa = m.geometry.getAttribute('position') as THREE.BufferAttribute, p = pa.array as Float32Array;
+    const L = this.flameList;
+    for (let i = 0; i < L.length; i++) {
+      const tt = L[i], h = tt.size * 0.5, o = i * 12;
+      const ax = (rx + ux) * h, ay = (ry + uy) * h, az = (rz + uz) * h, bx = (rx - ux) * h, by = (ry - uy) * h, bz = (rz - uz) * h;
+      const x = tt.pos.x, y = tt.pos.y, z = tt.pos.z;
+      // (-r -u), (+r -u), (+r +u), (-r +u)
+      p[o] = x - ax; p[o + 1] = y - ay; p[o + 2] = z - az;
+      p[o + 3] = x + bx; p[o + 4] = y + by; p[o + 5] = z + bz;
+      p[o + 6] = x + ax; p[o + 7] = y + ay; p[o + 8] = z + az;
+      p[o + 9] = x - bx; p[o + 10] = y - by; p[o + 11] = z - bz;
+    }
+    pa.needsUpdate = true;
   }
 }
 
-type Torch = { def: LightDef; light: THREE.PointLight | null; flame: THREE.Sprite; seed: number; glow: THREE.Mesh[]; gI: UniformF };
+/** Tocha: posição da chama, tamanho do quadro (cintila), a faixa de vértices das manchas na malha das manchas. */
+type Torch = { def: LightDef; pos: THREE.Vector3; size: number; seed: number; glow0: number; glowN: number; fake: boolean; gI: number };
 const byDist = (a: { d: number }, b: { d: number }) => a.d - b.d;
 const SUN_OFF = new THREE.Vector3(-40, 34, -25);
 const COL = {

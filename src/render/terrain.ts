@@ -38,6 +38,17 @@ export class TerrainView {
   /** multiplica as distâncias de troca de LOD (preset) */
   lodBias = 1;
   readonly splatTex: THREE.DataTexture;
+  /**
+   * Blocos longe (LOD 2 e 3) numa malha só: os vértices dos dois LODs de todos os blocos ficam num buffer e o índice
+   * lista só os blocos que estão longe agora (refeito quando algum muda). Antes cada bloco era um draw call: ~40 por
+   * quadro no vale, quase todos de blocos de 45 vértices no horizonte.
+   */
+  private far: THREE.Mesh | null = null;
+  /** início (vértice) e índices de cada bloco em cada LOD longe: [bloco][lod-2] */
+  private farRanges: { v0: number; idx: Uint16Array }[][] = [];
+  /** LOD de cada bloco na malha juntada (0 = fora dela) */
+  private farLod = new Uint8Array(0);
+  private side = 0;
 
   constructor(scene: THREE.Scene, t: Heightfield, opts: { normalMaps: boolean; cheap?: boolean }) {
     this.t = t;
@@ -49,6 +60,8 @@ export class TerrainView {
     this.splatTex.needsUpdate = true;
     this.material = opts.cheap ? cheapTerrainMaterial(t, this.splatTex) : terrainMaterial(t, this.splatTex, opts.normalMaps);
     const n = Math.ceil((t.res - 1) / CHUNK);
+    this.side = n;
+    this.farLod = new Uint8Array(n * n);
     const c = cellSize(t);
     for (let cj = 0; cj < n; cj++) for (let ci = 0; ci < n; ci++) {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
@@ -60,7 +73,45 @@ export class TerrainView {
       this.chunks.push({ ci, cj, mesh, lod: -1, center: new THREE.Vector3(cx, heightAt(t, cx, cz), cz), geos: [null, null, null, null], used: [0, 0, 0, 0] });
       this.group.add(mesh);
     }
+    this.buildFar();
     scene.add(this.group);
+  }
+
+  private buildFar() {
+    const parts: THREE.BufferGeometry[] = [];
+    let nv = 0, ni = 0;
+    for (const ch of this.chunks) {
+      const r: { v0: number; idx: Uint16Array }[] = [];
+      for (const lod of [2, 3]) {
+        const g = this.buildChunk(ch.ci, ch.cj, STEPS[lod]);
+        r.push({ v0: nv, idx: g.index!.array as Uint16Array });
+        nv += g.getAttribute('position').count;
+        parts.push(g);
+      }
+      ni += Math.max(r[0].idx.length, r[1].idx.length);
+      this.farRanges.push(r);
+    }
+    if (nv > 65535) return; // terreno grande demais para índice de 16 bits: fica tudo por bloco, como antes
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3);
+    let o = 0;
+    for (const g of parts) {
+      pos.set(g.getAttribute('position').array as Float32Array, o * 3);
+      nor.set(g.getAttribute('normal').array as Float32Array, o * 3);
+      o += g.getAttribute('position').count;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint16Array(ni), 1));
+    geo.setDrawRange(0, 0);
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, this.material);
+    m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false;
+    m.frustumCulled = false; // a esfera envolve o vale todo
+    m.visible = false;
+    this.far = m;
+    this.group.add(m);
   }
 
   /** Escolhe o LOD de cada bloco pela distância da câmera; cria a geometria que faltar (no máx. 3 por quadro). */
@@ -68,18 +119,40 @@ export class TerrainView {
     this.frame++;
     const half = CHUNK * cellSize(this.t) * 0.5;
     let built = 0;
+    let dirty = false;
     for (const ch of this.chunks) {
       const dx = Math.max(0, Math.abs(cam.x - ch.center.x) - half), dz = Math.max(0, Math.abs(cam.z - ch.center.z) - half);
       const d = Math.hypot(dx, dz, Math.max(0, Math.abs(cam.y - ch.center.y) - 40)) / this.lodBias;
       let want = d < 70 ? 0 : d < 170 ? 1 : d < 340 ? 2 : 3;
+      if (this.far && want >= 2) {
+        // longe: vai na malha juntada
+        ch.mesh.visible = false; ch.lod = want + 10;
+        if (this.farLod[ch.cj * this.side + ch.ci] !== want) { this.farLod[ch.cj * this.side + ch.ci] = want; dirty = true; }
+        continue;
+      }
+      if (this.farLod[ch.cj * this.side + ch.ci] !== 0) { this.farLod[ch.cj * this.side + ch.ci] = 0; dirty = true; }
       if (!ch.geos[want]) {
-        if (built < 3 || ch.lod < 0) { ch.geos[want] = this.buildChunk(ch.ci, ch.cj, STEPS[want]); built++; }
+        if (built < 3 || ch.lod < 0 || ch.lod >= 10) { ch.geos[want] = this.buildChunk(ch.ci, ch.cj, STEPS[want]); built++; }
         else want = ch.lod; // fica com o que já tem até a vez dele
       }
-      if (want !== ch.lod) { ch.mesh.geometry = ch.geos[want]!; ch.lod = want; ch.mesh.visible = true; }
+      if (want !== ch.lod) { ch.mesh.geometry = ch.geos[want]!; ch.lod = want; }
+      ch.mesh.visible = true;
       ch.used[want] = this.frame;
       // descarta LODs finos sem uso há ~20 s
       for (let l = 0; l < 2; l++) if (l !== want && ch.geos[l] && this.frame - ch.used[l] > 1200) { ch.geos[l]!.dispose(); ch.geos[l] = null; }
+    }
+    if (this.far && dirty) {
+      const ia = this.far.geometry.index!, dst = ia.array as Uint16Array;
+      let n = 0;
+      for (let c = 0; c < this.chunks.length; c++) {
+        const ch = this.chunks[c], lod = this.farLod[ch.cj * this.side + ch.ci];
+        if (lod < 2) continue;
+        const r = this.farRanges[c][lod - 2];
+        for (let i = 0; i < r.idx.length; i++) dst[n++] = r.idx[i] + r.v0;
+      }
+      this.far.geometry.setDrawRange(0, n);
+      this.far.visible = n > 0;
+      ia.needsUpdate = true;
     }
   }
 
@@ -130,11 +203,13 @@ export class TerrainView {
   get triangles(): number {
     let s = 0;
     for (const ch of this.chunks) if (ch.mesh.visible && ch.lod >= 0) s += (ch.mesh.geometry.index?.count ?? 0) / 3;
+    if (this.far?.visible) s += this.far.geometry.drawRange.count / 3;
     return s;
   }
 
   dispose() {
     for (const ch of this.chunks) for (const g of ch.geos) g?.dispose();
+    this.far?.geometry.dispose();
     this.chunks = [];
     this.splatTex.dispose();
     this.material.dispose();

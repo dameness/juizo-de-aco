@@ -136,9 +136,10 @@ class DecalSet {
   /** Seca com o tempo; a chuva lava (some devagar). */
   update(dt: number, rain: number) {
     const a = this.data.array as Float32Array;
-    let any = false;
+    let any = false, live = false;
     for (let i = 0; i < this.n; i++) {
       if (a[i * 4 + 1] <= 0) continue;
+      live = true;
       this.age[i] += dt;
       const dry = Math.min(1, this.age[i] / 90) * (1 - rain);
       if (Math.abs(dry - a[i * 4 + 3]) > 0.01) { a[i * 4 + 3] = dry; any = true; }
@@ -149,6 +150,8 @@ class DecalSet {
       }
     }
     if (any) this.data.needsUpdate = true;
+    // nenhum decalque no mundo ainda (ou a chuva lavou todos): sem draw call
+    this.mesh.visible = live;
   }
 }
 
@@ -244,6 +247,7 @@ class Mist {
       this.mesh.setMatrixAt(i, this.m);
     }
     if (any) { this.mesh.instanceMatrix.needsUpdate = true; this.data.needsUpdate = true; }
+    this.mesh.visible = any;
   }
 }
 
@@ -549,6 +553,8 @@ export class Gore {
       D.mesh.setMatrixAt(i, m);
     }
     if (any) D.mesh.instanceMatrix.needsUpdate = true;
+    // sem gota viva: fora do desenho (antes eram ~360 instâncias de escala zero e um draw call a cada quadro, sempre)
+    D.mesh.visible = any;
     this.markBudget = Math.min(30, this.markBudget + dt * 60);
   }
 

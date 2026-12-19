@@ -58,7 +58,7 @@ export class Fires {
     mat.opacityNode = shape.mul(mix(pow(float(1).sub(life), float(1.3)).mul(flick).mul(0.75), float(1).sub(life), ember));
     mat.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
-    if (!items.length) this.mesh.count = 0;
+    if (!items.length) { this.mesh.count = 0; this.mesh.visible = false; }
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
     scene.add(this.mesh);
@@ -115,7 +115,7 @@ export class Smoke {
     mat.opacityNode = t.a.mul(smoothstep(0, 0.08, life)).mul(pow(float(1).sub(life), float(1.2))).mul(0.85);
     mat.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, n);
-    if (!items.length) this.mesh.count = 0;
+    if (!items.length) { this.mesh.count = 0; this.mesh.visible = false; }
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     scene.add(this.mesh);

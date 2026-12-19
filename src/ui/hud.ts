@@ -77,11 +77,20 @@ function mixC(a: [number, number, number], b: [number, number, number], t: numbe
   return `rgb(${Math.round(a[0] + (b[0] - a[0]) * u)},${Math.round(a[1] + (b[1] - a[1]) * u)},${Math.round(a[2] + (b[2] - a[2]) * u)})`;
 }
 
+/** Escreve no DOM só quando muda (largura de barra em 0,1%, texto): o HUD roda a cada quadro. */
+const _dom = new WeakMap<Element, string>();
+function setW(el: HTMLElement, pct: number) {
+  const v = `${Math.max(0, pct).toFixed(1)}%`;
+  if (_dom.get(el) !== v) { _dom.set(el, v); el.style.width = v; }
+}
+function setText(el: HTMLElement, v: string) {
+  if (_dom.get(el) !== v) { _dom.set(el, v); el.textContent = v; }
+}
+
 /** Silhueta em SVG: uma forma por região, cor pela camada de fora e pelo ferimento. */
 class Silhouette {
   readonly el: SVGSVGElement;
   private parts = new Map<Region, SVGElement>();
-  private last = '';
   constructor(cls: string) {
     const ns = 'http://www.w3.org/2000/svg';
     this.el = document.createElementNS(ns, 'svg');
@@ -90,21 +99,21 @@ class Silhouette {
     this.el.innerHTML = REGIONS.map((r) => `<g data-r="${r}">${SHAPES[r]}</g>`).join('');
     for (const g of this.el.querySelectorAll('g')) this.parts.set(g.dataset.r as Region, g as unknown as SVGElement);
   }
+  /** Só escreve no SVG o que mudou: antes eram ~40 setAttribute por silhueta a cada quadro (recalcula estilo). */
+  private cols = new Map<Region, string>();
+  private clss = new Map<Region, string>();
   update(k: Knight) {
-    const sig: string[] = [];
-    for (const r of REGIONS) {
+    for (let i = 0; i < REGIONS.length; i++) {
+      const r = REGIONS[i];
       const alive = k.regionAlive(r);
       const L = k.eq.layersAt(r)[0];
-      const broken = L.layer !== 'gambeson' ? 0 : 1;
-      const w = k.wounds[REGIONS.indexOf(r)];
-      const t = w / 30;
+      const t = k.wounds[i] / 30;
       const col = !alive ? 'rgb(20,4,4)' : t > 1 ? mixC(BLOOD, DARK, (t - 1) / 1.5) : mixC(LAYER_COL[L.layer], BLOOD, t);
-      sig.push(`${r}${col}${alive}${broken}`);
+      const cls = alive ? (L.layer === 'plate' ? 'plate' : '') : 'severed';
       const g = this.parts.get(r)!;
-      g.setAttribute('fill', col);
-      g.setAttribute('class', alive ? (L.layer === 'plate' ? 'plate' : '') : 'severed');
+      if (this.cols.get(r) !== col) { this.cols.set(r, col); g.setAttribute('fill', col); }
+      if (this.clss.get(r) !== cls) { this.clss.set(r, cls); g.setAttribute('class', cls); }
     }
-    this.last = sig.join('|');
   }
 }
 
@@ -201,8 +210,8 @@ export class Hud {
     if (!this.visibleState) return;
     if (me) {
       this.self.update(me);
-      this.els.hpFill.style.width = `${Math.max(0, me.hp)}%`;
-      this.els.stFill.style.width = `${me.stamina}%`;
+      setW(this.els.hpFill, me.hp);
+      setW(this.els.stFill, me.stamina);
       this.els.st.classList.toggle('low', me.stamina < 22 || me.combat.guardBreak > 0);
       this.els.hp.classList.toggle('low', me.hp < 35 && !me.dead);
       // fôlego do cavalo, embaixo do do cavaleiro, só montado
@@ -211,37 +220,37 @@ export class Hud {
       this.els.hhp.classList.toggle('hidden', !horse);
       if (horse) {
         const f = Math.max(0, horse.hp) / HORSE.hp;
-        this.els.hhpFill.style.width = `${f * 100}%`;
+        setW(this.els.hhpFill, f * 100);
         this.els.hhp.classList.toggle('low', f < 0.3);
       }
       if (horse) {
-        this.els.hstFill.style.width = `${horse.stamina}%`;
+        setW(this.els.hstFill, horse.stamina);
         this.els.hst.classList.toggle('low', horse.stamina < 22);
       }
       // essência do cajado, só com um cajado no inventário
       const staff = me.eq.swords.some((x) => x?.type === 'staff');
       this.els.ess.classList.toggle('hidden', !staff);
       if (staff) {
-        this.els.essFill.style.width = `${(me.eq.essence / SPELL.max) * 100}%`;
+        setW(this.els.essFill, (me.eq.essence / SPELL.max) * 100);
         this.els.ess.classList.toggle('low', me.eq.essence < SPELL.ember.cost);
       }
       const b = me.dead ? 0 : me.bleed; // morto: o corpo ainda "sangra" na sim, mas o aviso não serve mais
-      this.els.bleed.textContent = b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '';
+      setText(this.els.bleed, b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '');
       this.els.bleed.classList.toggle('pulse', b > 1);
-      this.els.band.textContent = me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens';
+      setText(this.els.band, me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens');
       const w = me.eq.weapon;
       const grip = me.combat.grip === 'half' ? ' · meia-espada' : me.combat.grip === 'mordschlag' ? ' · mordschlag' : '';
       const bow = me.eq.swords.some((x) => x?.type === 'bow');
       const xb = me.eq.swords.find((x) => x?.type === 'crossbow');
       const quiver = (bow ? ` · ${me.eq.arrows} flecha${me.eq.arrows === 1 ? '' : 's'}` : '')
         + (xb ? ` · ${me.eq.bolts} virote${me.eq.bolts === 1 ? '' : 's'}${xb.loaded ? ' (+1 armado)' : ''}` : '');
-      this.els.weapon.textContent = (w ? `${weaponName(w.type)}${grip}` : 'desarmado') + quiver;
+      setText(this.els.weapon, (w ? `${weaponName(w.type)}${grip}` : 'desarmado') + quiver);
     }
     this.els.foe.classList.toggle('hidden', !foe);
     if (foe) {
       this.foeSil.update(foe);
-      this.els.foeName.textContent = diff ? `${foe.name} · ${diff}` : foe.name;
-      this.els.foeHp.style.width = `${Math.max(0, foe.hp)}%`;
+      setText(this.els.foeName, diff ? `${foe.name} · ${diff}` : foe.name);
+      setW(this.els.foeHp, foe.hp);
     }
     this.ringen(me);
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.els.toast.classList.remove('on'); }

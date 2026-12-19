@@ -57,6 +57,72 @@ function makeMaterials(): Record<MatId, THREE.MeshStandardNodeMaterial> {
 
 export function knightMaterials() { return (MATS ??= makeMaterials()); }
 
+/**
+ * Pele, fendas escuras e latão de um cavaleiro numa malha só (um draw call em vez de três, também no mapa de sombra):
+ * a cor de cada um vai assada na cor do vértice e a rugosidade/metal num atributo por vértice. Mesmo visual dos
+ * três materiais (que continuam existindo para armas e peças no chão).
+ */
+const TRIM_SRC: { id: MatId; tint: number | null; rough: number; metal: number }[] = [
+  { id: 'skin', tint: 0xffffff, rough: 0.62, metal: 0 },
+  { id: 'dark', tint: null, rough: 1, metal: 0 }, // a cor é fixa (não segue o vértice)
+  { id: 'brass', tint: 0xa0803c, rough: 0.35, metal: 1 },
+];
+let TRIM: THREE.MeshStandardNodeMaterial | null = null;
+export function trimMaterial() {
+  if (TRIM) return TRIM;
+  const m = new THREE.MeshStandardNodeMaterial();
+  const rm = attribute('trim', 'vec2') as any;
+  m.colorNode = attribute('color', 'vec3') as any;
+  m.roughnessNode = rm.x;
+  m.metalnessNode = rm.y;
+  m.side = THREE.DoubleSide;
+  return (TRIM = m);
+}
+const _tc = new THREE.Color();
+/** Tira pele/escuro/latão do mapa e devolve a malha juntada (com `kind` por vértice: índice em TRIM_SRC). */
+function mergeTrim(geos: Map<MatId, THREE.BufferGeometry>): { geo: THREE.BufferGeometry; kind: Uint8Array } | null {
+  const parts = TRIM_SRC.map((t, k) => ({ t, k, g: geos.get(t.id) })).filter((x) => !!x.g) as { t: typeof TRIM_SRC[number]; k: number; g: THREE.BufferGeometry }[];
+  if (!parts.length) return null;
+  let nv = 0, ni = 0;
+  for (const p of parts) { nv += p.g.getAttribute('position').count; ni += p.g.index!.count; }
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uvs = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), trim = new Float32Array(nv * 2), kind = new Uint8Array(nv);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let v0 = 0, i0 = 0;
+  for (const { t, k, g } of parts) {
+    const n = g.getAttribute('position').count;
+    pos.set(g.getAttribute('position').array as Float32Array, v0 * 3);
+    nrm.set(g.getAttribute('normal').array as Float32Array, v0 * 3);
+    uvs.set(g.getAttribute('uv').array as Float32Array, v0 * 2);
+    si.set(g.getAttribute('skinIndex').array as Uint16Array, v0 * 4);
+    sw.set(g.getAttribute('skinWeight').array as Float32Array, v0 * 4);
+    const c = g.getAttribute('color').array as Float32Array;
+    if (t.tint === null) _tc.setHex(0x070606); else _tc.setHex(t.tint);
+    for (let v = 0; v < n; v++) {
+      const o = (v0 + v) * 3;
+      if (t.tint === null) { col[o] = _tc.r; col[o + 1] = _tc.g; col[o + 2] = _tc.b; }
+      else { col[o] = c[v * 3] * _tc.r; col[o + 1] = c[v * 3 + 1] * _tc.g; col[o + 2] = c[v * 3 + 2] * _tc.b; }
+      trim[(v0 + v) * 2] = t.rough; trim[(v0 + v) * 2 + 1] = t.metal;
+      kind[v0 + v] = k;
+    }
+    const src = g.index!.array;
+    for (let i = 0; i < src.length; i++) idx[i0 + i] = src[i] + v0;
+    v0 += n; i0 += src.length;
+    geos.delete(t.id);
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  out.setAttribute('trim', new THREE.BufferAttribute(trim, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return { geo: out, kind };
+}
+
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 
 /** Malha da espada no referencial da mão (também usada para armas soltas no chão). */
@@ -87,7 +153,8 @@ export function buildSwordObject(w: WeaponItem): THREE.Group {
   return g;
 }
 
-interface MeshBase { mat: MatId; pos: Float32Array; nrm: Float32Array; col: Float32Array }
+/** kind: só na malha juntada (pele/escuro/latão), índice em TRIM_SRC por vértice */
+interface MeshBase { mat: MatId | 'trim'; pos: Float32Array; nrm: Float32Array; col: Float32Array; kind?: Uint8Array }
 
 // coto: domo de carne com o osso no meio (um no corpo, outro no pedaço solto)
 let STUMP: { flesh: THREE.BufferGeometry; bone: THREE.BufferGeometry; fleshMat: THREE.MeshStandardNodeMaterial; boneMat: THREE.MeshStandardNodeMaterial } | null = null;
@@ -151,11 +218,16 @@ class KnightVisual {
     this.bases.length = 0;
     const mats = knightMaterials();
     const mb: ModelBuilder = buildKnightModel(k.eq, lookFor(k.id, k.team), k.severed);
-    for (const [mat, geo] of mb.geometries()) {
-      const mesh = new THREE.SkinnedMesh(geo, mats[mat]);
+    const geos = mb.geometries();
+    const trim = mergeTrim(geos);
+    const list: [MatId | 'trim', THREE.BufferGeometry][] = [...geos];
+    if (trim) list.push(['trim', trim.geo]);
+    for (const [mat, geo] of list) {
+      const mesh = new THREE.SkinnedMesh(geo, mat === 'trim' ? trimMaterial() : mats[mat]);
       this.bases.push({
         mat, pos: (geo.getAttribute('position').array as Float32Array).slice(),
         nrm: (geo.getAttribute('normal').array as Float32Array).slice(), col: (geo.getAttribute('color').array as Float32Array).slice(),
+        kind: mat === 'trim' ? trim!.kind : undefined,
       });
       mesh.bind(this.skeleton, new THREE.Matrix4());
       mesh.castShadow = true;
@@ -195,7 +267,7 @@ class KnightVisual {
       const C = geo.getAttribute('color') as THREE.BufferAttribute, SI = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
       const pa = P.array as Float32Array, na = N.array as Float32Array, ca = C.array as Float32Array;
       pa.set(base.pos); na.set(base.nrm); ca.set(base.col);
-      const metal = base.mat === 'plate' || base.mat === 'mail' || base.mat === 'brass';
+      const metal = base.mat === 'plate' || base.mat === 'mail';
       const depthMul = base.mat === 'plate' ? 0.035 : base.mat === 'mail' ? 0.012 : 0.006;
       const nv = pa.length / 3;
       for (const m of k.marks) {
@@ -219,8 +291,10 @@ class KnightVisual {
             const l = Math.hypot(na[i], na[i + 1], na[i + 2]) || 1;
             na[i] /= l; na[i + 1] /= l; na[i + 2] /= l;
           }
+          // fenda escura: a cor é fixa (antes o material nem lia a cor do vértice)
+          if (base.kind && base.kind[v] === 1) continue;
           // arranhão: aço vivo mais claro no centro
-          if (metal && m.cut > 0) {
+          if ((metal || (base.kind && base.kind[v] === 2)) && m.cut > 0) {
             const sc = 1 + m.cut * 0.6 * f2;
             ca[i] *= sc; ca[i + 1] *= sc; ca[i + 2] *= sc;
           }
@@ -415,6 +489,7 @@ export class KnightsView {
       g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
       g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+      g.setAttribute('trim', new THREE.Float32BufferAttribute([1, 0, 1, 0, 1, 0], 2));
       if (skin) {
         g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(12).fill(0), 4));
         g.setAttribute('skinWeight', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
@@ -424,11 +499,12 @@ export class KnightsView {
       return g;
     };
     const mats = knightMaterials();
-    for (const id of MAT_IDS) {
-      const sm = new THREE.SkinnedMesh(tri(true), mats[id]);
+    for (const id of [...MAT_IDS, 'trim' as const]) {
+      const mat = id === 'trim' ? trimMaterial() : mats[id];
+      const sm = new THREE.SkinnedMesh(tri(true), mat);
       sm.bind(first.skeleton, new THREE.Matrix4());
       sm.castShadow = sm.receiveShadow = true;
-      const m = new THREE.Mesh(tri(false), mats[id]);
+      const m = new THREE.Mesh(tri(false), mat);
       m.castShadow = true;
       for (const o of [sm, m]) { o.frustumCulled = false; group.add(o); }
     }
