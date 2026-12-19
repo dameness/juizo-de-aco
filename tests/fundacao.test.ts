@@ -54,6 +54,19 @@ describe('fundação', () => {
     sim.dispose();
   });
 
+  it('caixas do campo livre nascem no chão, longe de quem nasce (nada cai na frente do jogador)', async () => {
+    const sim = await Sim.create({ seed: 3, mode: 'sandbox', testProps: 8 });
+    const y0 = sim.props.map((p) => p.pos.y);
+    for (const p of sim.props) {
+      expect(p.pos.y - p.half.y).toBeLessThan(0.1);
+      // os cavaleiros nascem em (0, ±2): as caixas ficam a mais de 2 m da linha entre eles
+      expect(Math.abs(p.pos.x)).toBeGreaterThan(2.4);
+    }
+    for (let i = 0; i < 60; i++) sim.step();
+    sim.props.forEach((p, i) => expect(Math.abs(p.pos.y - y0[i])).toBeLessThan(0.05));
+    sim.dispose();
+  });
+
   it('mesmo seed, mesmo estado', async () => {
     const run = async () => {
       const sim = await Sim.create({ seed: 42, mode: 'sandbox', testProps: 8 });

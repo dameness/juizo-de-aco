@@ -100,9 +100,14 @@ export class Sim {
     this.phys.system.OptimizeBroadPhase();
     if (cfg.ragBudget !== undefined) this.lod = new PhysLod(cfg.ragBudget);
     if (cfg.mode === 'br') this.br = new BattleRoyale(this, cfg.br);
+    // caixas soltas: já no chão, empilhadas num canto à direita de quem nasce (antes nasciam no ar, entre os dois, e
+    // caíam na frente do jogador; vista de baixo, a que ainda caía era um quadrado preto no alto da tela)
     for (let i = 0; i < (cfg.testProps ?? 0); i++) {
       const r = this.rng;
-      this.addProp(v3(r.range(-3, 3), 2 + i * 0.7, r.range(-3, 3)), v3(r.range(0.15, 0.4), r.range(0.15, 0.4), r.range(0.15, 0.4)));
+      const half = v3(r.range(0.15, 0.4), r.range(0.15, 0.4), r.range(0.15, 0.4));
+      const x = -3 - (i % 3) * 0.9 + r.range(-0.08, 0.08), z = -1.4 + (Math.floor(i / 3) % 4) * 0.9 + r.range(-0.08, 0.08);
+      const layer = Math.floor(i / 12);
+      this.addProp(v3(x, this.phys.groundHeight(x, z, 50, 0) + half.y + 0.01 + layer * 0.82, z), half);
     }
   }
 

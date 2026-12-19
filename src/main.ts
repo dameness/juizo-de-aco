@@ -439,7 +439,7 @@ async function boot() {
     difficulty: (params.get('diff') as Difficulty | null) ?? 'cavaleiro',
     ai: (params.get('ai') ?? (shot === 'impact' ? 'guard' : shot || demo ? 'idle' : 'guard')) as DummyMode | 'bot',
     near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
-    testProps: (shot && shot !== 'sandbox') || demo ? 0 : undefined,
+    testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
     ...(mounted || params.has('mounted') || shot === 'cavalo' ? { map: 'tiltyard' as const, mounted: true, testProps: 0 } : {}),
   });
 
@@ -1643,6 +1643,13 @@ async function boot() {
       if (i > (at - 6) * 60) { gore.onEvents(ev, gfx.camera.position, player?.id ?? -1, match.simT); brhud.onEvents(ev, sim, player?.id ?? -1); }
       ev.length = 0;
       if (match.sim.br?.over) break;
+    }
+    if (params.has('fogo') && player && !player.dead) {
+      // fogo=N: você a N m para fora da muralha (negativo: dentro), para o print do aviso da zona
+      const z = sim.br!.zone.cur, dx = player.pos.x - z.x, dz = player.pos.z - z.z, d = Math.hypot(dx, dz) || 1;
+      const r = z.r + Number(params.get('fogo')), x = z.x + (dx / d) * r, zz = z.z + (dz / d) * r;
+      player.teleport(x, views.ground(x, zz) + 0.1, zz);
+      for (let i = 0; i < 20; i++) { match.step(null); match.pending.length = 0; }
     }
     if (player) { input.yaw = player.yaw + Math.PI * 0.15; input.pitch = 0.1; }
     if (params.get('view') === 'wall') {

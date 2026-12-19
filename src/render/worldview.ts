@@ -6,10 +6,21 @@ import type { Sim } from '../sim/sim.ts';
 import { surfaceMaterial, worldBoxGeometry } from './materials.ts';
 import { buildSwordObject } from './knight/view.ts';
 
-type Bucket = { mat: SurfaceMat; tint: number; scale: number; shadow: boolean; geos: THREE.BufferGeometry[] };
+/** lod: 0 = sempre (até a distância de desenho), 1 = só de perto, 2 = a meia distância, 3 = só de longe (versões grossas) */
+type Bucket = { mat: SurfaceMat; tint: number; scale: number; shadow: boolean; lod: number; cell: string; geos: THREE.BufferGeometry[] };
 const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
 const CELL = 128;
+/** Células menores para o que troca de versão com a distância (cercas). */
+const LOD_CELL = 32;
+/** Até onde a versão fina (traves de cerca) aparece; depois entra a grossa (uma tábua contínua, sem tracejado) e,
+ *  bem longe, a cerca inteira como uma faixa só (a tábua também ficava menor que um pixel e voltava o tracejado). */
+const NEAR_DIST = 45, MID_DIST = 110;
+/** Construções são caixas juntadas (baratas): nunca somem antes disto, nem no Mínimo (antes a igreja sumia e só a
+ *  ponta da torre ficava boiando no céu; as casas sumiam e o fogo delas ficava). */
+const STRUCT_MIN_DIST = 280;
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+/** célula de cada malha juntada (para juntar as esferas por célula) */
+const g4cell = new WeakMap<THREE.Object3D, string>();
 
 /** Trecho de uma malha juntada: caixa e triângulos (não indexada) de uma das peças de origem. */
 interface RayPart { box: THREE.Box3; first: number; count: number }
@@ -56,13 +67,14 @@ function isIdentity(m: THREE.Matrix4) {
 }
 
 /** Tons por uso (multiplicam a textura). */
-const TINT = { timber: 0x4e3e33, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
+const TINT = { fenceFar: 0x8a7a68, timber: 0x4e3e33, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
 
 export class WorldView {
   readonly group = new THREE.Group();
   private propMeshes = new Map<number, THREE.Object3D>();
   private buckets = new Map<string, Bucket>();
-  private cells: { mesh: THREE.Object3D; center: THREE.Vector3; radius: number }[] = [];
+  /** cada malha juntada; as de lod 0 da mesma célula de 128 m aparecem e somem juntas (esfera da célula inteira) */
+  private cells: { mesh: THREE.Object3D; center: THREE.Vector3; radius: number; lod: number }[] = [];
   /** altura do chão (terreno) para detalhes apoiados */
   private ground: (x: number, z: number) => number = () => 0;
   drawDistance = 1e9;
@@ -93,10 +105,10 @@ export class WorldView {
   }
 
   /** Caixa (meia-extensão) num referencial local da estática: centro local (lx,ly,lz), giro extra opcional. */
-  private box(s: StaticBox, mat: SurfaceMat, tint: number, lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, extra?: THREE.Quaternion, shadow = true) {
+  private box(s: StaticBox, mat: SurfaceMat, tint: number, lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, extra?: THREE.Quaternion, shadow = true, lod = 0) {
     const g = worldBoxGeometry(hx, hy, hz);
     this.place(g, s, lx, ly, lz, extra);
-    this.add(g, mat, tint, shadow, s.pos.x + lx, s.pos.z + lz);
+    this.add(g, mat, tint, shadow, s.pos.x + lx, s.pos.z + lz, lod);
   }
   private place(g: THREE.BufferGeometry, s: StaticBox, lx: number, ly: number, lz: number, extra?: THREE.Quaternion) {
     _q4.set(s.rot.x, s.rot.y, s.rot.z, s.rot.w);
@@ -104,10 +116,12 @@ export class WorldView {
     if (extra) _q4.multiply(extra);
     g.applyMatrix4(_m4.compose(_p4, _q4, _s4));
   }
-  private add(g: THREE.BufferGeometry, mat: SurfaceMat, tint: number, shadow: boolean, x: number, z: number) {
-    const key = `${mat}|${tint}|${shadow}|${Math.floor(x / CELL)}|${Math.floor(z / CELL)}`;
+  private add(g: THREE.BufferGeometry, mat: SurfaceMat, tint: number, shadow: boolean, x: number, z: number, lod = 0) {
+    const cs = lod ? LOD_CELL : CELL;
+    const cell = `${lod}|${Math.floor(x / cs)}|${Math.floor(z / cs)}`;
+    const key = `${mat}|${tint}|${shadow}|${cell}`;
     let b = this.buckets.get(key);
-    if (!b) { b = { mat, tint, scale: 2, shadow, geos: [] }; this.buckets.set(key, b); }
+    if (!b) { b = { mat, tint, scale: 2, shadow, lod, cell, geos: [] }; this.buckets.set(key, b); }
     if (g.index) g = g.toNonIndexed();
     g.deleteAttribute('uv1' as any);
     b.geos.push(g);
@@ -131,7 +145,11 @@ export class WorldView {
       case 'fence': {
         const alongX = hx >= hz, L = alongX ? hx : hz;
         for (const e of [-1, 1]) this.box(s, 'wood', TINT.timber, alongX ? e * (L - 0.06) : 0, 0, alongX ? 0 : e * (L - 0.06), 0.06, hy, 0.06);
-        for (const y of [top - 0.15, top - 0.55]) this.box(s, 'wood', 0xffffff, 0, y, 0, alongX ? L : 0.03, 0.05, alongX ? 0.03 : L);
+        // de perto, duas traves finas; de longe, uma tábua só cobrindo as duas (as traves de 10 cm viravam tracejado
+        // preto e branco a 100 m: menores que um pixel)
+        for (const y of [top - 0.15, top - 0.55]) this.box(s, 'wood', 0xffffff, 0, y, 0, alongX ? L : 0.03, 0.05, alongX ? 0.03 : L, undefined, true, 1);
+        this.box(s, 'wood', TINT.fenceFar, 0, top - 0.35, 0, alongX ? L : 0.03, 0.25, alongX ? 0.03 : L, undefined, false, 2);
+        this.box(s, 'wood', TINT.fenceFar, 0, -0.05, 0, alongX ? L : 0.04, hy - 0.05, alongX ? 0.04 : L, undefined, false, 3);
         return;
       }
       case 'barrel': {
@@ -267,20 +285,43 @@ export class WorldView {
         parts.push({ box: g.boundingBox!.clone(), first, count: n });
         first += n;
       }
-      mesh.raycast = partRaycast(mesh, parts);
+      // a versão de longe não pega o raio da câmera (de perto ela nem aparece: a câmera passaria entre as traves)
+      mesh.raycast = b.lod >= 2 ? () => {} : partRaycast(mesh, parts);
       for (const g of b.geos) g.dispose();
       mesh.castShadow = b.shadow;
       mesh.receiveShadow = true;
       this.group.add(mesh);
       const bs = merged.boundingSphere!;
-      this.cells.push({ mesh, center: bs.center.clone(), radius: bs.radius });
+      this.cells.push({ mesh, center: bs.center.clone(), radius: bs.radius, lod: b.lod });
+      g4cell.set(mesh, b.cell);
+    }
+    // a célula de 128 m inteira aparece ou some junta (cada material tinha a própria esfera: a torre de madeira da
+    // igreja, num balde que ia de uma ponta da vila à outra, ficava no céu depois de as paredes de pedra sumirem)
+    const union = new Map<string, THREE.Box3>();
+    for (const c of this.cells) {
+      const key = g4cell.get(c.mesh);
+      if (!key || c.lod) continue;
+      const bb = new THREE.Box3().setFromCenterAndSize(c.center, new THREE.Vector3(c.radius * 2, c.radius * 2, c.radius * 2));
+      const u = union.get(key);
+      if (u) u.union(bb); else union.set(key, bb);
+    }
+    for (const c of this.cells) {
+      const u = !c.lod && union.get(g4cell.get(c.mesh) ?? '');
+      if (!u) continue;
+      const sp = u.getBoundingSphere(new THREE.Sphere());
+      c.center.copy(sp.center); c.radius = sp.radius;
     }
     this.buckets.clear();
   }
 
-  /** Corte por distância de desenho (preset). */
+  /** Corte por distância de desenho (preset) e troca das versões fina/grossa (cercas). */
   update(cam: THREE.Vector3) {
-    for (const c of this.cells) c.mesh.visible = cam.distanceTo(c.center) - c.radius < this.drawDistance;
+    const far = Math.max(this.drawDistance, STRUCT_MIN_DIST);
+    for (const c of this.cells) {
+      const d = cam.distanceTo(c.center) - c.radius;
+      const band = d < NEAR_DIST ? 1 : d < MID_DIST ? 2 : 3;
+      c.mesh.visible = d < far && (c.lod === 0 || c.lod === band);
+    }
   }
 
   /** Detalhe só visual a partir das tags: ameias, janelas acesas, estandartes, porta, suportes de tocha. */

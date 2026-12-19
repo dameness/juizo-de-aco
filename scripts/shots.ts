@@ -11,6 +11,8 @@ const presets = (args.find((a) => a.startsWith('--presets='))?.split('=')[1] ?? 
 /** Cenas fixas: nome -> query. Cada fase acrescenta as suas. */
 export const SCENES: Record<string, string> = {
   sandbox: 'scene=sandbox&shot=sandbox',
+  // campo livre como o jogador entra (câmera do ombro): caixas já no chão, nada caindo na frente
+  'campo-livre': 'scene=sandbox&shot=campo',
   lineup: 'scene=sandbox&shot=lineup',
   impact: 'scene=sandbox&shot=impact&foe=duelist',
   'impact-gambeson': 'scene=sandbox&shot=impact&foe=gambeson&ai=idle&hp=0&after=7&oy=-1.3&od=2.4',
@@ -110,10 +112,16 @@ export const SCENES: Record<string, string> = {
   vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25',
   'vila-chamas': 'scene=vale&shot=vale&ox=145&oz=-22&oh=1&oy=2.2&op=0.16&od=30&wx=0.55',
   floresta: 'scene=vale&shot=vale&ox=-160&oz=20&oh=1.5&oy=1&op=0.08&od=10&wx=0.2',
+  // de longe: a igreja inteira (ou nada) e as cercas dos campos sólidas, sem tracejado (corte por distância)
+  'longe-igreja': 'scene=vale&shot=vale&ox=149&oz=-14&oh=8&oy=2.1&op=0.03&od=200&wx=0.2',
+  'longe-cercas': 'scene=vale&shot=vale&ox=92&oz=-150&oh=1.5&oy=3.4&op=0.06&od=110&wx=0.2',
   'castelo-ruinas': 'scene=vale&shot=vale&ox=0&oz=140&oh=2&oy=3.3&op=0.2&od=34&wx=0.85',
   // F6: battle royale
   br: 'shot=br&seed=4&at=150',
   'br-muralha': 'shot=br&seed=4&at=200&view=wall',
+  // aviso da muralha: você dentro do fogo e, no avanço, perto da borda fora da próxima zona
+  'br-fogo': 'shot=br&seed=4&at=70&fogo=8',
+  'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
 };
 
 mkdirSync('shots', { recursive: true });
