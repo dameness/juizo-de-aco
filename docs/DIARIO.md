@@ -687,3 +687,11 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
 - **Resolução dinâmica:** desce em ~¼ s (antes ~8 s), ignora pico isolado, tenta subir um degrau a cada poucos segundos com espera crescente. Testada.
 - **Online:** no máximo 12 passos de sim por quadro (antes até 50 quando atrasado). `scripts/prof-picos.ts` e parâmetro `?fixo`.
 - Sobra: `forwardKinematics` (animação) gera ~200 MB/min de lixo; as 4 luzes no BR Baixo custam ~30% do proxy de GPU.
+
+## Menos lixo de memória, bots a cavalo
+- **Simulação sem lixo (resultado idêntico, hashes conferidos):** BR de 16 com cavalos, 30 s: 265 → ~143 MB alocados (com o JIT quente, 168 → 71); ms/passo 2,46 → 2,11. sin/cos/atan reescritos sem chamadas internas que embrulham números; direção da IA, valor do saque (sem listas novas; ordenação igual à do motor), `gapAt` do cavalo e a lâmina sem alocar; campos que nasciam inteiros e viravam decimais agora nascem decimais (deopts 160 → 67). A frente de animação cortou a sua parte (383ac18). `bench-sim.ts --twice --warm --why= --callers`.
+- **Bots montados (`rider.ts`):** passam com o inimigo à esquerda a ~1 m (antes cada um sorteava o lado e os cavalos trombavam), golpe no tempo das duas velocidades, alto e baixo misturados, trote para voltar. Bot×bot Cavaleiro 120 s: 0,5 → 4,4 golpes, 12/12 terminam (~24 s). Escudeiro montado erra o tempo de propósito e golpeia em ~45% das passagens. `node scripts/montados.ts`.
+- **Bots do BR montam:** indo a >45 m sem inimigo perto, montam um cavalo livre a <20 m, galopam e lutam montados de 28 m; apeiam para saquear ou se enfaixar. Times ainda não montam.
+- **Cinto:** arco/besta sem munição vale zero na vaga; bots não pegam e qualquer arma de mão o substitui (duplo clique do jogador também).
+- R a pé aparece para arco e besta no painel. DESIGN.md com o inventário novo.
+- Teste de reconexão "já morto" com mais folga: o Carrasco leva de 13 a 170+ s para matar, conforme o tempo da rede.
