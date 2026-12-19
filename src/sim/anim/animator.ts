@@ -147,13 +147,11 @@ function lowerBody(a: AnimInput, pose: Pose) {
   const stride = lerp(1.2, 2.3, run) * clamp(speed / lerp(1.6, 4.2, run), 0.4, 1.3);
   const stanceFrac = lerp(0.62, 0.42, run);
   const lift = lerp(0.11, 0.22, run);
-  const feet: [FootTarget, number, number, number, number][] = [
-    // alvo, lado(x), fase, guarda x, guarda z
-    [_footR, -0.12, 0, -0.17, -0.17 - a.lunge * 0.2],
-    [_footL, 0.12, Math.PI, 0.13, 0.16 + a.lunge],
-  ];
   _run = run; _moving = moving;
-  for (const [ft, sx, off, gx, gz] of feet) {
+  // alvo, lado(x), fase, guarda x, guarda z (sem lista nova por quadro: a animação roda para cada cavaleiro a 60 Hz)
+  for (let fi = 0; fi < 2; fi++) {
+    const ft = fi === 0 ? _footR : _footL, sx = fi === 0 ? -0.12 : 0.12, off = fi === 0 ? 0 : Math.PI;
+    const gx = fi === 0 ? -0.17 : 0.13, gz = fi === 0 ? -0.17 - a.lunge * 0.2 : 0.16 + a.lunge;
     const u = (((a.gaitPhase + off) / (Math.PI * 2)) % 1 + 1) % 1;
     const fw = footFwd(u, stanceFrac) * dirz * moving;
     if (sx < 0) _footFwdR = fw; else _footFwdL = fw;
@@ -209,7 +207,8 @@ function mountedLegs(a: AnimInput, pose: Pose) {
   // a barriga do cavalo tem 0,5 m de largura na altura do joelho: o joelho abre para fora e o pé fica no estribo do
   // lado de fora dela (perna reta do quadril até 0,1 m do chão da pelve atravessava o flanco até 10 cm)
   _kneeOut = m * 3;
-  for (const [ft, sx] of [[_footR, -1], [_footL, 1]] as const) {
+  for (let fi = 0; fi < 2; fi++) {
+    const ft = fi === 0 ? _footR : _footL, sx = fi === 0 ? -1 : 1;
     // assento de cavaleiro de armadura: o pé fica no estribo um pouco à frente do quadril (logo atrás do cotovelo do
     // cavalo); no galope ele sobe a pelve e firma o pé à frente
     const lx = sx * 0.38, lz = 0.2 + gal * 0.06, ly = 0.24;
@@ -224,7 +223,8 @@ function mountedLegs(a: AnimInput, pose: Pose) {
 
 /** IK das pernas a partir dos alvos dos pés (referencial de yaw). */
 function legsIK(pose: Pose, wp: WorldPose) {
-  for (const [ft, thigh, shin, foot] of [[_footR, B.ThighR, B.ShinR, B.FootR], [_footL, B.ThighL, B.ShinL, B.FootL]] as const) {
+  for (let fi = 0; fi < 2; fi++) {
+    const ft = fi === 0 ? _footR : _footL, thigh = fi === 0 ? B.ThighR : B.ThighL, shin = fi === 0 ? B.ShinR : B.ShinL, foot = fi === 0 ? B.FootR : B.FootL;
     vCopy(_hip, wp.pos[thigh]);
     vCopy(_ank, ft.pos);
     // joelho aponta para a frente do pé, um pouco para fora
@@ -328,7 +328,7 @@ function swaySword(a: AnimInput): SwordPose {
   _sw.p.y += (fw * lerp(0.025, 0.06, run) + bob * 0.01 * run) * k;
   _sw.p.x += Math.max(0, fw) * lerp(0.01, 0.04, run) * k;
   const ang = -fw * lerp(10, 22, run) * DEG * k, c = DM.cos(ang), sn = DM.sin(ang);
-  for (const v of [_sw.d, _sw.e]) { const y = v.y, z = v.z; v.y = y * c - z * sn; v.z = y * sn + z * c; }
+  for (let vi = 0; vi < 2; vi++) { const v = vi === 0 ? _sw.d : _sw.e, y = v.y, z = v.z; v.y = y * c - z * sn; v.z = y * sn + z * c; }
   return _sw;
 }
 
@@ -578,11 +578,13 @@ function crawlPose(a: AnimInput, pose: Pose) {
   eul(pose.rot[B.ThighR], 0, 0, -8 + s * 6); eul(pose.rot[B.ThighL], 0, 0, 8 + s * 6);
 }
 
+/** origem e rotação do referencial de yaw (só lidos pela FK) */
+const ROOT0 = v3(), ROOT_Q0 = q4();
 /** Calcula a pose local completa. Retorna também a pose de mundo no referencial de yaw (`_local`). */
 export function animate(a: AnimInput, pose: Pose): WorldPose {
   pose.reset();
   _footFwdR = _footFwdL = _run = _moving = _pelvisOsc = 0;
-  const root = { x: 0, y: 0, z: 0 }, rootRot = q4();
+  const root = ROOT0, rootRot = ROOT_Q0;
   switch (a.state) {
     case 'roll':
       rollPose(a, pose);

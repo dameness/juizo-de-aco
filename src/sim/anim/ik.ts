@@ -1,7 +1,7 @@
 // IK analítico de duas juntas para braços (seguindo a espada) e pernas (seguindo os pés).
 // Ossos de membro apontam para -Y local; a dobradiça (cotovelo/joelho) gira em torno de X local.
 import {
-  clamp, q4, qConj, qFromAxisAngle, qFromBasis, qMul, qNorm, qTwistAngle, v3, vAdd, vAddScaled, vCopy, vCross,
+  clamp, q4, qConj, qFromAxisAngle, qFromBasisV, qMul, qNorm, qTwistAngle, v3, vAdd, vAddScaled, vCopy, vCross,
   vDot, vLen, vNorm, vScale, vSub, type Q4, type V3,
 } from '../math.ts';
 
@@ -31,7 +31,9 @@ export function solveTwoBone(root: V3, target: V3, l1: number, l2: number, pole:
   vSub(_d, target, root);
   let d = vLen(_d);
   const dist = d;
-  d = clamp(d, Math.abs(l1 - l2) + 0.005, l1 + l2 - 0.0005);
+  // (o mesmo que clamp, escrito aqui: números passados a uma função não embutida viram objetos no heap)
+  const dMin = Math.abs(l1 - l2) + 0.005, dMax = l1 + l2 - 0.0005;
+  d = d < dMin ? dMin : d > dMax ? dMax : d;
   if (dist < 1e-6) vCopy(_d, { x: 0, y: -1, z: 0 }); else vScale(_d, _d, 1 / dist);
   // direção de dobra: componente do polo perpendicular ao eixo raiz-alvo
   vAddScaled(_bend, pole, _d, -vDot(pole, _d));
@@ -50,7 +52,8 @@ export function solveTwoBone(root: V3, target: V3, l1: number, l2: number, pole:
     }
     vCopy(prevBend, _bend);
   }
-  const cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+  const cA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+  const cosA = cA < -1 ? -1 : cA > 1 ? 1 : cA;
   const sinA = Math.sqrt(1 - cosA * cosA);
   // cotovelo/joelho
   vScale(_e, _d, l1 * cosA); vAddScaled(_e, _e, _bend, l1 * sinA); vAdd(_e, _e, root);
@@ -65,11 +68,11 @@ export function solveTwoBone(root: V3, target: V3, l1: number, l2: number, pole:
   vScale(_zu, _zu, bendSign);
   vCross(_xu, _yu, _zu); vNorm(_xu, _xu);
   vCross(_zu, _xu, _yu);
-  qFromBasis(out.upper, _xu.x, _xu.y, _xu.z, _yu.x, _yu.y, _yu.z, _zu.x, _zu.y, _zu.z);
+  qFromBasisV(out.upper, _xu, _yu, _zu);
   // osso de baixo: mesma dobradiça (x)
   vScale(_yf, _df, -1);
   vCross(_zf, _xu, _yf); vNorm(_zf, _zf);
-  qFromBasis(out.lower, _xu.x, _xu.y, _xu.z, _yf.x, _yf.y, _yf.z, _zf.x, _zf.y, _zf.z);
+  qFromBasisV(out.lower, _xu, _yf, _zf);
   vCopy(out.mid, _e); vCopy(out.end, _w);
   out.reach = dist;
   return out;
@@ -114,13 +117,15 @@ export function distributeTwist(lower: Q4, hand: Q4, maxTwist: number, outHandLo
 }
 
 /** Rotação de mão a partir da direção da lâmina (+Z local) e da direção do fio verdadeiro (-Y local). */
+const _hbz = v3(), _hby = v3(), _hbr = v3(), _hbx = v3(), X_AXIS = { x: 1, y: 0, z: 0 };
 export function handFromBlade(out: Q4, bladeDir: V3, edgeDir: V3): Q4 {
-  const z = vNorm(v3(), bladeDir);
-  const yRaw = vScale(v3(), edgeDir, -1);
-  const y = vNorm(v3(), vAddScaled(_tmp, yRaw, z, -vDot(yRaw, z)));
-  if (vLen(y) < 1e-4) { vCross(y, z, { x: 1, y: 0, z: 0 }); vNorm(y, y); }
-  const x = vCross(v3(), y, z);
-  return qFromBasis(out, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z);
+  // vetores do módulo (sem objeto novo por chamada: a IK chama isto a cada passo de cada cavaleiro)
+  const z = vNorm(_hbz, bladeDir);
+  const yRaw = vScale(_hbr, edgeDir, -1);
+  const y = vNorm(_hby, vAddScaled(_tmp, yRaw, z, -vDot(yRaw, z)));
+  if (vLen(y) < 1e-4) { vCross(y, z, X_AXIS); vNorm(y, y); }
+  const x = vCross(_hbx, y, z);
+  return qFromBasisV(out, x, y, z);
 }
 
 /** world -> local relativo ao pai. */

@@ -139,6 +139,29 @@ export function qFromBasis(o: Q4, xx: number, xy: number, xz: number, yx: number
   }
   return qNorm(o, o);
 }
+/**
+ * O mesmo que qFromBasis, com as colunas como vetores. Nove números passados a uma função que o V8 não embute viram nove
+ * objetos no heap por chamada (a IK chama isto ~10 vezes por cavaleiro por passo): era a maior fonte de lixo da animação.
+ * A conta é a mesma, número a número.
+ */
+export function qFromBasisV(o: Q4, X: V3, Y: V3, Z: V3): Q4 {
+  const m00 = X.x, m10 = X.y, m20 = X.z, m01 = Y.x, m11 = Y.y, m21 = Y.z, m02 = Z.x, m12 = Z.y, m22 = Z.z;
+  const tr = m00 + m11 + m22;
+  if (tr > 0) {
+    const s = 0.5 / Math.sqrt(tr + 1);
+    o.w = 0.25 / s; o.x = (m21 - m12) * s; o.y = (m02 - m20) * s; o.z = (m10 - m01) * s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    o.w = (m21 - m12) / s; o.x = 0.25 * s; o.y = (m01 + m10) / s; o.z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    o.w = (m02 - m20) / s; o.x = (m01 + m10) / s; o.y = 0.25 * s; o.z = (m12 + m21) / s;
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    o.w = (m10 - m01) / s; o.x = (m02 + m20) / s; o.y = (m12 + m21) / s; o.z = 0.25 * s;
+  }
+  return qNorm(o, o);
+}
 const _lx = v3(), _ly = v3(), _lz = v3();
 /** Quaternion cujo +Z local aponta para `fwd` e cujo +Y local fica o mais perto possível de `up`. */
 export function qLook(o: Q4, fwd: V3, up: V3): Q4 {
@@ -147,7 +170,7 @@ export function qLook(o: Q4, fwd: V3, up: V3): Q4 {
   if (vLenSq(_lx) < 1e-8) { vCross(_lx, Math.abs(_lz.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 }, _lz); }
   vNorm(_lx, _lx);
   vCross(_ly, _lz, _lx);
-  return qFromBasis(o, _lx.x, _lx.y, _lx.z, _ly.x, _ly.y, _ly.z, _lz.x, _lz.y, _lz.z);
+  return qFromBasisV(o, _lx, _ly, _lz);
 }
 /** Vetor de rotação (eixo * ângulo) de q, com o menor ângulo. */
 export function qToRotVec(o: V3, q: Q4): V3 {
