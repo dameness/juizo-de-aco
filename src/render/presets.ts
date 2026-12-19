@@ -62,7 +62,43 @@ export const PRESETS: Record<PresetName, Preset> = {
 
 // v2: o padrão passou a ser Baixo (o ajuste automático antigo subia e gravava Médio/Alto); quem quiser mais escolhe em Opções
 const KEY = 'juizo.preset.v2';
-export function savedPreset(): PresetName | null {
-  try { const v = localStorage.getItem(KEY); return v && v in PRESETS ? (v as PresetName) : null; } catch { return null; }
+/** 'jogador' = escolhido em Opções; 'auto' = gravado pelo ajuste automático (1ª vez ou o vigia, sem escolha do jogador) */
+const ORIGIN_KEY = 'juizo.preset.origem';
+
+/** O pedaço do localStorage que a escolha do preset usa (os testes passam um mapa). */
+export interface PresetStore { getItem(k: string): string | null; setItem(k: string, v: string): void }
+function browserStore(): PresetStore | null { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } }
+
+export interface PresetPref { preset: PresetName | null; chosen: boolean }
+
+/** Preset gravado e se foi o jogador que escolheu. */
+export function loadPresetPref(store: PresetStore | null = browserStore()): PresetPref {
+  try {
+    const v = store?.getItem(KEY) ?? null;
+    const preset = v && v in PRESETS ? (v as PresetName) : null;
+    // sem a marca de origem (gravado antes dela existir): conta como escolha do jogador, para nunca sobrescrever
+    return { preset, chosen: !!preset && store?.getItem(ORIGIN_KEY) !== 'auto' };
+  } catch { return { preset: null, chosen: false }; }
 }
-export function savePreset(p: PresetName) { try { localStorage.setItem(KEY, p); } catch { /* sem storage */ } }
+export function savedPreset(store: PresetStore | null = browserStore()): PresetName | null { return loadPresetPref(store).preset; }
+
+/** O jogador escolheu em Opções: grava e marca como escolha dele (o ajuste automático não mexe mais). */
+export function choosePreset(p: PresetName, store: PresetStore | null = browserStore()) {
+  try { store?.setItem(KEY, p); store?.setItem(ORIGIN_KEY, 'jogador'); } catch { /* sem storage */ }
+}
+
+/**
+ * O ajuste automático mudou o preset (medição da 1ª vez ou o vigia que desce quando está lento). Só grava se o
+ * jogador nunca escolheu: a escolha dele vale para a próxima vez, mesmo que nesta sessão o jogo tenha descido.
+ * Devolve se gravou.
+ */
+export function autoSavePreset(p: PresetName, store: PresetStore | null = browserStore()): boolean {
+  if (loadPresetPref(store).chosen) return false;
+  try { store?.setItem(KEY, p); store?.setItem(ORIGIN_KEY, 'auto'); return !!store; } catch { return false; }
+}
+
+/** Preset da partida: ?preset= na URL (não grava), senão o gravado, senão Baixo. */
+export function startPreset(param: string | null, store: PresetStore | null = browserStore()): PresetName {
+  if (param && param in PRESETS) return param as PresetName;
+  return loadPresetPref(store).preset ?? 'baixo';
+}

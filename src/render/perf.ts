@@ -1,6 +1,7 @@
-// Autoajuste: na 1ª execução começa no Baixo, mede 10 s e sobe se sobrar folga (ou desce para o Mínimo se faltar).
-// Depois, resolução dinâmica segura os 60 fps; se mesmo na resolução mínima ficar abaixo de ~30 fps por 10 s, desce um preset.
-import { PRESET_ORDER, savePreset, savedPreset, type PresetName } from './presets.ts';
+// Autoajuste: na 1ª execução começa no Baixo, mede 10 s e desce para o Mínimo se faltar folga (grava como automático).
+// Depois, resolução dinâmica segura os 60 fps; se mesmo na resolução mínima ficar abaixo de ~30 fps por 10 s, desce um preset
+// (com aviso na tela). A escolha que o jogador fez em Opções nunca é sobrescrita: a descida vale só para a sessão.
+import { PRESET_ORDER, autoSavePreset, savedPreset, type PresetName, type PresetStore } from './presets.ts';
 import type { Gfx } from './gfx.ts';
 
 const BUDGET = 1000 / 60;
@@ -14,11 +15,15 @@ export class PerfTuner {
   /** tempo seguido (ms) bem lento já na resolução mínima */
   private slowFor = 0;
   onPresetChange?: (p: PresetName) => void;
-  private gfx: Gfx;
-  constructor(gfx: Gfx, firstRun = savedPreset() === null) {
+  private gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>;
+  /** onde grava (padrão: localStorage; os testes passam um mapa) */
+  private store?: PresetStore | null;
+  constructor(gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>, firstRun = savedPreset() === null, store?: PresetStore | null) {
     this.gfx = gfx;
     this.tuning = firstRun;
+    this.store = store;
   }
+  private save(p: PresetName) { if (this.store === undefined) autoSavePreset(p); else autoSavePreset(p, this.store); }
   get isTuning() { return this.tuning; }
   /** O jogador escolheu o preset no menu: para de medir. */
   cancel() { this.tuning = false; }
@@ -35,7 +40,7 @@ export class PerfTuner {
           const down = PRESET_ORDER[cur - 1];
           this.gfx.setPreset(down); this.onPresetChange?.(down);
           this.samples = []; this.t = 0;
-          if (cur - 1 === 0) { this.tuning = false; savePreset(down); }
+          if (cur - 1 === 0) { this.tuning = false; this.save(down); }
           return;
         }
       }
@@ -47,7 +52,7 @@ export class PerfTuner {
         {
           if (p95 > BUDGET * 1.15 && cur > 0) { this.gfx.setPreset(PRESET_ORDER[cur - 1]); this.onPresetChange?.(PRESET_ORDER[cur - 1]); }
           this.tuning = false;
-          savePreset(this.gfx.preset.name);
+          this.save(this.gfx.preset.name);
         }
       }
       return;
@@ -60,7 +65,8 @@ export class PerfTuner {
       const cur = PRESET_ORDER.indexOf(this.gfx.preset.name);
       if (cur > 0) {
         const down = PRESET_ORDER[cur - 1];
-        this.gfx.setPreset(down); savePreset(down); this.onPresetChange?.(down);
+        // só nesta sessão se o preset foi escolhido pelo jogador (o aviso diz que desceu; Opções mostra o atual)
+        this.gfx.setPreset(down); this.save(down); this.onPresetChange?.(down);
         this.smoothed = BUDGET; this.lastScaleChange = now;
         return;
       }
