@@ -60,7 +60,8 @@ export const PRESETS: Record<PresetName, Preset> = {
   },
 };
 
-const KEY = 'juizo.preset';
+// v2: o padrão passou a ser Baixo (o ajuste automático antigo subia e gravava Médio/Alto); quem quiser mais escolhe em Opções
+const KEY = 'juizo.preset.v2';
 export function savedPreset(): PresetName | null {
   try { const v = localStorage.getItem(KEY); return v && v in PRESETS ? (v as PresetName) : null; } catch { return null; }
 }

@@ -49,7 +49,9 @@ export class ReplayBuffer {
     const fa = F[lo], fb = F[hi];
     const ia = fa.ids.indexOf(id), ib = fb.ids.indexOf(id);
     if (ia < 0 && ib < 0) return false;
-    const a = fa.data[ia >= 0 ? ia : ib], b = fb.data[ib >= 0 ? ib : ia];
+    // cavaleiro só num dos dois quadros (entrou ou saiu do registro): usa esse quadro inteiro. Antes o índice de um
+    // quadro era usado no outro e lia fora (o replay quebrava e a tela de fim nunca vinha)
+    const a = ia >= 0 ? fa.data[ia] : fb.data[ib], b = ib >= 0 ? fb.data[ib] : fa.data[ia];
     const u = fb.t > fa.t ? Math.min(1, Math.max(0, (t - fa.t) / (fb.t - fa.t))) : 0;
     for (let i = 0; i < this.bones; i++) {
       const o = i * BONE_F;

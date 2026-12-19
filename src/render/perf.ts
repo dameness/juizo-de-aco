@@ -43,12 +43,8 @@ export class PerfTuner {
         const s = [...this.samples].sort((a, b) => a - b);
         const p95 = s[Math.floor(s.length * 0.95)] ?? 99;
         const cur = PRESET_ORDER.indexOf(this.gfx.preset.name);
-        if (p95 < BUDGET * 0.62 && cur < PRESET_ORDER.length - 1) {
-          const next = PRESET_ORDER[cur + 1];
-          this.gfx.setPreset(next);
-          this.onPresetChange?.(next);
-          this.samples = []; this.t = 0;
-        } else {
+        // começa no Baixo e só desce se estiver lento: subir para Médio/Alto fica para quem escolher em Opções
+        {
           if (p95 > BUDGET * 1.15 && cur > 0) { this.gfx.setPreset(PRESET_ORDER[cur - 1]); this.onPresetChange?.(PRESET_ORDER[cur - 1]); }
           this.tuning = false;
           savePreset(this.gfx.preset.name);

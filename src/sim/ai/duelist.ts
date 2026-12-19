@@ -154,6 +154,9 @@ export class DuelBot {
     return clamp((0.75 + bl) / (0.75 + 0.98), 0.55, 1.25);
   }
 
+  /** prévia da classe no menu: nunca troca de arma (a besta/arco/cajado da classe fica na mão) */
+  keepWeapon = false;
+
   think(target: Knight | null, out: InputFrame): InputFrame {
     const k = this.k;
     out.moveX = 0; out.moveZ = 0; out.buttons = 0; out.slot = -1;
@@ -339,7 +342,7 @@ export class DuelBot {
   private archery(target: Knight, out: InputFrame, dist: number, yawTo: number): boolean {
     const k = this.k, c = k.combat, e = k.eq;
     // sem a mão direita não troca de arma (a troca falharia e o bot ficaria parado pedindo)
-    const swap = !k.severed[B.HandR];
+    const swap = !k.severed[B.HandR] && !this.keepWeapon;
     // arco ou besta (com munição; a besta armada conta)
     this.shootCd = Math.max(0, this.shootCd - DT);
     // cajado: perto, repulsão; sem essência ou perto sem ela, vira bordão (o corpo a corpo comum)

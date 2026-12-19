@@ -25,6 +25,21 @@ describe('replay da morte (buffer de poses)', () => {
     expect(rb.sample(9, 4.5, out)).toBe(false);
   });
 
+  it('cavaleiro que só aparece num dos quadros vizinhos não quebra o replay (duelo a cavalo travava)', () => {
+    const rb = new ReplayBuffer(1, 2);
+    // quadro 0 grava [0, 5]; quadro 1 grava só [5]: o cavaleiro 5 tem índice 1 num e 0 no outro
+    rb.push(0, [0, 5], fillAt(0));
+    rb.push(1 / 60, [5], fillAt(1 / 60));
+    rb.push(2 / 60, [0], fillAt(2 / 60));
+    const out = new Float32Array(BONE_F);
+    expect(rb.sample(5, 0.5 / 60, out)).toBe(true);
+    expect(out[0]).toBeCloseTo(0.5 / 60 * 10 + 5, 3);
+    // 5 só no quadro de cima do intervalo seguinte, 0 só no de baixo
+    expect(rb.sample(5, 1.5 / 60, out)).toBe(true);
+    expect(rb.sample(0, 1.5 / 60, out)).toBe(true);
+    expect(Number.isFinite(out[0])).toBe(true);
+  });
+
   it('reaproveita os buffers (sem alocar a cada quadro) e ignora tempo repetido', () => {
     const rb = new ReplayBuffer(4, 1);
     for (let i = 0; i < 600; i++) rb.push(i / 60, [0], fillAt(i / 60));

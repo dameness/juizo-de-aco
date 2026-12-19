@@ -215,8 +215,7 @@ export class BrHud {
         dir.classList.toggle('burn', level === 'burn');
         dir.classList.toggle('warn', level === 'warn');
         const ang = Math.atan2(target.x - me.pos.x, target.z - me.pos.z);
-        // seta relativa à câmera: frente da câmera = (-sin yaw, -cos yaw)
-        const rel = -(ang - Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw)));
+        const rel = zoneArrowAngle(camYaw, ang);
         this.els.dirArrow.style.transform = `rotate(${rel.toFixed(2)}rad)`;
         const m = (v: number) => `${Math.max(1, Math.ceil(v))} m`;
         this.set('dt', this.els.dirText, level === 'burn' ? `No fogo! Corra para a seta: ${m(-dCur)} para sair`
@@ -307,7 +306,7 @@ export class BrHud {
       const [px, py] = P(me.pos.x, me.pos.z);
       g.save();
       g.translate(px, py);
-      g.rotate(-me.yaw);
+      g.rotate(mapArrowAngle(me.yaw));
       g.fillStyle = me.dead ? '#777' : '#f2ead8';
       g.strokeStyle = '#000';
       g.lineWidth = 1;
@@ -390,3 +389,16 @@ export class BrHud {
 
   hideResult() { this.els['br-result'].classList.add('hidden'); this.resultShown = false; }
 }
+
+/**
+ * Seta do jogador no minimapa (x do mundo para a direita, z para baixo). A seta é desenhada apontando para cima (0, -1);
+ * girar o canvas por θ a leva para (sin θ, -cos θ). A frente do cavaleiro é (sin yaw, cos yaw), então θ = π - yaw.
+ * (Antes era -yaw: a seta apontava para trás.)
+ */
+export function mapArrowAngle(yaw: number): number { return Math.PI - yaw; }
+
+/**
+ * Seta da zona (CSS, girada no sentido horário a partir de "para cima" = frente da câmera). A frente da câmera é
+ * (sin yaw, cos yaw) e a direita (-cos yaw, sin yaw); um alvo no rumo `ang` fica a -(ang - yaw) no sentido horário.
+ */
+export function zoneArrowAngle(camYaw: number, ang: number): number { return -(ang - camYaw); }

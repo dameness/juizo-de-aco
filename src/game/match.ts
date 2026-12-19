@@ -236,6 +236,8 @@ export class Match {
       a.training = b.training = a.spar = b.spar = true;
       this.bots[a.id] = new DuelBot(a, 'campeao', cfg.seed * 2 + 1);
       this.bots[b.id] = new DuelBot(b, 'campeao', cfg.seed * 2 + 2);
+      // a prévia mostra a arma da classe: o bot não troca para a adaga/espada quando o outro chega perto
+      this.bots[a.id]!.keepWeapon = this.bots[b.id]!.keepWeapon = true;
     } else if (cfg.seats) {
       // duelo online: um ou dois humanos; faltando um, o bot da dificuldade da sala
       const [a, b] = cfg.seats;
