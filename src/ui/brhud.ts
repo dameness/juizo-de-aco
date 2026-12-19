@@ -1,5 +1,6 @@
 // HUD do battle royale (por cima do HUD do duelo): vivos e abates, a muralha (tempo e direção), mapa, o que E faz,
 // armas no cinto, saque em andamento, abates no canto, anúncios, espectador e a tela de resultado. Só lê a sim.
+import { invFailText } from './invpanel.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import type { SimEvent } from '../sim/events.ts';
@@ -333,6 +334,14 @@ export class BrHud {
         el.textContent = `+ ${e.item}`;
         this.els['br-pick'].appendChild(el);
         this.pickups.push({ el, t: 3.5 });
+        while (this.pickups.length > 6) this.pickups.shift()!.el.remove();
+      } else if (e.type === 'invFail' && e.knight === player && !document.body.classList.contains('inv-on')) {
+        // E num item do chão que não dá para pegar (sem arco, aljava cheia...): o painel não está aberto para avisar
+        const el = document.createElement('div');
+        el.className = 'no';
+        el.textContent = `× ${invFailText(e.reason)}`;
+        this.els['br-pick'].appendChild(el);
+        this.pickups.push({ el, t: 2.5 });
         while (this.pickups.length > 6) this.pickups.shift()!.el.remove();
       }
     }

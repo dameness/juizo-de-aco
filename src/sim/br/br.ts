@@ -12,7 +12,7 @@ import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
 import { autoDest, corpseItems, freeBag, itemName, makeContainers, planTake, type Container } from './loot.ts';
 import { ARMOR_LOC, INV_REACH, L_ARMOR, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN,
-  isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
+  R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_BUSY, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
 import { DM } from '../dmath.ts';
 import { reachClear } from '../combat/grapple.ts';
 
@@ -309,7 +309,9 @@ export class BattleRoyale {
     const dst = autoDest(k, g, L_GROUND);
     let label = `Pegar ${itemName(g)}`;
     const old = dst >= 0 ? this.ownAt(k, dst) : null;
-    if (dst < 0) label += ' (cheio)';
+    if (dst === -R_NO_BOW) label += ' (sem arco)';
+    else if (dst === -R_NO_XBOW) label += ' (sem besta)';
+    else if (dst < 0) label += ' (cheio)';
     else if (isBagLoc(dst)) label += ' (bolsa)';
     else if (old) label += ` (larga ${itemName(old)})`;
     return { kind: f.t.kind === 'prop' ? 'prop' : 'ground', id: f.t.id, label, useful: dst >= 0 && planTake(k, [g]).items.length > 0 };
@@ -324,9 +326,7 @@ export class BattleRoyale {
     const uid = f.t.kind === 'prop' ? this.propOf(f.t.id)?.item?.uid : f.t.id;
     const it = f.t.kind === 'prop' ? this.propOf(f.t.id)?.item : this.ground.find((x) => x.uid === f.t.id)?.item;
     if (uid === undefined || !it) return false;
-    const dst = autoDest(k, it, L_GROUND);
-    if (dst < 0) return false;
-    return this.move(k, L_GROUND, dst, uid, false);
+    return this.move(k, L_GROUND, L_AUTO, uid, false);
   }
 
   /** Antigo fim do saque com tempo: o saque agora é pelo painel (a ação 'loot' do combate só anima o gesto). */
@@ -521,57 +521,74 @@ export class BattleRoyale {
   /**
    * Move o item `uid` de `src` para `dst` (validado aqui: alcance, item ainda lá, vaga certa). A peça que estava na vaga
    * volta para onde a nova estava (baú, chão, bolsa); munição e bandagens enchem até o máximo e o resto fica.
+   * Recusada, avisa a interface de quem agiu com o motivo (evento 'invFail').
    */
   move(k: Knight, src: number, dst: number, uid: number, needPanel: boolean): boolean {
-    if (k.dead || k.state !== 'stand' || k.mount >= 0) return false;
-    if (needPanel && !this.panels[k.id]) return false;
+    const r = this.tryMove(k, src, dst, uid, needPanel);
+    if (r.why) this.sim.emit({ type: 'invFail', knight: k.id, reason: r.why, src, dst: r.dst, uid });
+    return !r.why;
+  }
+
+  /** Por que o item `uid` não está ao alcance em `src`: saiu do alcance ou não existe mais. */
+  private missing(k: Knight, src: number, uid: number): number {
+    if (src === L_GROUND && (this.ground.some((g) => g.uid === uid) || this.sim.props.some((p) => p.item?.uid === uid))) return R_FAR;
+    return R_GONE;
+  }
+
+  private tryMove(k: Knight, src: number, dst: number, uid: number, needPanel: boolean): { why: number; dst: number } {
+    const no = (why: number) => ({ why, dst });
+    if (k.dead || k.state !== 'stand' || k.mount >= 0) return no(R_BUSY);
+    if (needPanel && !this.panels[k.id]) return no(R_BUSY);
     const e = k.eq;
     const own = isOwnLoc(src);
     // origem
     let it: Item | null;
     if (src === L_ARROWS || src === L_BOLTS || src === L_BANDAGE) {
       const n = src === L_ARROWS ? e.arrows : src === L_BOLTS ? e.bolts : e.bandages;
-      if (n <= 0) return false;
+      if (n <= 0) return no(R_GONE);
       it = src === L_ARROWS ? { kind: 'arrows', uid: 0, n } : src === L_BOLTS ? { kind: 'bolts', uid: 0, n } : { kind: 'bandage', uid: 0 };
     } else if (own) {
       it = this.ownAt(k, src);
-      if (!it || it.uid !== uid) return false;
+      if (!it || it.uid !== uid) return no(R_GONE);
     } else if (src === L_CONT || src === L_GROUND) it = this.worldItem(k, src, uid);
-    else return false;
-    if (!it) return false;
-    if (dst === L_AUTO) dst = autoDest(k, it, src);
-    if (dst < 0 || dst === src) return false;
+    else return no(R_FIT);
+    if (!it) return no(this.missing(k, src, uid));
+    if (dst === L_AUTO) {
+      dst = autoDest(k, it, src);
+      if (dst < 0) return { why: -dst, dst: -1 };
+    }
+    if (dst === src) return no(R_FIT);
     const before = this.gearKey(k);
     // para fora: larga no chão ou guarda no baú aberto
     if (dst === L_CONT || dst === L_GROUND) {
-      if (!own) return false;
-      if (dst === L_CONT && (!this.panels[k.id] || this.panels[k.id]!.container < 0)) return false;
+      if (!own) return no(R_FIT);
+      if (dst === L_CONT && (!this.panels[k.id] || this.panels[k.id]!.container < 0)) return no(R_FIT);
       if (it.kind === 'arrows') { e.arrows = 0; it.uid = this.newUid(); }
       else if (it.kind === 'bolts') { e.bolts = 0; it.uid = this.newUid(); }
       else if (it.kind === 'bandage') { e.bandages--; it.uid = this.newUid(); }
       else this.setOwn(k, src, null);
       this.putWorld(k, dst, it);
       this.afterChange(k, before);
-      return true;
+      return no(0);
     }
-    if (!BattleRoyale.fits(it, dst)) return false;
-    // munição e bandagens: enchem o que falta
+    if (!BattleRoyale.fits(it, dst)) return no(R_FIT);
+    // munição e bandagens: enchem o que falta (arrastar leva mesmo sem a arma; o automático pula)
     if (it.kind === 'arrows' || it.kind === 'bolts' || it.kind === 'bandage') {
-      if (own) return false;
+      if (own) return no(R_FIT);
       if (it.kind === 'bandage') {
-        if (e.bandages >= LOOT.maxBandages) return false;
+        if (e.bandages >= LOOT.maxBandages) return no(R_BANDAGES_FULL);
         this.takeFromWorld(k, src, it);
         e.bandages++;
       } else {
         const max = it.kind === 'arrows' ? ARROW.max : BOLT.max, cur = it.kind === 'arrows' ? e.arrows : e.bolts;
         const take = Math.min(it.n, max - cur);
-        if (take <= 0) return false;
+        if (take <= 0) return no(it.kind === 'arrows' ? R_ARROWS_FULL : R_BOLTS_FULL);
         if (take >= it.n) this.takeFromWorld(k, src, it);
         else { it.n -= take; this.touch(k, src); }
         if (it.kind === 'arrows') e.arrows += take; else e.bolts += take;
       }
       this.sim.emit({ type: 'pickup', knight: k.id, item: itemName(it) });
-      return true;
+      return no(0);
     }
     const gear = it as WeaponItem | ArmorItem;
     // vaga ocupada: a de antes vai para onde a nova estava (na bolsa, se não couber lá)
@@ -580,7 +597,7 @@ export class BattleRoyale {
     if (old) {
       if (!own) oldTo = src;
       else if (BattleRoyale.fits(old, src)) oldTo = src;
-      else { oldTo = freeBag(e); if (oldTo < 0) return false; }
+      else { oldTo = freeBag(e); if (oldTo < 0) return no(R_BAG_FULL); }
     }
     if (own) this.setOwn(k, src, null); else this.takeFromWorld(k, src, gear);
     this.setOwn(k, dst, gear);
@@ -590,7 +607,7 @@ export class BattleRoyale {
     }
     if (!own) this.sim.emit({ type: 'pickup', knight: k.id, item: itemName(gear) });
     this.afterChange(k, before, gear);
-    return true;
+    return no(0);
   }
 
   /** O item do lugar de fora mudou sem sair (munição que sobrou): avisa o render. */
@@ -608,6 +625,7 @@ export class BattleRoyale {
   private afterChange(k: Knight, before: { armor: (ArmorItem | null)[]; wield: WeaponItem | null }, placed?: WeaponItem | ArmorItem) {
     const e = k.eq;
     if (SLOTS.some((s, i) => e.armor[s] !== before.armor[i])) k.onArmorChanged();
+    else k.refreshWeight(); // a bolsa também pesa
     const prevW = before.wield;
     const idx = (w: WeaponItem | null) => (!w ? -1 : e.swords[0] === w ? 0 : e.swords[1] === w ? 1 : e.dagger === w ? 2 : -1);
     let next: number;

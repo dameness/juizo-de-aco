@@ -11,7 +11,7 @@ import { Pose, WorldPose, forwardKinematics } from '../anim/pose.ts';
 import { animate, leftArmToHilt, newAnimInput, newGripHold, swordPose, type AnimInput, type BodyState, type SwordPose } from '../anim/animator.ts';
 import { Ragdoll } from './ragdoll.ts';
 import { Equipment, type WeaponItem } from './equipment.ts';
-import { SPELL, WEAPONS } from '../data.ts';
+import { LOOT, SPELL, WEAPONS } from '../data.ts';
 import { Combat, DASH, STEP_IN } from '../combat/combat.ts';
 import { GRAP } from '../combat/grapple.ts';
 import type { Rng } from '../rng.ts';
@@ -24,6 +24,12 @@ import { DM } from '../dmath.ts';
 
 /** fôlego: gasto ×0,75, recupera 26/s (menos o peso da armadura) depois de 0,5 s sem gastar */
 export const STAMINA = { costMul: 0.75, regen: 26, delay: 0.5 };
+/** Peso relativo (25 kg = 1): armadura vestida mais a fração da bolsa que pesa. Até 1,5 (armadura sozinha não passa de ~1,07). */
+export function knightWeight(armorKg: number, bagKg: number): number {
+  return clamp((armorKg + bagKg * LOOT.bagLoad) / 25, 0, 1.5);
+}
+/** Velocidade de corrida a pé com esse peso (m/s). */
+export const runSpeed = (weight: number) => 4.3 - 0.9 * weight;
 
 export type DeathRegion = Extract<SimEvent, { type: 'death' }>['region'];
 
@@ -101,7 +107,9 @@ export class Knight {
   dead = false;
   onGround = true;
   armorMass = 0;
-  /** 0..1 peso relativo da armadura (25 kg = 1) */
+  /** massa da bolsa (kg), já contada em parte no peso */
+  bagMass = 0;
+  /** peso relativo da armadura e da bolsa (25 kg = 1), 0..1,5 */
   weight = 0;
   // locomoção
   gaitPhase = 0;
@@ -220,9 +228,11 @@ export class Knight {
     this.char.SetCharacterVsCharacterCollision(this.host.charVsChar);
   }
 
+  /** Armadura vestida e o que vai na bolsa (saque do BR) pesam; a bolsa conta só em parte (LOOT.bagLoad). */
   refreshWeight() {
     this.armorMass = this.eq.armorMass();
-    this.weight = clamp(this.armorMass / 25, 0, 1.2);
+    this.bagMass = this.eq.bagMass();
+    this.weight = knightWeight(this.armorMass, this.bagMass);
   }
 
   private swordDef() {
@@ -653,7 +663,7 @@ export class Knight {
       const targetYaw = DM.atan2(at.x - k.pos.x, at.z - k.pos.z);
       k.yaw = wrapAngle(k.yaw + clamp(wrapAngle(targetYaw - k.yaw), -6 * DT, 6 * DT));
     } else if (k.state === 'stand' && !k.dead) {
-      const walk = 1.75 - 0.3 * k.weight, run = 4.3 - 0.9 * k.weight, jogV = 2.85 - 0.55 * k.weight;
+      const walk = 1.75 - 0.3 * k.weight, run = runSpeed(k.weight), jogV = 2.85 - 0.55 * k.weight;
       const jog = !sprint && !!(input.buttons & BTN.JOG) && !k.combat.busy && !k.combat.guard;
       desired = (sprint ? run : jog ? jogV : walk) * mag * k.speedMul;
       if (k.stun > 0) desired *= 0.35;

@@ -964,6 +964,7 @@ async function boot() {
     audio?.onEvents(evq, match.sim, gfx.camera.position);
     hud.onEvents(evq, pid, match.player);
     brhud.onEvents(evq, match.sim, pid);
+    invPanel.onEvents(evq, pid);
     evq.length = 0;
   };
 

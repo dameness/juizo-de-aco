@@ -5,7 +5,14 @@ import { Match, type MatchCfg } from '../src/game/match.ts';
 import { BrBot } from '../src/sim/ai/brbot.ts';
 import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
 import { makeArmor, makeWeapon, type Item } from '../src/sim/knight/equipment.ts';
-import { ARMOR_LOC, BAG_SIZE, L_AUTO, L_BAG, L_BANDAGE, L_CONT, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN, packInv, unpackInv } from '../src/sim/br/inv.ts';
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN, R_ARROWS_FULL,
+  R_BAG_FULL, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, packInv, unpackInv } from '../src/sim/br/inv.ts';
+import { Sim } from '../src/sim/sim.ts';
+import { v3 } from '../src/sim/math.ts';
+import { LOOT } from '../src/sim/data.ts';
+import { knightWeight, runSpeed } from '../src/sim/knight/knight.ts';
+import { autoDest, lootValue, planTake } from '../src/sim/br/loot.ts';
+import type { SimEvent } from '../src/sim/events.ts';
 import { decodeInput, encodeInput, simHash, type WireInput } from '../src/net/proto.ts';
 import type { Container } from '../src/sim/br/loot.ts';
 
@@ -184,8 +191,11 @@ describe('inventário do battle royale', () => {
     f.inv = packInv(OP_MOVE, L_CONT, L_BAG + 3, 2); f.invItem = spare.uid; m.step(f);
     expect(p.eq.bag[3]).toBe(spare);
     expect(v.eq.bag[0]).toBeNull();
+    // flechas sem arco: o automático pula; arrastar para a aljava leva
     const arrows = items.find((i) => i.kind === 'arrows')!;
     f.inv = packInv(OP_MOVE, L_CONT, L_AUTO, 3); f.invItem = arrows.uid; m.step(f);
+    expect(p.eq.arrows).toBe(0);
+    f.inv = packInv(OP_MOVE, L_CONT, L_ARROWS, 0); f.invItem = arrows.uid; m.step(f);
     expect(p.eq.arrows).toBe(9);
     m.dispose();
   }, 60_000);
@@ -269,5 +279,151 @@ describe('E com cavalo perto do baú', () => {
       else { expect(p.mount).toBe(h.id); expect(br.panel(p)).toBeNull(); }
       m.dispose();
     }
+  }, 60_000);
+});
+
+describe('inventário: peso da bolsa, munição sem arma, recusas', () => {
+  it('o que vai na bolsa pesa (em parte): peso, corrida e fôlego; vestir da bolsa não pesa duas vezes', async () => {
+    const { p, act, press, c, m } = await atChest(31);
+    c.items = [];
+    press(BTN.INTERACT);
+    const w0 = p.weight;
+    const spare = makeArmor('cuirass');
+    p.eq.bag[0] = spare; // posto direto: refreshWeight ainda não viu
+    p.refreshWeight();
+    expect(p.bagMass).toBeCloseTo(10, 5);
+    expect(p.weight).toBeCloseTo(w0 + 10 * LOOT.bagLoad / 25, 5);
+    expect(runSpeed(p.weight)).toBeLessThan(runSpeed(w0));
+    // pela ação: a peça da bolsa largada no chão deixa de pesar; pega de volta para a bolsa, pesa de novo
+    act(OP_MOVE, L_BAG, L_GROUND, spare.uid);
+    expect(p.eq.bag[0]).toBeNull();
+    expect(p.weight).toBeCloseTo(w0, 5);
+    act(OP_MOVE, L_GROUND, L_BAG + 2, spare.uid);
+    expect(p.eq.bag[2]).toBe(spare);
+    expect(p.weight).toBeCloseTo(w0 + 10 * LOOT.bagLoad / 25, 5);
+    // vestida: conta inteira e sai da bolsa (pesa mais que na bolsa, mas uma vez só)
+    const had = p.eq.armor.chest;
+    act(OP_MOVE, L_BAG + 2, ARMOR_LOC.chest, spare.uid);
+    expect(p.eq.armor.chest).toBe(spare);
+    if (had) expect(p.eq.bag[2]).toBe(had);
+    expect(p.weight).toBeCloseTo(knightWeight(p.eq.armorMass(), p.eq.bagMass()), 5);
+    expect(p.eq.carriedMass()).toBeGreaterThanOrEqual(10);
+    m.dispose();
+  }, 60_000);
+
+  it('com a bolsa pesada o cavaleiro corre menos e recupera o fôlego mais devagar', async () => {
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox' });
+    const a = sim.addKnight(v3(-3, 0, 20), 0, 'gambeson', 'leve');
+    const b = sim.addKnight(v3(3, 0, 20), 0, 'gambeson', 'carregado');
+    for (let i = 0; i < 4; i++) b.eq.bag[i] = makeArmor(['cuirass', 'greaves', 'hauberk', 'vambraces'][i]);
+    b.refreshWeight();
+    expect(b.weight).toBeGreaterThan(a.weight + 0.8);
+    const ins = [neutralInput(), neutralInput()];
+    const z0 = [a.pos.z, b.pos.z];
+    for (let i = 0; i < 150; i++) {
+      for (const f of ins) { f.moveZ = 1; f.buttons = BTN.SPRINT; }
+      a.stamina = b.stamina = 100;
+      sim.step(ins);
+    }
+    const da = a.pos.z - z0[0], db = b.pos.z - z0[1];
+    expect(db).toBeLessThan(da * 0.92);
+    // fôlego: parados, os dois a 20
+    for (const f of ins) { f.moveZ = 0; f.buttons = 0; }
+    a.stamina = b.stamina = 20; a.staminaDelay = b.staminaDelay = 0;
+    for (let i = 0; i < 60; i++) sim.step(ins);
+    expect(b.stamina).toBeLessThan(a.stamina - 2);
+    sim.dispose();
+  }, 60_000);
+
+  it('flechas sem arco: o automático e o E no chão pulam ("sem arco"); arrastar leva; com a besta na bolsa o automático pega os virotes', async () => {
+    const { br, p, c, act, press, step, m, sim } = await atChest(32);
+    const q = { kind: 'arrows' as const, uid: br.newUid(), n: 12 }, bolts = { kind: 'bolts' as const, uid: br.newUid(), n: 6 };
+    c.items = [q, bolts];
+    expect(p.eq.swords.some((w) => w?.type === 'bow')).toBe(false);
+    expect(autoDest(p, q, L_CONT)).toBe(-R_NO_BOW);
+    expect(autoDest(p, bolts, L_CONT)).toBe(-R_NO_XBOW);
+    expect(planTake(p, [q, bolts]).items).toHaveLength(0);
+    // E num feixe de flechas no chão: não pega, o aviso diz por quê
+    const g = { kind: 'arrows' as const, uid: br.newUid(), n: 5 };
+    br.ground.push({ uid: g.uid, item: g, pos: { x: p.pos.x + Math.sin(p.yaw) * 0.6, y: p.pos.y, z: p.pos.z + Math.cos(p.yaw) * 0.6 }, yaw: 0, born: 0 });
+    c.pos.y -= 50; // o baú fora do caminho do E
+    expect(br.hint(p)?.label).toMatch(/sem arco/);
+    expect(br.hint(p)?.useful).toBe(false);
+    sim.events.length = 0;
+    expect(br.interact(p)).toBe(false);
+    expect(sim.events.some((e) => e.type === 'invFail' && e.knight === p.id && e.reason === R_NO_BOW)).toBe(true);
+    expect(br.ground.some((x) => x.uid === g.uid)).toBe(true);
+    c.pos.y += 50;
+    br.ground.splice(br.ground.findIndex((x) => x.uid === g.uid), 1);
+    step(5);
+    press(BTN.INTERACT);
+    expect(br.panel(p)?.container).toBe(c.id);
+    act(OP_MOVE, L_CONT, L_AUTO, q.uid);
+    expect(p.eq.arrows).toBe(0);
+    act(OP_MOVE, L_CONT, L_ARROWS, q.uid);
+    expect(p.eq.arrows).toBe(12);
+    // arco na bolsa: as flechas servem, o automático pega
+    p.eq.bag[0] = makeWeapon('crossbow');
+    act(OP_MOVE, L_CONT, L_AUTO, bolts.uid);
+    expect(p.eq.bolts).toBe(6);
+    m.dispose();
+  }, 60_000);
+
+  it('bots não gastam ações com munição sem a arma dela', async () => {
+    const { m, sim, br, p, c } = await atChest(33);
+    // o outro longe e os outros baús vazios: este (fechado, pode ter algo) é o único que vale a pena
+    sim.knights[1].teleport(c.reach.x + 900, c.pos.y + 50, c.reach.z);
+    for (const o of br.containers) if (o !== c) { o.items = []; o.opened = true; }
+    const ammo: Item[] = [{ kind: 'arrows', uid: br.newUid(), n: 12 }, { kind: 'bolts', uid: br.newUid(), n: 6 }];
+    c.items = [...ammo];
+    expect(lootValue(p, ammo)).toBe(0);
+    const bot = new BrBot(p, 'cavaleiro', 3);
+    let wasted = 0, opened = false;
+    const f = neutralInput();
+    for (let i = 0; i < 60 * 6; i++) {
+      bot.think(sim, f);
+      if (f.inv && unpackInv(f.inv).op === OP_MOVE && ammo.some((a) => a.uid === f.invItem)) wasted++;
+      if (br.panel(p)?.container === c.id) opened = true;
+      m.step(f);
+    }
+    expect(opened).toBe(true); // abriu o baú (fechado, podia ter algo) e fechou sem mexer na munição
+    expect(wasted).toBe(0);
+    expect(c.items).toHaveLength(2);
+    m.dispose();
+  }, 60_000);
+
+  it('recusas viram evento com o motivo para quem agiu: bolsa cheia, não cabe, longe, já não está, aljava cheia', async () => {
+    const { br, p, c, act, press, m } = await atChest(34);
+    const seen: SimEvent[] = [];
+    const run = (fn: () => void) => { m.pending.length = 0; fn(); seen.length = 0; for (const e of m.pending) if (e.type === 'invFail') seen.push(e); return seen[0] as Extract<SimEvent, { type: 'invFail' }> | undefined; };
+    const helm = makeArmor('armet');
+    helm.uid = br.newUid();
+    c.items = [helm];
+    press(BTN.INTERACT);
+    // tudo certo: nenhum aviso
+    expect(run(() => act(OP_MOVE, L_CONT, ARMOR_LOC.helmet, helm.uid))).toBeUndefined();
+    // não cabe: espada na vaga da adaga, peça na vaga errada
+    const ls = makeWeapon('longsword'); ls.uid = br.newUid(); c.items.push(ls);
+    let r = run(() => act(OP_MOVE, L_CONT, L_DAGGER, ls.uid));
+    expect(r?.reason).toBe(R_FIT);
+    expect(r?.dst).toBe(L_DAGGER);
+    expect(r?.knight).toBe(p.id);
+    expect(c.items).toContain(ls);
+    // bolsa cheia: tirar a adaga do corpo para a bolsa
+    for (let i = 0; i < BAG_SIZE; i++) p.eq.bag[i] = makeArmor('hood');
+    r = run(() => act(OP_MOVE, L_DAGGER, L_AUTO, p.eq.dagger!.uid));
+    expect(r?.reason).toBe(R_BAG_FULL);
+    expect(r?.dst).toBe(-1);
+    // longe: item do chão a 5 m (existe, fora do alcance)
+    const far = makeArmor('gothic'); far.uid = br.newUid();
+    br.ground.push({ uid: far.uid, item: far, pos: { x: p.pos.x + 5, y: p.pos.y, z: p.pos.z }, yaw: 0, born: 0 });
+    expect(run(() => act(OP_MOVE, L_GROUND, L_AUTO, far.uid))?.reason).toBe(R_FAR);
+    // já não está: uid que ninguém tem
+    expect(run(() => act(OP_MOVE, L_CONT, L_AUTO, 987654))?.reason).toBe(R_GONE);
+    // aljava cheia
+    p.eq.swords[1] = makeWeapon('bow'); p.eq.arrows = 30;
+    const q = { kind: 'arrows' as const, uid: br.newUid(), n: 4 }; c.items.push(q);
+    expect(run(() => act(OP_MOVE, L_CONT, L_AUTO, q.uid))?.reason).toBe(R_ARROWS_FULL);
+    m.dispose();
   }, 60_000);
 });

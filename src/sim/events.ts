@@ -37,6 +37,8 @@ export type SimEvent =
   | { type: 'execution'; knight: number; victim: number; kind: 'visor' | 'armpit' | 'decap'; pos: V3; duration: number }
   | { type: 'voice'; knight: number; cat: VoiceCat; intensity: number }
   | { type: 'pickup'; knight: number; item: string }
+  /** ação de inventário recusada (motivo R_* de br/inv.ts; src/dst já resolvidos, dst -1 se o automático não achou vaga) */
+  | { type: 'invFail'; knight: number; reason: number; src: number; dst: number; uid: number }
   | { type: 'loot'; knight: number; kind: string; dur: number }
   | { type: 'bandage'; knight: number; done: boolean }
   | { type: 'reload'; knight: number; done: boolean }
