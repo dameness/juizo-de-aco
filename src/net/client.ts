@@ -4,7 +4,7 @@ import type { InputFrame } from '../sim/input.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { MatchCfg } from '../game/match.ts';
 import {
-  decodeInput, encodeInput, simHash, NET_VERSION,
+  decodeInput, encodeInput, simHash, HASH_EVERY, NET_VERSION,
   type ClientMsg, type LobbyPlayer, type RoomCfg, type ServerMsg, type WireInput,
 } from './proto.ts';
 
@@ -34,13 +34,19 @@ export class NetClient {
   startCfg: MatchCfg | null = null;
   connected = false;
   closed = false;
+  /** a conexão caiu sem o jogador pedir (servidor fechou, rede caiu) */
+  dropped = false;
   error = '';
   /** passos recebidos e ainda não dados */
   private readonly frames: WireInput[][] = [];
   /** índice do próximo passo que chega / do próximo a dar */
   private recvTick = 0;
   stepped = 0;
+  /** resumos do servidor que chegaram antes de o cliente dar aquele passo */
   private readonly hashes = new Map<number, number>();
+  /** resumos locais de passos já dados cujo resumo do servidor ainda não chegou (o hash vem logo depois das entradas
+   *  do mesmo passo e às vezes o cliente já deu o passo: antes essa conferência se perdia) */
+  private readonly mine = new Map<number, number>();
   /** o estado local divergiu do servidor neste passo (-1 = nunca) */
   desyncAt = -1;
   /** hashes conferidos (iguais ou não) */
@@ -65,7 +71,7 @@ export class NetClient {
       this.early.length = 0;
     };
     ws.onmessage = (ev) => { if (typeof ev.data === 'string') this.onMsg(JSON.parse(ev.data) as ServerMsg); };
-    ws.onclose = () => { this.closed = true; this.onClose(); };
+    ws.onclose = () => { if (!this.closed) this.dropped = true; this.closed = true; this.onClose(); };
     ws.onerror = () => { if (!this.connected) { this.error = 'Não consegui falar com o servidor.'; this.onError(this.error); } };
   }
 
@@ -90,7 +96,7 @@ export class NetClient {
       case 'error': this.error = m.msg; this.onError(m.msg); break;
       case 'lobby': this.lobby = { code: m.code, cfg: m.cfg, players: m.players, you: m.you, running: m.running }; this.onLobby(this.lobby); break;
       case 'start':
-        this.frames.length = 0; this.recvTick = 0; this.stepped = 0; this.hashes.clear(); this.desyncAt = -1; this.playing = false;
+        this.frames.length = 0; this.recvTick = 0; this.stepped = 0; this.hashes.clear(); this.mine.clear(); this.desyncAt = -1; this.playing = false;
         this.outbox = []; this.seq = 0;
         this.startCfg = { ...m.cfg, me: m.you };
         this.onStart(this.startCfg);
@@ -100,7 +106,13 @@ export class NetClient {
         for (const f of m.f) this.frames.push(f);
         this.recvTick += m.f.length;
         break;
-      case 'hash': this.hashes.set(m.tick, m.h); break;
+      case 'hash': {
+        const mine = this.mine.get(m.tick);
+        if (mine === undefined) { if (m.tick > this.stepped) this.hashes.set(m.tick, m.h); break; }
+        this.mine.delete(m.tick);
+        this.compare(m.tick, mine, m.h);
+        break;
+      }
       case 'left': this.onLeft(m.name); break;
     }
   }
@@ -135,16 +147,26 @@ export class NetClient {
     return w.map((x) => decodeInput(x));
   }
 
-  /** Depois de dar o passo: confere o hash do servidor, se houver para este passo. */
+  /** Depois de dar o passo: confere com o resumo do servidor (o que chegou antes ou o que vier depois). */
   check(sim: Sim) {
     this.stepped++;
-    const h = this.hashes.get(this.stepped);
-    if (h === undefined) return;
+    if (this.stepped % HASH_EVERY !== 0) return;
+    const mine = simHash(sim), h = this.hashes.get(this.stepped);
+    if (h === undefined) {
+      this.mine.set(this.stepped, mine);
+      // o servidor parou de mandar (fim da partida): não acumula para sempre
+      for (const t of this.mine.keys()) if (t < this.stepped - 10 * HASH_EVERY) this.mine.delete(t);
+      return;
+    }
     this.hashes.delete(this.stepped);
+    this.compare(this.stepped, mine, h);
+  }
+
+  private compare(tick: number, mine: number, server: number) {
     this.checked++;
-    if (this.desyncAt < 0 && simHash(sim) !== h) {
-      this.desyncAt = this.stepped;
-      this.send({ t: 'desync', tick: this.stepped });
+    if (this.desyncAt < 0 && mine !== server) {
+      this.desyncAt = tick;
+      this.send({ t: 'desync', tick });
     }
   }
 }

@@ -14,7 +14,8 @@ import {
 
 export interface Peer { readonly name: string; send(m: ServerMsg): void }
 
-interface Member { peer: Peer | null; name: string; loadout: string; team: number; ready: boolean; queue: InputFrame[]; last: InputFrame; /** passos seguidos sem entrada nova */ starve: number }
+interface Member { peer: Peer | null; name: string; loadout: string; team: number; ready: boolean; queue: InputFrame[]; last: InputFrame; /** passos seguidos sem entrada nova */ starve: number;
+  /** está na partida atual (quem entrou depois do resultado espera a próxima) */ playing: boolean }
 
 /** Fila de entrada maior que isto: o cliente adiantou (rede engasgou ou o relógio dele corre mais); junta as sobras sem
  *  perder botão. Pequena de propósito: cada entrada na fila é 1/60 s a mais entre o clique e o golpe. */
@@ -66,9 +67,10 @@ export class Room {
 
   join(peer: Peer, loadout: string): string | null {
     if (this.members.length >= roomCapacity(this.cfg)) return 'Sala cheia.';
-    if (this.match || this.starting) return 'A partida já começou.';
+    // entre uma partida e outra (resultado na tela) dá para entrar: joga a próxima, quando alguém pedir revanche
+    if ((this.match && !this.match.result) || this.starting) return 'A partida já começou: espere ela acabar e entre de novo.';
     const team = this.cfg.mode === 'team' ? this.members.filter((m) => m.team === 0).length <= this.members.filter((m) => m.team === 1).length ? 0 : 1 : 0;
-    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0 });
+    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false });
     this.lobby();
     return null;
   }
@@ -87,6 +89,7 @@ export class Room {
       else this.match.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);
     }
     this.broadcast({ t: 'left', seat: i, name: mem.name });
+    this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
   }
 
   onMessage(peer: Peer, msg: ClientMsg) {
@@ -94,9 +97,17 @@ export class Room {
     if (i < 0) return;
     const mem = this.members[i];
     switch (msg.t) {
-      case 'loadout': if (!this.match) { mem.loadout = cleanLoadout(msg.loadout); this.lobby(); } break;
-      case 'team': if (!this.match && this.cfg.mode === 'team') { mem.team = msg.team === 1 ? 1 : 0; this.lobby(); } break;
-      case 'start': if (i === this.hostIndex() && !this.match) void this.start(); break;
+      case 'loadout': if (!this.match || this.match.result) { mem.loadout = cleanLoadout(msg.loadout); this.lobby(); } break;
+      case 'team': {
+        // time cheio não aceita mais um (quem sobrasse ficaria sem cavaleiro, só assistindo)
+        const team = msg.team === 1 ? 1 : 0;
+        if (this.match && !this.match.result) break;
+        if (this.cfg.mode !== 'team' || team === mem.team) break;
+        if (this.members.filter((m) => m.team === team).length >= this.cfg.teamSize) { mem.peer?.send({ t: 'error', msg: 'Esse time está cheio.' }); break; }
+        mem.team = team; this.lobby();
+        break;
+      }
+      case 'start': if (i === this.hostIndex() && (!this.match || this.match.result)) void this.start(); break;
       case 'again': if (this.match?.result) void this.start(); break;
       case 'ready': mem.ready = true; break;
       case 'in': {
@@ -138,7 +149,7 @@ export class Room {
       const m = await Match.create({ ...cfg, me: -1 });
       this.match = m; this.step = 0; this.out = []; this.outTick = 0; this.afterResult = 0;
       this.waiting = true; this.waitT = 0;
-      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; }
+      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; }
       this.members.forEach((mem, i) => {
         const k = m.seatKnights[i];
         if (k) mem.last = neutralInput(k.yaw);
@@ -183,16 +194,18 @@ export class Room {
     this.out.push(used);
     this.step++;
     if (this.out.length >= FRAMES_PER_MSG) this.flush();
-    if (this.step % HASH_EVERY === 0) { this.flush(); this.broadcast({ t: 'hash', tick: this.step, h: simHash(m.sim) }); }
+    if (this.step % HASH_EVERY === 0) { this.flush(); this.broadcastPlay({ t: 'hash', tick: this.step, h: simHash(m.sim) }); }
   }
 
   flush() {
     if (!this.out.length) return;
-    this.broadcast({ t: 'f', tick: this.outTick, f: this.out });
+    this.broadcastPlay({ t: 'f', tick: this.outTick, f: this.out });
     this.out = [];
   }
 
   broadcast(msg: ServerMsg) { for (const m of this.members) m.peer?.send(msg); }
+  /** Só para quem está na partida (quem entrou depois espera a próxima no saguão). */
+  private broadcastPlay(msg: ServerMsg) { for (const m of this.members) if (m.playing) m.peer?.send(msg); }
 
   dispose() { this.match?.dispose(); this.match = null; }
 }

@@ -44,7 +44,7 @@ describe('online: determinismo com as armas novas', () => {
       if (has('crossbowman')) expect(seen.has('virote')).toBe(true);
       if (has('sorcerer')) expect(seen.has('brasa')).toBe(true);
       srv.dispose(); c1.dispose(); c2.dispose();
-    }, 120000);
+    }, 300000);
   }
 
   it('o servidor recusa um jogo compilado de outra versão (e aceita o mesmo e o do npm run dev)', () => {

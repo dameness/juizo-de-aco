@@ -515,15 +515,20 @@ async function boot() {
     }
     const c = NetClient.connect(url, s.netName || 'Cavaleiro');
     net = c;
-    c.onLobby = (l) => { if (scene === 'menu') menu.setLobby(l); };
+    c.onLobby = (l) => { if (scene === 'menu') menu.setLobby(l, l.running ? 'Tem uma partida rolando: você entra na próxima (revanche ou Começar).' : ''); };
     c.onError = (msg) => { if (scene === 'menu') menu.setLobby(c.lobby, msg); else { netNote = msg; netNoteT = t; } };
     c.onStart = (cfg) => void startOnline(cfg);
     c.onLeft = (name) => { netNote = `${name} caiu; um bot luta no lugar.`; netNoteT = t; };
     c.onClose = () => {
       if (net !== c) return;
+      // na partida a conexão fechada fica: a luta para onde estava e a etiqueta avisa (antes virava uma partida local
+      // muda, com os outros humanos parados, e o aviso sumia junto com a etiqueta)
+      if (scene !== 'menu' && match?.cfg.seats) return;
       net = null;
-      if (scene === 'menu') menu.setLobby(null, c.connected ? 'A conexão caiu.' : 'Não consegui falar com o servidor.');
-      else { netNote = 'A conexão com o servidor caiu.'; netNoteT = t; }
+      const addr = s.server.trim();
+      if (scene === 'menu') menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
+        ? `Não consegui falar com o servidor ${addr}. Confira o endereço e se o npm run server está rodando lá.`
+        : 'Não tem servidor neste endereço. Preencha o campo Servidor (ex.: 192.168.0.10:8787) ou abra o jogo pelo endereço que o npm run server mostra.');
     };
     return c;
   };
@@ -561,7 +566,8 @@ async function boot() {
   const netLabel = () => {
     if (!online()) { netEl.classList.add('hidden'); return; }
     const c = net!, bad = c.desyncAt >= 0;
-    const note = netNote && t - netNoteT < 6 ? `<br>${netNote}` : '';
+    const note = c.dropped ? '<br>A conexão com o servidor caiu: a luta parou aqui. Esc → Menu principal, e entre de novo na sala.'
+      : netNote && t - netNoteT < 6 ? `<br>${netNote}` : '';
     netEl.classList.remove('hidden');
     netEl.classList.toggle('warn', bad);
     netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? ''}</b>${c.buffered > 8 ? ' · alcançando o servidor' : ''}`
@@ -576,6 +582,7 @@ async function boot() {
     banner.show(c, tourney.stage, tourney.chances);
   };
   const rematch = () => {
+    if (online() && net!.closed) { void toMenu(); return; }
     if (online()) { net!.send({ t: 'again' }); netNote = 'Pedindo outra partida…'; netNoteT = t; return; }
     if (scene === 'duel' && inTourney) {
       // depois de vencer o chefe, R volta ao menu; senão a próxima luta (ou a mesma, se perdeu)

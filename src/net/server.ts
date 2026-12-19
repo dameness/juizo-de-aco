@@ -161,7 +161,9 @@ export class NetServer {
 
   private async serveFile(url: string, res: import('node:http').ServerResponse) {
     if (!this.dist) { res.writeHead(404).end(); return; }
-    const path = decodeURIComponent(url.split('?')[0]);
+    let path: string;
+    // endereço malformado (%E0%A4%A): antes a exceção escapava da promessa e derrubava o servidor no meio das partidas
+    try { path = decodeURIComponent(url.split('?')[0]); } catch { res.writeHead(400).end(); return; }
     const rel = normalize(path).replace(/^([/\\])+/, '');
     let file = join(this.dist, rel);
     if (!file.startsWith(this.dist)) { res.writeHead(403).end(); return; }
