@@ -20,9 +20,10 @@ interface Member { peer: Peer | null; name: string; loadout: string; team: numbe
 /** Fila de entrada maior que isto: o cliente adiantou (rede engasgou ou o relógio dele corre mais); junta as sobras sem
  *  perder botão. Pequena de propósito: cada entrada na fila é 1/60 s a mais entre o clique e o golpe. */
 const QUEUE_MAX = 2;
-/** Passos sem receber nada do jogador (aba escondida: o navegador para o jogo; rede travada) até soltar as teclas dele.
- *  Antes, o cavaleiro repetia a última entrada para sempre: quem dava Alt+Tab andando seguia andando e atacando. */
-export const STARVE_RELEASE = 20;
+/** Passos sem receber nada do jogador (aba congelada, rede travada) até soltar as teclas dele. Antes, o cavaleiro repetia
+ *  a última entrada para sempre. 1,5 s: um engasgo curto (shader compilando, Wi-Fi) não solta a guarda de ninguém; trocar
+ *  de aba o próprio cliente avisa na hora (NetClient.release). */
+export const STARVE_RELEASE = 90;
 /** Depois do resultado, a sala ainda roda um pouco (corpos caindo) e para de gastar CPU. */
 const AFTER_RESULT = 20 * 60;
 

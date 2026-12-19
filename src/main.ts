@@ -546,6 +546,8 @@ async function boot() {
     menu.setLobby(null, 'Conectando…');
     c.join(code, s.loadout);
   };
+  // aba escondida: o navegador para o jogo; solta as teclas no servidor na hora (senão o cavaleiro seguia andando e cortando)
+  document.addEventListener('visibilitychange', () => { if (document.hidden && online()) net!.release(); });
   menu.onNetStart = () => net?.send({ t: 'start' });
   menu.onNetTeam = () => { const l = net?.lobby; const me = l?.players[l.you]; if (me) net!.send({ t: 'team', team: me.team ? 0 : 1 }); };
   menu.onNetLeave = () => { net?.close(); net = null; menu.setLobby(null); };

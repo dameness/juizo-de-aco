@@ -269,3 +269,26 @@ describe('online: sair enquanto a partida é montada', () => {
     expect(room.match).toBeNull();
   }, 30000);
 });
+
+describe('online: aba escondida', () => {
+  it('o cliente solta as teclas na hora, mantendo a mira e a postura da guarda', () => {
+    const ws = new FakeSocket(), c = new NetClient(ws, 'A');
+    ws.onopen!();
+    c.release(); // fora de partida: nada
+    expect(ws.sent.some((x) => x.t === 'in')).toBe(false);
+    ws.deliver({ t: 'start', cfg: { mode: 'duel', seed: 1, loadout: 'duelist', foe: 'mail', ai: 'bot', difficulty: 'escudeiro' }, you: 0 });
+    const f = neutralInput(1.25);
+    f.moveZ = 1; f.moveX = -1; f.pitch = -0.3; f.lockTarget = 1; f.buttons = BTN.GUARD | BTN.SPRINT | withStance(0, STANCE.right);
+    c.sendInput(f);
+    c.release();
+    const msg = ws.sent.filter((x) => x.t === 'in').at(-1) as Extract<ClientMsg, { t: 'in' }>;
+    const got = decodeInput(msg.f[0]);
+    expect(got.moveZ).toBe(0);
+    expect(got.moveX).toBe(0);
+    expect(got.buttons).toBe(withStance(0, STANCE.right));
+    expect(got.yaw).toBeCloseTo(1.25, 4);
+    expect(got.pitch).toBeCloseTo(-0.3, 4);
+    expect(got.lockTarget).toBe(1);
+    expect(msg.seq).toBe(1);
+  });
+});

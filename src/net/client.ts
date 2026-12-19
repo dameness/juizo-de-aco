@@ -1,6 +1,6 @@
 // Cliente do online: fala com o servidor, guarda as entradas que chegam e entrega um passo por vez.
 // Funciona no navegador e no Node (o WebSocket global dos dois); o transporte pode ser trocado (testes com atraso).
-import type { InputFrame } from '../sim/input.ts';
+import { STANCE_SHIFT, type InputFrame } from '../sim/input.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { MatchCfg } from '../game/match.ts';
 import {
@@ -97,7 +97,7 @@ export class NetClient {
       case 'lobby': this.lobby = { code: m.code, cfg: m.cfg, players: m.players, you: m.you, running: m.running }; this.onLobby(this.lobby); break;
       case 'start':
         this.frames.length = 0; this.recvTick = 0; this.stepped = 0; this.hashes.clear(); this.mine.clear(); this.desyncAt = -1; this.playing = false;
-        this.outbox = []; this.seq = 0;
+        this.outbox = []; this.seq = 0; this.lastSent = null;
         this.startCfg = { ...m.cfg, me: m.you };
         this.onStart(this.startCfg);
         break;
@@ -120,12 +120,25 @@ export class NetClient {
   /** A partida local está montada: o servidor pode começar a contar. */
   ready() { this.send({ t: 'ready' }); }
 
+  /** Última entrada mandada (para soltar as teclas sem mexer na mira). */
+  private lastSent: InputFrame | null = null;
+
   /** Entrada deste passo do jogador (vai junto com a do passo seguinte se o servidor estiver longe). */
   sendInput(f: InputFrame) {
+    this.lastSent = { ...f };
     this.outbox.push(encodeInput(f));
     this.send({ t: 'in', seq: this.seq, f: this.outbox });
     this.seq += this.outbox.length;
     this.outbox = [];
+  }
+
+  /** O jogo vai parar de mandar entrada (aba escondida: o navegador para o requestAnimationFrame). Manda uma entrada com
+   *  as teclas soltas (mira e postura da guarda ficam), senão o servidor repetiria a última: o cavaleiro seguiria
+   *  andando e cortando sozinho até a aba voltar. */
+  release() {
+    const l = this.lastSent;
+    if (!l || this.closed || !this.startCfg) return;
+    this.sendInput({ ...l, moveX: 0, moveZ: 0, buttons: l.buttons & (3 << STANCE_SHIFT), slot: -1 });
   }
 
   /** Passos esperando para serem dados. */
