@@ -5,11 +5,12 @@ import { Biquad, OnePole, addMode, addNoiseBurst, fadeEdges, normalize, rng, sof
 export type SfxKind =
   | 'clash' | 'parry' | 'parryPerfect' | 'scrape' | 'dent' | 'flesh' | 'stab' | 'bone' | 'mail' | 'chop'
   | 'whoosh' | 'whooshHeavy' | 'stepMud' | 'stepStone' | 'stepWood' | 'stepWater' | 'fall' | 'kick' | 'roll' | 'clank' | 'drop'
-  | 'fire' | 'rain' | 'wind' | 'thunder' | 'crow' | 'bell' | 'creak' | 'hoof' | 'neigh' | 'snort';
+  | 'fire' | 'rain' | 'wind' | 'thunder' | 'crow' | 'bell' | 'creak' | 'hoof' | 'neigh' | 'snort' | 'ratchet' | 'cloth';
 export const SFX_KINDS: SfxKind[] = ['clash', 'parry', 'parryPerfect', 'scrape', 'dent', 'flesh', 'stab', 'bone', 'mail', 'chop', 'whoosh', 'whooshHeavy',
-  'stepMud', 'stepStone', 'stepWood', 'stepWater', 'fall', 'kick', 'roll', 'clank', 'drop', 'fire', 'rain', 'wind', 'thunder', 'crow', 'bell', 'creak', 'hoof', 'neigh', 'snort'];
+  'stepMud', 'stepStone', 'stepWood', 'stepWater', 'fall', 'kick', 'roll', 'clank', 'drop', 'fire', 'rain', 'wind', 'thunder', 'crow', 'bell', 'creak', 'hoof', 'neigh', 'snort',
+  'ratchet', 'cloth'];
 /** Sons em laço (ambiente). */
-export const LOOPS: SfxKind[] = ['fire', 'rain', 'wind'];
+export const LOOPS: SfxKind[] = ['fire', 'rain', 'wind', 'ratchet', 'cloth'];
 
 export const SFX_SR = 44100;
 
@@ -377,6 +378,35 @@ export function synthSfx(kind: SfxKind, seed: number): Float32Array {
         const flutter = 0.6 + 0.4 * Math.sin(2 * Math.PI * r2(R, 28, 32) * i / sr);
         o[i] += lp.run(R() * 2 - 1) * flutter * Math.min(1, t * 20) * (1 - t) * 1.6;
       }
+      break;
+    }
+    case 'ratchet': {
+      // manivela da besta (laço de 0,6 s): o trinquete estala na roda dentada a cada dente, a corda range tensionando
+      o = buf(0.6);
+      const teeth = 6, step = 0.6 / teeth;
+      for (let k = 0; k < teeth; k++) {
+        const at = Math.floor((k * step + r2(R, 0, 0.006)) * sr);
+        addNoiseBurst(o, sr, at, 0.006, r2(R, 3200, 4200), 2, 0.55, R, 0.0002);
+        addMode(o, sr, at, r2(R, 2600, 3000), 0.12, 0.025, R() * 6.28);
+        addMode(o, sr, at, r2(R, 5200, 6100), 0.06, 0.015, R() * 6.28);
+        thump(o, sr, at, 140, 0.12, 0.02);
+      }
+      // rangido grave da madeira e da corda (fraco, por baixo dos estalos)
+      const bp = new Biquad(sr).set('bp', 420, 6);
+      for (let i = 0; i < o.length; i++) o[i] += bp.run(R() * 2 - 1) * 0.05 * (0.6 + 0.4 * Math.sin(i / sr * 2 * Math.PI / 0.6));
+      break;
+    }
+    case 'cloth': {
+      // pano enrolando na ferida (laço de 1,2 s): roçar de linho, puxões curtos
+      o = buf(1.6);
+      const bp = new Biquad(sr).set('bp', 2200, 0.8), lp = new OnePole(sr, 5000);
+      let g = 0.4, gT = 0;
+      for (let i = 0; i < o.length; i++) {
+        const t = i / sr;
+        if (t > gT) { g = 0.15 + R() * (R() < 0.2 ? 1.2 : 0.5); gT = t + 0.03 + R() * 0.09; }
+        o[i] += lp.run(bp.run(R() * 2 - 1)) * g * (0.7 + 0.3 * Math.sin(t * 2 * Math.PI * 1.7));
+      }
+      o = loopify(o, sr);
       break;
     }
     case 'bell': {
