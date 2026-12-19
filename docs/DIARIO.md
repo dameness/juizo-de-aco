@@ -593,3 +593,26 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   liça reinicia montada; memória de gráficos liberada entre partidas.
 - Pendentes: estocada de espada longa/montante a ~1,4 m raspa no antebraço (pose da guarda); cavalo ainda atravessa cabeça de
   outro cavalo; reentrar numa partida online em andamento; besta recarrega a galope; sim ~2,2 ms/passo (60% na física).
+
+## Pendências, PRs do Vitor e crítico de fora
+- Estocada de espada longa a ~1,4 m: o armado subia a ponta do lado direito, onde fica a mão esquerda solta de quem luta com
+  arma de uma mão; agora recolhe e centra a ponta antes de erguer (corpo 17→22 de 24; montante 9→12, ainda pega nas pernas a
+  1,25 m). Guarda erguida que leu a estocada ainda bloqueia.
+- Cavalos: o corpo todo (garupa ao focinho) conta perto de outro cavalo e de muro; virar ou andar para dentro é segurado.
+- Online: reconexão automática (até 5 tentativas) e botão Reconectar; o servidor guarda as entradas da partida e quem volta
+  refaz a partida sem desenhar ("Reconectando… N%") e retoma o cavaleiro do bot. NET_VERSION 3.
+- Besta montada: a galope a recarga para e continua quando o cavalo desacelera (rótulo "parado: a galope").
+- Segunda caça (fuzz de ~1.050 partidas): troca de arma no mesmo quadro do golpe, mão decepada pegando adaga, E+Q/E+B no
+  cavalo, saque travado depois de chute, vazamento do motor de física (travava após ~150 partidas de BR), cair pelo chão ao
+  levantar, levantar encostado no muro. Visual: câmera do replay dentro do muro, rótulo do aparo sobre o anel, cadáver em chamas
+  como fantasma, lança do armeiro no chão, zumbido do elmo após a morte, sons em pausa, sangue em declive.
+- PR #1 do Vitor (silhueta): juntado sem mudanças. PR #2 (física: ponta fora do chão, tronco antes da lâmina, mão esquerda no
+  cabo, estribo, besta deitada, cajado no lugar): juntado; conflito em sim.ts resolvido mantendo a liberação de memória. Quatro
+  testes ajustados porque a mão esquerda no cabo e a perna do cavaleiro agora cobrem mais o corpo (mira e limiares).
+- Crítico de fora (jogou sem contexto, headless): marcadores de aliado no canto do HUD (era a rotação do losango), painel de
+  teclas cortado em 1024x576, tela Online com instruções de desenvolvedor, LUTAR abaixo da dobra, prévia escondida, ordem do
+  menu, "Livre (PUBG)", volume sem %, grade de estatísticas, lições sem ✓ (nunca eram salvas), saque através da parede, dano
+  sofrido sem sangramento/fogo, lição nova "Primeiros passos", duelo começa em Escudeiro para quem nunca jogou, aviso do fogo
+  maior, igreja e cercas de longe, caixotes do Campo livre caindo do céu.
+- Pendentes: montante a 1,25 m pega nas pernas; seu próprio cavaleiro tapa o inimigo no corpo a corpo (câmera sobre o ombro);
+  cavalo solto no duelo/torneio; câmera atravessa a copa das árvores; sem áudio e sensação de mouse testados (headless).
