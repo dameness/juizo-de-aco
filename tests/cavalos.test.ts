@@ -383,6 +383,34 @@ describe('cavalos na partida', () => {
     m.dispose();
   });
 
+  it('duelo a cavalo bot contra bot: passam esquerda com esquerda a ~1 m, golpeiam no tempo e a luta acaba (antes: 0–1 golpe em 120 s, ninguém caía)', async () => {
+    const { Match } = await import('../src/game/match.ts');
+    const pairs = [['maceman', 'fullplate'], ['mail', 'duelist'], ['axeman', 'axeman'], ['spearman', 'mail']];
+    let ended = 0, hits = 0, crossings = 0;
+    for (let s = 0; s < pairs.length; s++) {
+      const m = await Match.create({ mode: 'duel', seed: s + 1, loadout: pairs[s][0], foe: pairs[s][1], difficulty: 'cavaleiro', ai: 'bot', map: 'tiltyard', mounted: true });
+      m.autopilot('cavaleiro');
+      const [a, b] = m.sim.knights;
+      let down = false, prevD = 1e9, falling = false;
+      for (let i = 0; i < 60 * 90 && !m.result && !down; i++) {
+        m.step(null);
+        m.pending.length = 0;
+        for (const e of m.sim.events) if (e.type === 'hit' && e.damage > 1) hits++;
+        if (m.sim.horses.some((h) => h.dead)) down = true;
+        // passagem: a distância para de cair perto do outro; os dois montados, de lado (sem trombar de frente)
+        const d = a.distanceTo(b);
+        if (d > prevD && !falling && prevD < 4 && a.mount >= 0 && b.mount >= 0) { crossings++; expect(prevD).toBeGreaterThan(0.6); falling = true; }
+        if (d < prevD) falling = false;
+        prevD = d;
+      }
+      if (m.result || down) ended++;
+      m.dispose();
+    }
+    expect(crossings).toBeGreaterThanOrEqual(pairs.length);
+    expect(hits).toBeGreaterThanOrEqual(pairs.length * 2);
+    expect(ended).toBeGreaterThanOrEqual(3);
+  }, 120_000);
+
   it('treino na liça: você e o boneco montados, sem bot', async () => {
     const { Match } = await import('../src/game/match.ts');
     const m = await Match.create({ mode: 'sandbox', seed: 6, loadout: 'duelist', foe: 'duelist', difficulty: 'cavaleiro', ai: 'guard', map: 'tiltyard', mounted: true, testProps: 0 });

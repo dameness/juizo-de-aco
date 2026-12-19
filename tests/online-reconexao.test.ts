@@ -154,7 +154,8 @@ describe('online: reconexão', () => {
       // no servidor o cavaleiro de B fica parado (sem bot): A o mata. Só muda quem decide a entrada do servidor, que
       // vai para os clientes como qualquer outra: a partida segue a mesma para todos
       room.match!.bots[bk.id] = null;
-      await until(() => bk.dead, 170000, 'A matar B');
+      // quanto o Carrasco leva para matar varia muito com o tempo da rede (13 a 170+ s nas medições): folga larga
+      await until(() => bk.dead, 330000, 'A matar B');
       const deadAt = room.step;
 
       b = new Player(url, 'Bia', guard(0));
@@ -177,7 +178,7 @@ describe('online: reconexão', () => {
     } finally {
       clearInterval(pump); a.close(); b.close(); srv.close();
     }
-  }, 300000);
+  }, 460000);
 });
 
 /** Um jogador falso da sala (sem rede). */

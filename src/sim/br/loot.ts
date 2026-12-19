@@ -120,9 +120,19 @@ export function corpseItemsInto(dead: Knight, out: Item[]): Item[] {
 
 export interface TakePlan { items: Item[]; armor: number; weapons: number; bandages: number; arrows: number; bolts: number }
 
-/** A arma de tiro ainda tem com o que atirar (flechas, virotes; o cajado não gasta munição)? */
-function rangedLoaded(e: Equipment, w: WeaponItem | null): boolean {
-  return w?.type === 'bow' ? e.arrows > 0 : w?.type === 'crossbow' ? e.bolts > 0 || !!w.loaded : w?.type === 'staff';
+/** A arma de tiro ainda tem com o que atirar (flechas, virotes; o cajado não gasta munição)? Com `items`, a munição
+ *  achada junto (no mesmo baú ou cadáver) também conta. */
+function rangedLoaded(e: Equipment, w: WeaponItem | null, items?: readonly Item[]): boolean {
+  if (w?.type === 'bow') return e.arrows > 0 || !!items?.some((it) => it.kind === 'arrows');
+  if (w?.type === 'crossbow') return e.bolts > 0 || !!w.loaded || !!items?.some((it) => it.kind === 'bolts');
+  return w?.type === 'staff';
+}
+
+/** Valor da arma na vaga do cinto: arco ou besta sem munição é só um porrete ruim e vale zero (qualquer arma de corpo a
+ *  corpo toma o lugar dela; os bots andavam com o arco vazio no lugar da segunda espada). */
+export function beltScore(e: Equipment, w: WeaponItem | null, items?: readonly Item[]): number {
+  if (!w) return 0;
+  return isRanged(w.type) && !rangedLoaded(e, w, items) ? 0 : weaponScore(w);
 }
 
 /** Em qual vaga do cinto entra a arma (mesma regra do planTake): vaga livre; a de tiro troca a do mesmo tipo;
@@ -132,7 +142,7 @@ export function weaponSlot(e: Equipment, w: WeaponItem): 0 | 1 {
   if (!s[0]) return 0;
   if (!s[1]) return 1;
   if (isRanged(w.type)) { const r = s.findIndex((x) => isRanged(x?.type)); if (r === 0 || r === 1) return r; }
-  let worst: 0 | 1 = weaponScore(s[0]) <= weaponScore(s[1]) ? 0 : 1;
+  let worst: 0 | 1 = beltScore(e, s[0]) <= beltScore(e, s[1]) ? 0 : 1;
   if (!isRanged(w.type) && isRanged(s[worst]?.type) && rangedLoaded(e, s[worst])) worst = worst === 0 ? 1 : 0;
   return worst;
 }
@@ -219,23 +229,26 @@ function planInto(k: Knight, items: Item[], plan: PlanBuf): void {
     const l = _swords.slice(0, nSw).sort((a, b) => weaponScore(b) - weaponScore(a));
     for (let i = 0; i < nSw; i++) { _swords[i] = l[i]; weaponScoreIO(l[i]); _swScore[i] = sc.v; }
   } else sortSwords(nSw);
+  // arco ou besta sem munição (nem consigo nem aqui) vale zero: a arma de corpo a corpo toma o lugar dele
   const have = _have, bowAt = _bowAt;
-  weaponScoreIO(e.swords[0]); have[0] = sc.v; bowAt[0] = isRanged(e.swords[0]?.type);
-  weaponScoreIO(e.swords[1]); have[1] = sc.v; bowAt[1] = isRanged(e.swords[1]?.type);
+  have[0] = beltScore(e, e.swords[0], items); bowAt[0] = isRanged(e.swords[0]?.type);
+  have[1] = beltScore(e, e.swords[1], items); bowAt[1] = isRanged(e.swords[1]?.type);
   // arco, besta ou cajado: uma arma de tiro só
   for (let i = 0; i < nSw; i++) {
     const w = _swords[i], ws = _swScore[i];
     const isBow = isRanged(w.type);
     let worst = have[0] <= have[1] ? 0 : 1;
     if (isBow) {
-      // a de tiro que já tem só dá lugar a uma melhor do mesmo tipo (a munição continua servindo)
+      // sem munição para ela, a arma de tiro nem entra no cinto
+      if (!rangedLoaded(e, w, items)) continue;
+      // a de tiro que já tem só dá lugar a uma melhor do mesmo tipo (a munição continua servindo); a vazia, a qualquer uma
       const r = bowAt[0] ? 0 : bowAt[1] ? 1 : -1;
       if (r >= 0) {
-        if (e.swords[r]?.type !== w.type) continue;
+        if (e.swords[r]?.type !== w.type && have[r] > 0) continue;
         worst = r;
       } else if (have[0] > 0 && have[1] > 0) continue; // nunca no lugar da única arma de corpo a corpo
       else worst = have[0] === 0 ? 0 : 1;
-    } else if (bowAt[worst] && have[1 - worst] > 0 && rangedLoaded(e, e.swords[worst])) worst = 1 - worst;
+    } else if (bowAt[worst] && have[1 - worst] > 0 && rangedLoaded(e, e.swords[worst], items)) worst = 1 - worst;
     if ((ws > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { push(plan, w); plan.weapons++; have[worst] = ws; bowAt[worst] = isBow; }
   }
   if (!e.dagger && !k.severed[B.HandR]) {
@@ -274,9 +287,7 @@ export function lootValue(k: Knight, items: Item[]): number {
     else if (it.kind === 'armor') { armorScoreIO(it); const a = sc.v; armorScoreIO(k.eq.armor[PIECES[it.piece].slot]); v += a - sc.v; }
     else {
       weaponScoreIO(it); const w = sc.v;
-      weaponScoreIO(k.eq.swords[0]); const s0 = sc.v;
-      weaponScoreIO(k.eq.swords[1]);
-      v += Math.max(0, w - Math.min(s0, sc.v)) * 0.9;
+      v += Math.max(0, w - Math.min(beltScore(k.eq, k.eq.swords[0], items), beltScore(k.eq, k.eq.swords[1], items))) * 0.9;
     }
   }
   return v;
@@ -318,6 +329,6 @@ export function autoDest(k: Knight, it: Item, src: number): number {
   if (!e.swords[0]) return L_SWORD0;
   if (!e.swords[1]) return L_SWORD0 + 1;
   const i = weaponSlot(e, it);
-  if (fromBag || weaponScore(it) > weaponScore(e.swords[i]) + 10) return L_SWORD0 + i;
+  if (fromBag || weaponScore(it) > beltScore(e, e.swords[i]) + 10) return L_SWORD0 + i;
   return bag >= 0 ? bag : L_SWORD0 + i;
 }
