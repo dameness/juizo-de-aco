@@ -566,7 +566,9 @@ export class DuelBot {
     for (const tech of TECHS) {
       if (w.type === 'dagger' && tech.kind !== 'thrust' && tech.kind !== 'kick' && tech.kind !== 'grab') continue;
       if (tech.kind === 'grab' && (riposte || k.severed[B.HandL])) continue;
-      if (tech.kind === 'mord' && (w.type === 'dagger' || riposte)) continue;
+      // mordschlag é só de espada: com maça, machado, lança ou cajado o F não troca a pegada e o bot ficava apertando F
+      // sem golpear até o plano vencer
+      if (tech.kind === 'mord' && (w.type === 'dagger' || wt.head || riposte)) continue;
       if (tech.gap && !t.eq.layersAt(tech.region).some((L) => L.gaps.includes(tech.gap!))) continue;
       let v: number;
       if (tech.kind === 'kick') {
@@ -577,8 +579,10 @@ export class DuelBot {
         v = (s.guard ? 22 : 6 + open * 14) * this.style.grab * (this.diff.grab ?? 1) * (1 + (k.weight - t.weight) * 0.5);
         if (k.stamina < 35 || t.combat.holdId >= 0) v *= 0.3;
       } else {
-        const kind = tech.kind === 'mord' ? 'blunt' : tech.kind;
-        const base = kind === 'cut' ? 30 * wt.cut * 1.45 : kind === 'thrust' ? 40 * wt.thrust * 1.35 : 24 * wt.blunt * DMG.mordschlag.mul * 1.5;
+        // maça (e cajado, arco, besta): o golpe do clique é pancada, não corte (antes valia zero e a maça só cutucava)
+        const blow = tech.kind === 'cut' && (wt.head === 'mace' || wt.head === 'staff' || wt.head === 'bow' || wt.head === 'crossbow');
+        const kind = tech.kind === 'mord' || blow ? 'blunt' : tech.kind;
+        const base = blow ? 24 * wt.blunt * 1.45 : kind === 'cut' ? 30 * wt.cut * 1.45 : kind === 'thrust' ? 40 * wt.thrust * 1.35 : 24 * wt.blunt * DMG.mordschlag.mul * 1.5;
         const th = this.through(t, tech.region, kind, tech.gap);
         const regionMul = (DMG.regions as Record<string, number>)[tech.region] ?? 1;
         v = base * th.rem * regionMul;

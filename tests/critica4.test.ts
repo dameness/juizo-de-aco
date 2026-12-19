@@ -9,6 +9,7 @@ import { computeStrike, type StrikeInput } from '../src/sim/combat/damage.ts';
 import { EXEC, executable } from '../src/sim/combat/execution.ts';
 import { B } from '../src/sim/skeleton.ts';
 import { deathText } from '../src/game/match.ts';
+import { DuelBot } from '../src/sim/ai/duelist.ts';
 
 function headHit(loadout: string, o: Partial<StrikeInput>) {
   const eq = Equipment.fromLoadout(loadout);
@@ -70,4 +71,40 @@ describe('crítica 4', () => {
     expect(deathText(d!.cause, d!.region)).toMatch(/^brasa/);
     r.sim.dispose();
   });
+
+  it('bot a pé golpeia quem passa a cavalo devagar em volta dele (antes rodeava sem golpear)', async () => {
+    const sim = await Sim.create({ seed: 5, mode: 'sandbox', world: flatWorld() });
+    const r = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'R');
+    const h = sim.addHorse({ x: 1.2, y: 0, z: 0 }, 0);
+    sim.mountHorse(r, h);
+    const b = sim.addKnight({ x: 0, y: 0, z: 12 }, Math.PI, 'maceman', 'B');
+    const bot = new DuelBot(b, 'campeao', 9);
+    const ir = neutralInput(0), ib = neutralInput(Math.PI);
+    let hits = 0;
+    for (let i = 0; i < 30 * 60; i++) {
+      ir.moveZ = 0.6; ir.yaw = i / 240;
+      bot.think(r, ib);
+      sim.step([ir, ib]);
+      for (const e of sim.events) if ((e.type === 'hit' || e.type === 'horseHit') && e.attacker === b.id) hits++;
+    }
+    expect(hits).toBeGreaterThan(2);
+    sim.dispose();
+  });
+
+  it('bot de maça golpeia de verdade (não aperta F à toa nem fica só cutucando)', async () => {
+    const r = await pair('maceman', 'fullplate', 3);
+    const bot = new DuelBot(r.a, 'campeao', 4), foeBot = new DuelBot(r.b, 'campeao', 5);
+    const ib = neutralInput(Math.PI);
+    let grip = 0, swings = 0;
+    for (let i = 0; i < 25 * 60 && !r.b.dead && !r.a.dead; i++) {
+      bot.think(r.b, r.ia); foeBot.think(r.a, ib);
+      if (r.ia.buttons & BTN.GRIP) grip++;
+      r.sim.step([r.ia, ib]);
+      for (const e of r.sim.events) if (e.type === 'swing' && e.knight === r.a.id) swings++;
+    }
+    expect(grip).toBe(0);
+    expect(swings).toBeGreaterThan(3);
+    r.sim.dispose();
+  });
 });
+
