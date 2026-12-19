@@ -145,4 +145,17 @@ describe('defesa', () => {
     expect(p.v.combat.act).toBe('none');
     p.sim.dispose();
   });
+
+  it('agarrado recarregando a besta: a recarga para (som e postura) e a besta fica descarregada', async () => {
+    const p = await pair(0.9, 'crossbowman');
+    p.v.eq.weapon!.loaded = false;
+    const ev = run(p, 40, (i) => (i >= 20 && i < 22 ? BTN.GRAB : 0), (i) => (i < 2 ? BTN.ATTACK : 0));
+    expect(ev.some((e) => e.type === 'grab' && e.ok)).toBe(true);
+    expect(p.v.combat.act).toBe('held');
+    expect(ev.some((e) => e.type === 'reload' && e.knight === p.v.id && !e.done)).toBe(true);
+    expect(ev.filter((e) => e.type === 'reload' && e.knight === p.v.id).length).toBe(2); // começou e parou
+    expect(p.v.combat.crouch).toBe(0);
+    expect(p.v.eq.weapon!.loaded).toBeFalsy();
+    p.sim.dispose();
+  });
 });

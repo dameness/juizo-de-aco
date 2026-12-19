@@ -448,8 +448,10 @@ export class Combat {
     if (this.act === 'exec') this.finishExec();
     if (this.act === 'bandage') k.host.emit({ type: 'bandage', knight: k.id, done: false });
     if (this.act === 'loot') k.host.cancelLoot?.(k);
+    if (this.act === 'reload') k.host.emit({ type: 'reload', knight: k.id, done: false });
     if (this.act === 'grab') this.grabAmt = 0;
     this.start('held', 'wind', 0);
+    this.draw = 0;
     this.buf = 0; this.bufT = 0;
     this.holdId = h.id;
     this.struggle = 0;
