@@ -117,12 +117,21 @@ class Silhouette {
   }
 }
 
+/** Aviso ao trocar a pegada (F segurado). */
+const GRIP_TOAST: Record<string, string> = {
+  normal: 'Pegada normal',
+  half: 'Meia-espada: mão esquerda na lâmina',
+  mordschlag: 'Mordschlag: segura pela lâmina, bate com o punho',
+};
+
 export class Hud {
   readonly root: HTMLDivElement;
   private self = new Silhouette('me');
   private foeSil = new Silhouette('foe');
   private els: Record<string, HTMLElement> = {};
   private toastT = 0;
+  private lastGrip = 'normal';
+  private gripWeapon = '';
   private rgKey = '';
   private visibleState = false;
   onRematch: () => void = () => {};
@@ -245,6 +254,10 @@ export class Hud {
       setText(this.els.band, me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens');
       const w = me.eq.weapon;
       const grip = me.combat.grip === 'half' ? ' · meia-espada' : me.combat.grip === 'mordschlag' ? ' · mordschlag' : '';
+      // a pegada mudou com a mesma arma na mão: aviso no meio da tela
+      const gk = `${w?.uid ?? -1}`;
+      if (gk === this.gripWeapon && me.combat.grip !== this.lastGrip && !me.dead) this.toast(GRIP_TOAST[me.combat.grip], 1.6);
+      this.gripWeapon = gk; this.lastGrip = me.combat.grip;
       const bow = me.eq.swords.some((x) => x?.type === 'bow');
       const xb = me.eq.swords.find((x) => x?.type === 'crossbow');
       const quiver = (bow ? ` · ${me.eq.arrows} flecha${me.eq.arrows === 1 ? '' : 's'}` : '')

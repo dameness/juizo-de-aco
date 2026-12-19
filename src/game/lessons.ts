@@ -154,11 +154,11 @@ export const LESSONS: LessonDef[] = [
     tip: (e, c) => e.type === 'clash' && e.blocker === c.foe.id ? 'A guarda dele pega o golpe. Chute primeiro (Q).' : null,
   },
   {
-    id: 'mordschlag', title: 'Mordschlag', goal: 'F duas vezes vira a espada pela lâmina. Acerte 2 golpes de guarda e pomo na cabeça.', keys: 'F F, depois esquerdo mirando alto', need: 2,
+    id: 'mordschlag', title: 'Mordschlag', goal: 'Segure F duas vezes (meio segundo cada) e a espada vira pela lâmina. Acerte 2 golpes de guarda e pomo na cabeça.', keys: 'segure F, segure F de novo, depois esquerdo mirando alto', need: 2,
     loadout: 'duelist', foe: 'fullplate', dist: 2.0, drive: stander(false),
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region === 'head' && c.me.combat.grip === 'mordschlag',
     tip: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region !== 'head' ? 'Pegou, mas não na cabeça. Mire mais alto.'
-      : e.type === 'hit' && e.attacker === c.me.id && e.kind !== 'blunt' ? 'Ainda com o fio. Aperte F até a espada virar.' : null,
+      : e.type === 'hit' && e.attacker === c.me.id && e.kind !== 'blunt' ? 'Ainda com o fio. Segure F até a espada virar.' : null,
   },
   {
     id: 'agarrar', title: 'Agarrar', goal: 'Agarrar vence a guarda. C agarra; segurando, o esquerdo derruba. Derrube 2 vezes.', keys: 'C, depois esquerdo', need: 2,

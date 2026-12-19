@@ -658,3 +658,18 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
 - **Otimização (medida em software, sem GPU real):** tochas e brilhos num lote só, terreno distante em uma malha, pele/acabamento/latão de cada cavaleiro em uma malha, cavalo em ~7 peças (eram ~50), efeitos vazios não desenham, HUD só toca o DOM quando o valor muda, minimapa a 20 Hz, F3 só monta texto aberto. Draw calls: BR Baixo 102→70, duelo Baixo 134→108, duelo montado Baixo 272→93, vila com painel de saque 365→269. JS de render por quadro caiu ~25–35%. Sim igual (mesmos hashes), 201→174 KB/passo. Scripts `prof-cenas.ts` e `prof-draws.ts`.
 - **Preset:** primeira vez começa em Baixo; a escolha em Opções fica no localStorage e volta ao reabrir. Se o jogo baixar sozinho por lentidão, sempre avisa, e só grava o mais baixo se o jogador nunca escolheu. Testes em `preset.test.ts`.
 - **Bolsa:** itens na bolsa pesam 75% (`bagLoad` em `data/loot.json`) e entram no peso que já afeta corrida, fôlego, rolamento e levantar; teto de peso 1,2→1,5 (armadura vestida sozinha não passa de ~1,07). O painel mostra "Peso · bolsa · −x% na corrida". Flechas/virotes sem arco/besta podem ser carregados arrastando, mas não entram no pegar automático (E, duplo clique, bots) e mostram "sem arco". Ação recusada vira evento `invFail` com motivo: o painel mostra "Bolsa cheia", "Não cabe aí", "Longe demais" etc. e pisca o espaço em vermelho. Nomes quebram em duas linhas e o cursor sobre o item mostra tudo, comparando com o que você veste.
+
+## 19/12 tarde: pegada no F segurado, adaga firme no golpe
+- "Espada longa invertida": o F trocava a pegada num toque (meia-espada, depois mordschlag, a espada segurada pela lâmina)
+  e no PUBG o F é pegar. Agora a pegada só troca com F segurado meio segundo (`GRIP_HOLD`, só no teclado do jogador:
+  bots, treino e testes seguem com o botão), com aviso no meio da tela; painel diz "segure: …", lição do mordschlag idem.
+- Medição de cada arma a pé e montada (parada, correndo, guarda, golpes, golpe andando): nenhuma vira sozinha; a adaga
+  virava no armado do corte porque a mão pedia até 150° de giro além do antebraço (o pulso físico gira ~12°). A sobra do
+  giro da mão da adaga fica em 20° (`distributeTwist` maxHandTwist): quadros fora do pedido caíram de ~140 para ~60 em
+  10 s de golpes. Tentativa geral (escolher o lado do cotovelo pelo limite do pulso) ajudou umas armas e piorou a lança e
+  a espada longa; ficou de fora. 329 testes.
+- Adaga (2ª parte): perto de meia volta o giro pedido do antebraço pulava de +85° para -85° e a adaga rodava na mão;
+  com o giro da mão limitado (só a adaga) ele fica do lado em que já está. Quadros fora do pedido em 10 s de golpes:
+  ~140 → ~60 → ~40. Nas outras armas essa regra piorava (ficou só na adaga).
+- Lança a cavalo: parado, a passo e a trote vai em pé ao lado da coxa direita; no galope, deitada sob o braço com a ponta
+  à frente e um pouco para a esquerda (medido: ~horizontal). Antes ia na guarda baixa, atravessada de lado.

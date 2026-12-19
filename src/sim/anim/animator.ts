@@ -44,6 +44,8 @@ export interface AnimInput {
   leftHandOffset: number;
   /** cajado: o fantasma dobra o pulso direito só até onde a junta física deixa (senão o cajado vira na mão) */
   tightWrist: boolean;
+  /** giro máximo que sobra para a mão da arma depois do antebraço (rad; 0 = sem limite). Adaga: ver distributeTwist */
+  handTwistMax: number;
   /** besta: a mão segura a coronha por baixo, dedos para cima (a besta vai girada 180° em X na mão; ver handSwordShape) */
   gripFlip: boolean;
   /** da empunhadura à ponta (m); 0 = sem lâmina. A ponta do fantasma nunca desce para dentro do chão */
@@ -91,7 +93,7 @@ export interface AnimInput {
 export function newAnimInput(): AnimInput {
   return {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
-    sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
+    sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
     grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1,
   };
@@ -386,7 +388,7 @@ function solveArm(a: AnimInput, pose: Pose, wp: WorldPose, side: 'R' | 'L', grip
   solveTwoBone(wp.pos[ua], _w, UPPER_ARM_LEN, FOREARM_LEN, _pole, 1, _tb, bend);
   if (a.grip !== 'mordschlag' && fitWrist(handRot, _tb.lower, cosWrist)) { vCopy(bend, _bend0); wristFrom(handRot); solveTwoBone(wp.pos[ua], _w, UPPER_ARM_LEN, FOREARM_LEN, _pole, 1, _tb, bend); }
   toLocal(pose.rot[ua], chestR, _tb.upper);
-  distributeTwist(_tb.lower, handRot, 85 * DEG, pose.rot[ha], side === 'R' ? a.twistR : a.twistL, TWIST_STEP);
+  distributeTwist(_tb.lower, handRot, 85 * DEG, pose.rot[ha], side === 'R' ? a.twistR : a.twistL, TWIST_STEP, side === 'R' && !a.bowLeft ? a.handTwistMax : 0);
   toLocal(pose.rot[fa], _tb.upper, _tb.lower);
 }
 

@@ -41,6 +41,12 @@ const RUN_DAGGER: SwordPose = swordPose(v3(-0.23, -0.28, 0.2), v3(0.06, 0.45, 0.
 /** Correndo com arma de duas mãos: as duas mãos no cabo junto ao quadril direito, a lâmina em pé e um pouco à frente
  *  (como quem carrega a arma), em vez de apontada para a frente feito lança. */
 const RUN_2H: SwordPose = swordPose(v3(-0.16, -0.3, 0.24), v3(-0.06, 0.78, 0.62), v3(0, -0.62, 0.78));
+/** Lança a cavalo, em repouso: em pé ao lado da coxa direita, a ponta para cima e um pouco à frente (antes ia na
+ *  guarda baixa de duas mãos, de lado, atravessada na frente do cavalo). */
+const LANCE_REST: SwordPose = swordPose(v3(-0.2, -0.26, 0.22), v3(-0.08, 0.95, 0.3), v3(0, -0.3, 0.95));
+/** Lança a cavalo no galope: deitada sob o braço, a ponta à frente e um pouco para a esquerda (por cima do pescoço);
+ *  um pouco erguida aqui porque no galope o cavaleiro se curva para a frente. */
+const LANCE_COUCH: SwordPose = swordPose(v3(-0.16, -0.2, 0.2), v3(0.12, 0.36, 0.93), v3(0, -0.93, 0.36));
 /** Arco correndo: na mão esquerda, baixo, ao lado do corpo. */
 const RUN_BOW: SwordPose = swordPose(v3(-0.22, -0.34, 0.1), v3(-0.12, 0.7, 0.7), v3(0, -1, 0));
 /** Saque na troca de arma: de onde a mão traz a arma nova (cinto do lado direito; as de duas mãos, do ombro). */
@@ -1084,6 +1090,7 @@ export class Combat {
     if (this.grip === 'half') return HALF_GUARD;
     if (this.grip === 'mordschlag') return MORD_GUARD;
     const ty = k.eq.weapon?.type;
+    if (k.mount >= 0 && ty === 'spear' && !this.guard) return k.anim.sprint ? LANCE_COUCH : LANCE_REST;
     if (k.anim.sprint) return this.bow ? RUN_BOW : this.xbow ? XBOW_IDLE : this.staff ? STAFF_IDLE : ty === 'dagger' ? RUN_DAGGER : k.twoHanded() ? RUN_2H : RUN_1H;
     if (!this.guard) return this.bow ? BOW_IDLE : this.xbow ? XBOW_IDLE : this.staff ? STAFF_IDLE : ty === 'dagger' ? IDLE_DAGGER : ty === 'mace' ? IDLE_MACE : k.twoHanded() ? GUARD_IDLE : IDLE_1H;
     let h: 'high' | 'mid' | 'low' = input.pitch > 0.3 ? 'high' : input.pitch < -0.3 ? 'low' : 'mid';

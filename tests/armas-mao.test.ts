@@ -78,6 +78,22 @@ describe('arma na mão', () => {
     expect(b.worst).toBeLessThan(90);
   }, 120_000);
 
+  it('adaga golpeando: a mão não pede giro que o pulso não faz (antes ~70 quadros de 300 com a adaga virada)', async () => {
+    const sim = await Sim.create({ seed: 3, mode: 'sandbox', world: flatWorld() });
+    const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'gambeson', 'A');
+    let off = 0;
+    for (let i = 0; i < 360; i++) {
+      const inp = neutralInput(0);
+      if (i % 70 < 30) inp.buttons |= BTN.ATTACK;
+      if (i % 70 > 40 && i % 70 < 46) inp.buttons |= BTN.THRUST;
+      inp.pitch = Math.sin(i * 0.05) * 0.6;
+      sim.step([inp]);
+      if (i >= 60 && bladeDev(k) > 60) off++;
+    }
+    sim.dispose();
+    expect(off).toBeLessThan(40);
+  }, 60_000);
+
   it('a cavalo, trocar de arma mantém a arma na mão', async () => {
     const sim = await Sim.create({ seed: 4, mode: 'sandbox', world: flatWorld() });
     const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'gambeson', 'A');

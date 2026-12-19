@@ -81,10 +81,15 @@ export function newTwoBone(): TwoBoneResult { return { upper: q4(), lower: q4(),
  * Distribui o twist (pronação) entre antebraço e mão: o antebraço gira em torno do próprio eixo para que a mão
  * precise só de swing. Altera `lower` no lugar e devolve a rotação local da mão.
  */
-export function distributeTwist(lower: Q4, hand: Q4, maxTwist: number, outHandLocal: Q4, prev?: { tw: number }, maxStep = Infinity): Q4 {
+export function distributeTwist(lower: Q4, hand: Q4, maxTwist: number, outHandLocal: Q4, prev?: { tw: number }, maxStep = Infinity, maxHandTwist = 0): Q4 {
   qMul(_rel, qConj(_qInv, lower), hand);
   qNorm(_rel, _rel);
-  let tw = clamp(qTwistAngle(_rel, Y_AXIS), -maxTwist, maxTwist);
+  let tw = qTwistAngle(_rel, Y_AXIS);
+  // com o giro da mão limitado (adaga): perto de meia volta o giro pedido pula de +180° para -180°; fica do lado em que
+  // o antebraço já está (senão ele varria de +85° a -85° em poucos quadros e a adaga rodava na mão). Nas outras armas
+  // a mão cobre a sobra e trocar de lado ali sai melhor.
+  if (maxHandTwist > 0 && prev && prev.tw === prev.tw) { if (tw - prev.tw > Math.PI) tw -= 2 * Math.PI; else if (tw - prev.tw < -Math.PI) tw += 2 * Math.PI; }
+  tw = clamp(tw, -maxTwist, maxTwist);
   // continuidade: quando a mão pede ~180° de giro, o limite pulava de +max para -max num quadro (o antebraço dava meia
   // volta e a arma aparecia invertida na mão). Com histórico, o antebraço gira até lá aos poucos; a mão cobre o resto.
   if (prev) {
@@ -95,7 +100,17 @@ export function distributeTwist(lower: Q4, hand: Q4, maxTwist: number, outHandLo
   qMul(lower, lower, _tw);
   qNorm(lower, lower);
   qMul(outHandLocal, qConj(_qInv, lower), hand);
-  return qNorm(outHandLocal, outHandLocal);
+  qNorm(outHandLocal, outHandLocal);
+  // giro que sobra para a mão (maxHandTwist > 0): o pulso físico gira só ~12°. Pedindo mais (até 150° no armado da
+  // adaga) o corpo não acompanhava, o antebraço virava de uma vez para o outro lado e a adaga aparecia invertida. Corta
+  // o excesso: a mão fica um pouco fora do pedido, mas o corpo segue o fantasma sem dar volta.
+  const ht = maxHandTwist;
+  if (ht > 0) {
+    const rest = qTwistAngle(outHandLocal, Y_AXIS);
+    const cut = rest > ht ? rest - ht : rest < -ht ? rest + ht : 0;
+    if (cut) { qFromAxisAngle(_tw, 0, 1, 0, -cut); qMul(outHandLocal, outHandLocal, _tw); qNorm(outHandLocal, outHandLocal); }
+  }
+  return outHandLocal;
 }
 
 /** Rotação de mão a partir da direção da lâmina (+Z local) e da direção do fio verdadeiro (-Y local). */
