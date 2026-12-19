@@ -9,6 +9,7 @@ import { surfaceAt, waterDepth } from '../src/sim/world/surface.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { v3 } from '../src/sim/math.ts';
 import { Obstacles } from '../src/sim/world/obstacles.ts';
+import type { StaticBox } from '../src/sim/world/types.ts';
 
 function hashWorld(w: ReturnType<typeof valleyWorld>): number {
   let h = 2166136261;
@@ -18,6 +19,21 @@ function hashWorld(w: ReturnType<typeof valleyWorld>): number {
   for (const t of w.trees!) { mix(t.x); mix(t.z); mix(t.kind); }
   for (const l of w.lights) { mix(l.pos.x); mix(l.pos.z); }
   return h >>> 0;
+}
+
+/** As duas caixas (giradas só em y) se cruzam no plano? */
+function boxesOverlap(a: StaticBox, b: StaticBox): boolean {
+  const corners = (s: StaticBox) => {
+    const y = 2 * Math.atan2(s.rot.y, s.rot.w), c = Math.cos(y), sn = Math.sin(y);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [s.pos.x + i * s.half.x * c + j * s.half.z * sn, s.pos.z - i * s.half.x * sn + j * s.half.z * c]);
+  };
+  const A = corners(a), Bc = corners(b);
+  for (const P of [A, Bc]) for (let i = 0; i < 4; i++) {
+    const nx = -(P[(i + 1) % 4][1] - P[i][1]), nz = P[(i + 1) % 4][0] - P[i][0];
+    const pa = A.map(([x, z]) => x * nx + z * nz), pb = Bc.map(([x, z]) => x * nx + z * nz);
+    if (Math.max(...pa) < Math.min(...pb) - 1e-6 || Math.max(...pb) < Math.min(...pa) - 1e-6) return false;
+  }
+  return true;
 }
 
 describe('mundo (vale)', () => {
@@ -122,4 +138,29 @@ describe('mundo (vale)', () => {
     expect(encl.length).toBeGreaterThanOrEqual(4); // pátio, igreja, dois campos
     for (const e of encl) for (const g of [e.gateOut, e.gateIn]) expect(obs.blocked(g.x, g.z, heightAt(t, g.x, g.z), 0.4)).toBe(false);
   });
+  it('várias seeds: casas fora da praça e do rio, saque solto fora das paredes, nascimentos secos e livres', () => {
+    // seeds em que antes casa caía em cima da forca/igreja, barril dentro de casa ou cavaleiro nascia no rio
+    for (const seed of [2, 3, 6, 8, 13]) {
+      const w = valleyWorld(seed), t = w.terrain!, obs = new Obstacles(w);
+      const solid = w.statics.filter((s) => !s.noCollide);
+      const plaza = solid.filter((s) => ['church', 'belfry', 'gallows', 'platform'].includes(s.tag));
+      for (const h of solid.filter((s) => s.tag === 'house')) {
+        for (const p of plaza) expect(boxesOverlap(h, p), `seed ${seed}: casa em ${h.pos.x.toFixed(0)},${h.pos.z.toFixed(0)} na ${p.tag}`).toBe(false);
+        expect(waterDepth(w, h.pos.x, heightAt(t, h.pos.x, h.pos.z), h.pos.z)).toBe(0);
+      }
+      for (const a of solid.filter((s) => ['cart', 'barrel', 'crate'].includes(s.tag)))
+        for (const b of solid) if (b !== a && b.tag !== 'floor' && Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) < 30)
+          expect(boxesOverlap(a, b), `seed ${seed}: ${a.tag} em ${a.pos.x.toFixed(0)},${a.pos.z.toFixed(0)} dentro de ${b.tag}`).toBe(false);
+      for (const l of w.loot!) {
+        const y = heightAt(t, l.reach.x, l.reach.z);
+        expect(obs.blocked(l.reach.x, l.reach.z, y, 0.3), `seed ${seed}: ${l.kind} sem lugar para alcançar`).toBe(false);
+        expect(waterDepth(w, l.reach.x, y, l.reach.z)).toBe(0);
+      }
+      for (const sp of w.spawns) {
+        expect(Math.abs(sp.pos.z - riverZ(sp.pos.x, seed)), `seed ${seed}: nasce no rio`).toBeGreaterThan(12);
+        expect(obs.blocked(sp.pos.x, sp.pos.z, sp.pos.y, 0.5)).toBe(false);
+        for (const tr of w.trees!) expect(Math.hypot(tr.x - sp.pos.x, tr.z - sp.pos.z)).toBeGreaterThan(1);
+      }
+    }
+  }, 60_000);
 });

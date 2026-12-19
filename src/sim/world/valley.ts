@@ -151,6 +151,18 @@ export function valleyWorld(seed = 1): WorldDef {
     }
     loot.push({ pos: v3(x, y, z), yaw, kind, reach: { x: rx, z: rz } });
   };
+  /** O círculo (x, z, rad) está livre de construções e de outros recipientes de saque? */
+  const clear = (x: number, z: number, rad: number) => {
+    for (const s of S) {
+      if (s.noCollide || s.tag === 'floor') continue;
+      const dx = x - s.pos.x, dz = z - s.pos.z;
+      if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
+      const yaw = 2 * DM.atan2(s.rot.y, s.rot.w), c = DM.cos(yaw), sn = DM.sin(yaw);
+      const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      if (Math.abs(lx) < s.half.x + rad && Math.abs(lz) < s.half.z + rad) return false;
+    }
+    return loot.every((l) => DM.hypot(l.pos.x - x, l.pos.z - z) > rad + 1.2 && DM.hypot(l.reach.x - x, l.reach.z - z) > rad + 0.6);
+  };
 
   // ---------- castelo em ruínas (pátio com muralhas quebradas e a torre final) ----------
   const C = VALLEY.castle, cy = H(C.x, C.z);
@@ -170,14 +182,17 @@ export function valleyWorld(seed = 1): WorldDef {
   ];
   for (const [x, z, yaw, kind, rx, rz] of cl) lootBox(C.x + x, C.z + z, yaw, kind, C.x + rx, C.z + rz);
   enclosures.push({ x: C.x, z: C.z, yaw: 0, hx: W, hz: D, gateOut: { x: C.x + 1, z: C.z - D - 3.5 }, gateIn: { x: C.x + 1, z: C.z - D + 3 } });
+  const BRAZIERS = [[-6, 4], [6, -4]] as const;
   for (let i = 0; i < 9; i++) {
     const x = C.x + rng.range(-W + 2, W - 2), z = C.z + rng.range(-D + 2, D - 2);
     if (DM.hypot(x - C.x, z - C.z) < 5) continue;
     const hx = rng.range(0.4, 1.1), hy = rng.range(0.2, 0.6), hz = rng.range(0.3, 0.8), ry = rng.range(0, 3);
     if (cl.some(([lx, lz, , , rx, rz]) => DM.hypot(C.x + lx - x, C.z + lz - z) < 3 || DM.hypot(C.x + rx - x, C.z + rz - z) < 2.5)) continue;
+    // entulho solto: não entra nas muralhas, nas torres, em outro entulho nem no braseiro
+    if (!clear(x, z, DM.hypot(hx, hz)) || BRAZIERS.some(([bx, bz]) => DM.hypot(C.x + bx - x, C.z + bz - z) < DM.hypot(hx, hz) + 0.6)) continue;
     onGround(x, z, hx, hy, hz, 'stone', 'rubble', ry);
   }
-  for (const [x, z] of [[-6, 4], [6, -4]]) {
+  for (const [x, z] of BRAZIERS) {
     onGround(C.x + x, C.z + z, 0.3, 0.45, 0.3, 'metal', 'brazier');
     lights.push({ pos: v3(C.x + x, H(C.x + x, C.z + z) + 1.15, C.z + z), color: 0xff7a2a, intensity: 38, range: 13, kind: 'brazier', above: 1.15 });
   }
@@ -188,12 +203,30 @@ export function valleyWorld(seed = 1): WorldDef {
   // ---------- vila queimada ----------
   const V = VALLEY.village;
   const houses: { x: number; z: number; yaw: number; w: number; d: number; burning: boolean }[] = [];
+  // igreja (com a torre) e forca ocupam o meio da praça: círculos que as casas não podem invadir
+  const CH_YAW = 0.3, CH = { x: V.x + 4, z: V.z + 8 };
+  const [chx, chz] = local(CH.x, CH.z, CH_YAW, 0, 2.3);
+  const GAL = { x: V.x - 6, z: V.z - 10 };
+  const plaza = [{ x: chx, z: chz, r: 12.5 }, { x: GAL.x, z: GAL.z, r: 3.2 }];
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2 + rng.range(-0.2, 0.2);
-    let r = rng.range(22, 52);
-    // nada de casa dentro do rio (o vale menor deixa o rio mais perto da vila)
-    while (r > 18 && Math.abs(V.z + DM.sin(a) * r - riverZ(V.x + DM.cos(a) * r, seed)) < 17) r -= 3;
-    houses.push({ x: V.x + DM.cos(a) * r, z: V.z + DM.sin(a) * r, yaw: DM.atan2(-DM.cos(a), -DM.sin(a)) + rng.range(-0.3, 0.3), w: rng.range(3, 4.5), d: rng.range(4, 6), burning: rng.chance(0.55) });
+    const r0 = rng.range(22, 52);
+    const yawJ = rng.range(-0.3, 0.3), w = rng.range(3, 4.5), d = rng.range(4, 6), burning = rng.chance(0.55);
+    const hr = DM.hypot(w, d);
+    // nada de casa no rio (nem a porta, onde se alcança a arca), na igreja, na forca ou em cima de outra casa
+    const ok = (r: number) => {
+      const x = V.x + DM.cos(a) * r, z = V.z + DM.sin(a) * r;
+      if (Math.abs(z - riverZ(x, seed)) < 13 + hr) return false;
+      if (plaza.some((p) => DM.hypot(x - p.x, z - p.z) < p.r + hr)) return false;
+      return houses.every((o) => DM.hypot(x - o.x, z - o.z) > hr + DM.hypot(o.w, o.d) - 1);
+    };
+    let r = -1;
+    for (let k = 0; k < 14 && r < 0; k++) {
+      const c = r0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3;
+      if (c >= 18 && c <= 58 && ok(c)) r = c;
+    }
+    if (r < 0) continue;
+    houses.push({ x: V.x + DM.cos(a) * r, z: V.z + DM.sin(a) * r, yaw: DM.atan2(-DM.cos(a), -DM.sin(a)) + yawJ, w, d, burning });
   }
   for (const h of houses) {
     const y0 = ground(h.x, h.z, h.w, h.d, h.yaw);
@@ -219,7 +252,7 @@ export function valleyWorld(seed = 1): WorldDef {
   }
   // igreja com torre e forca na praça
   {
-    const yaw = 0.3, cx = V.x + 4, cz = V.z + 8, y0 = ground(cx, cz, 5, 9, yaw);
+    const yaw = CH_YAW, cx = CH.x, cz = CH.z, y0 = ground(cx, cz, 5, 9, yaw);
     const seg = (lx: number, lz: number, hx: number, hy: number, hz: number, tag = 'church') => { const [x, z] = local(cx, cz, yaw, lx, lz); put(x, y0, z, hx, hy, hz, 'stone', tag, yaw); };
     seg(0, 9, 5, 3.5, 0.35); seg(-5, 0, 0.35, 3.5, 9); seg(5, 0, 0.35, 3.5, 9); seg(-3, -9, 2, 3.5, 0.35); seg(3, -9, 2, 3.5, 0.35);
     seg(0, 11.5, 2.2, 8, 2.2, 'belfry');
@@ -231,23 +264,33 @@ export function valleyWorld(seed = 1): WorldDef {
     lights.push({ pos: v3(lx, y0 + 0.8, lz), color: 0xff6a20, intensity: 60, range: 16, kind: 'fire', size: 2.6, above: 0.8 });
   }
   {
-    const gx = V.x - 6, gz = V.z - 10, y0 = H(gx, gz);
+    const gx = GAL.x, gz = GAL.z, y0 = H(gx, gz);
     put(gx - 1.5, y0, gz, 0.12, 1.6, 0.12, 'wood', 'gallows'); put(gx + 1.5, y0, gz, 0.12, 1.6, 0.12, 'wood', 'gallows');
     S.push({ pos: v3(gx, y0 + 3.1, gz), half: v3(1.75, 0.1, 0.1), rot: q4(), mat: 'wood', tag: 'gallows' });
     put(gx, y0, gz, 2, 0.3, 1.2, 'wood', 'platform');
   }
-  for (let i = 0; i < 10; i++) {
+  // barris, caixotes e carroças soltos pela vila: nunca dentro de uma casa, da igreja, da forca ou do rio, nem
+  // em cima de outro saque, e com o lado de onde se alcança livre (antes uns nasciam enfiados nas paredes)
+  for (let i = 0, placed = 0; i < 24 && placed < 10; i++) {
     const a = rng.range(0, Math.PI * 2), r = rng.range(8, 58), x = V.x + DM.cos(a) * r, z = V.z + DM.sin(a) * r;
-    if (Math.abs(z - riverZ(x, seed)) < 9) continue;
-    const k = rng.int(3);
+    const k = rng.int(3), yaw = rng.range(0, 3);
+    if (Math.abs(z - riverZ(x, seed)) < 13) continue;
     const tv = DM.atan2(V.x - x, V.z - z);
     if (k === 0) {
-      const yaw = rng.range(0, 3);
-      onGround(x, z, 1.3, 0.55, 0.7, 'wood', 'cart', yaw);
       const [rx, rz] = local(x, z, yaw, 0, 1.5);
+      if (!clear(x, z, 1.5) || !clear(rx, rz, 0.5)) continue;
+      onGround(x, z, 1.3, 0.55, 0.7, 'wood', 'cart', yaw);
       lootBox(x, z, yaw, 'cart', rx, rz, false);
-    } else if (k === 1) { onGround(x, z, 0.4, 0.5, 0.4, 'wood', 'barrel'); lootBox(x, z, 0, 'barrel', x + DM.sin(tv) * 1.1, z + DM.cos(tv) * 1.1, false); }
-    else { const yaw = rng.range(0, 3); onGround(x, z, 0.45, 0.4, 0.45, 'wood', 'crate', yaw); lootBox(x, z, yaw, 'barrel', x + DM.sin(tv) * 1.2, z + DM.cos(tv) * 1.2, false); }
+    } else if (k === 1) {
+      const rx = x + DM.sin(tv) * 1.1, rz = z + DM.cos(tv) * 1.1;
+      if (!clear(x, z, 0.6) || !clear(rx, rz, 0.5)) continue;
+      onGround(x, z, 0.4, 0.5, 0.4, 'wood', 'barrel'); lootBox(x, z, 0, 'barrel', rx, rz, false);
+    } else {
+      const rx = x + DM.sin(tv) * 1.2, rz = z + DM.cos(tv) * 1.2;
+      if (!clear(x, z, 0.65) || !clear(rx, rz, 0.5)) continue;
+      onGround(x, z, 0.45, 0.4, 0.45, 'wood', 'crate', yaw); lootBox(x, z, yaw, 'barrel', rx, rz, false);
+    }
+    placed++;
   }
 
   // ---------- campos cercados ----------
@@ -300,6 +343,8 @@ export function valleyWorld(seed = 1): WorldDef {
     const x = p0.x + tx * t + (tz / len) * 5.5 * side, z = p0.z + tz * t - (tx / len) * 5.5 * side;
     if (Math.abs(z - riverZ(x, seed)) < 14 || slopeAt(terrain, x, z) > 0.35) continue;
     if (DM.hypot(x - C.x, z - C.z) < 40 || DM.hypot(x - V.x, z - V.z) < 60) continue;
+    // nem em cima das cercas dos campos (a estrada do sul passa entre eles)
+    if (!clear(x, z, 1.6)) continue;
     const tv = DM.atan2(p0.x + tx * t - x, p0.z + tz * t - z);
     if (lrng.chance(0.5)) {
       const yaw = DM.atan2(tx, tz) + Math.PI / 2 + lrng.range(-0.3, 0.3);
@@ -348,9 +393,15 @@ export function valleyWorld(seed = 1): WorldDef {
   ];
   const spawns: WorldDef['spawns'] = [];
   for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + 0.1;
-    let x = DM.cos(a) * 268, z = DM.sin(a) * 268;
-    for (let k = 0; k < 8 && slopeAt(terrain, x, z) > 0.5; k++) { x *= 0.96; z *= 0.96; }
+    // um lugar no anel da borda; se cair no rio (o 16º caía na margem em quase metade das seeds), num tronco ou
+    // numa encosta íngreme, desliza ao longo do anel até achar chão bom
+    let x = 0, z = 0;
+    for (let tries = 0; tries < 9; tries++) {
+      const a = (i / 16) * Math.PI * 2 + 0.1 + (tries % 2 ? 1 : -1) * Math.ceil(tries / 2) * 0.03;
+      x = DM.cos(a) * 268; z = DM.sin(a) * 268;
+      for (let k = 0; k < 8 && slopeAt(terrain, x, z) > 0.5; k++) { x *= 0.96; z *= 0.96; }
+      if (Math.abs(z - riverZ(x, seed)) > 14 && slopeAt(terrain, x, z) <= 0.5 && trees.every((t) => DM.hypot(t.x - x, t.z - z) > 1.5) && clear(x, z, 1)) break;
+    }
     spawns.push({ pos: v3(x, H(x, z), z), yaw: DM.atan2(-x, -z) });
   }
   const duelSpawns = [{ pos: v3(C.x, cy + 0.2, C.z - 3.2), yaw: 0 }, { pos: v3(C.x, cy + 0.2, C.z + 3.2), yaw: Math.PI }];
