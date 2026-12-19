@@ -21,8 +21,8 @@ export const HORSE = {
   /** altura da sela e recuo dela em relação ao centro */
   saddleY: 1.32, saddleZ: -0.12,
   hp: 190,
-  /** galope gasta fôlego; sem fôlego só trota */
-  gallopCost: 7, regen: 13,
+  /** galope gasta fôlego; sem fôlego (≤ winded) só trota até recuperar unwinded */
+  gallopCost: 7, regen: 13, winded: 4, unwinded: 15,
   /** acima disso atropela quem estiver na frente */
   trample: 4.0,
   rearDur: 1.25, rearCost: 16,
@@ -30,6 +30,8 @@ export const HORSE = {
   mountDur: 0.55,
   /** distância para montar com E */
   mountRange: 2.4,
+  /** do centro até o focinho e até a garupa (o corpo não entra no muro) */
+  nose: 1.25, rump: 1.0,
 };
 
 /** comprimento da passada (m) por andamento: a fase da passada anda velocidade/passada (o render casa as patas com isso) */
@@ -47,7 +49,7 @@ export interface HorseHost {
   horseStrike(h: Horse, v: Knight, speed: number, dir: V3, power: number): void;
 }
 
-const _f = v3(), _d = v3();
+const _f = v3(), _d = v3(), _r0 = v3(), _r1 = v3();
 
 export class Horse {
   readonly id: number;
@@ -60,6 +62,8 @@ export class Horse {
   speed = 0;
   hp = HORSE.hp;
   stamina = 100;
+  /** esgotou o fôlego no galope e ainda não recuperou o bastante para galopar de novo */
+  winded = false;
   rider = -1;
   state: HorseState = 'stand';
   stateT = 0;
@@ -180,7 +184,10 @@ export class Horse {
       const mx = clamp(input.moveX, -1, 1), mz = clamp(input.moveZ, -1, 1);
       const wx = sy * mz - cy * mx, wz = cy * mz + sy * mx;
       const mag = Math.min(1, DM.hypot(wx, wz));
-      const gallop = !!(input.buttons & BTN.SPRINT) && h.stamina > 4;
+      // sem fôlego: só volta a galopar depois de recuperar um pouco (senão fica no vai-e-vem trote/galope no fim da barra)
+      if (h.stamina <= HORSE.winded) h.winded = true;
+      else if (h.stamina >= HORSE.unwinded) h.winded = false;
+      const gallop = !!(input.buttons & BTN.SPRINT) && !h.winded;
       const trot = !!(input.buttons & BTN.JOG);
       const top = gallop ? HORSE.gallop : trot ? HORSE.trot : HORSE.walk;
       if (mag > 0.2) {
@@ -206,8 +213,12 @@ export class Horse {
     h.yaw = wrapAngle(h.yaw + h.yawRate * DT);
     // inclina na curva
     h.lean = approach(h.lean, clamp(-h.yawRate * h.speed * 0.035, -0.22, 0.22), 1.5 * DT);
+    // a cápsula é um cilindro em pé no meio do corpo: sem isso a cabeça e a garupa entram no muro
+    let mv = h.speed;
+    if (mv > 0.01) mv = Math.min(mv, Math.max(0, h.wallDist(1, HORSE.nose + mv * DT + 0.1) - HORSE.nose) / DT);
+    else if (mv < -0.01) mv = Math.max(mv, -Math.max(0, h.wallDist(-1, HORSE.rump - mv * DT + 0.1) - HORSE.rump) / DT);
     const f = h.fwd(_f);
-    h.vel.x = f.x * h.speed; h.vel.z = f.z * h.speed;
+    h.vel.x = f.x * mv; h.vel.z = f.z * mv;
     if (h.onGround) h.vel.y = Math.min(0, h.vel.y); else h.vel.y += GRAVITY * DT;
     const J = h.host.phys.J, ph = h.host.phys;
     h.tmpVec.Set(h.vel.x, h.vel.y, h.vel.z);
@@ -244,6 +255,18 @@ export class Horse {
   }
   private prevButtons = 0;
 
+  /** Distância até um muro (superfície quase vertical: duas alturas batem juntas; encosta não conta) à frente
+   *  (dir 1) ou atrás (dir −1), até `max`. Infinity se livre. */
+  private wallDist(dir: number, max: number): number {
+    const f = this.fwd(_f), ph = this.host.phys;
+    vSet(_r1, f.x * dir * max, 0, f.z * dir * max);
+    const a = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + 1.0, this.pos.z), _r1);
+    if (a < 0) return Infinity;
+    const b = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + 1.55, this.pos.z), _r1);
+    if (b < 0 || Math.abs(a - b) * max > 0.35) return Infinity;
+    return Math.min(a, b) * max;
+  }
+
   startRear(byRider: boolean) {
     if (this.dead) return;
     this.state = 'rear'; this.stateT = 0; this.rearHit = false;
@@ -257,6 +280,9 @@ export class Horse {
     const fx = this.pos.x + f.x * 1.25, fz = this.pos.z + f.z * 1.25;
     for (const k of this.host.knights) {
       if (k.dead || k.id === this.rider || k.mount >= 0) continue;
+      // as patas de quem monta poupam os aliados dele
+      const r = this.rider >= 0 ? this.host.knights[this.rider] : null;
+      if ((r && k.isAlly(r)) || k.invulnerable) continue; // aliados, e a cambalhota escapa do coice
       const dx = k.pos.x - fx, dz = k.pos.z - fz;
       if (dx * dx + dz * dz > 1.15 * 1.15 || Math.abs(k.pos.y - this.pos.y) > 1.2) continue;
       vSet(_d, f.x, -0.3, f.z);
@@ -285,7 +311,8 @@ export class Horse {
       const { d, s } = this.segDist(k.pos.x, k.pos.z);
       const r = 0.36 + 0.3;
       if (d > r) continue;
-      if (this.speed > HORSE.trample && s > 0.55 && k.state !== 'down' && !this.trampled.has(k.id) && !k.isAlly(rider)) {
+      // quem rola na hora certa (invulnerável) escapa do atropelo; só é empurrado
+      if (this.speed > HORSE.trample && s > 0.55 && k.state !== 'down' && !k.invulnerable && !this.trampled.has(k.id) && !k.isAlly(rider)) {
         this.trampled.set(k.id, 1.2);
         // joga para a frente e para o lado de onde estava
         const side = (k.pos.x - this.pos.x) * f.z - (k.pos.z - this.pos.z) * f.x;
@@ -335,15 +362,47 @@ export class Horse {
 
   die(rng: Rng) {
     if (this.dead) return;
+    const sp = this.speed;
     this.state = 'dead'; this.stateT = 0; this.hp = 0; this.speed *= 0.3;
     this.fallSide = rng.next() < 0.5 ? -1 : 1;
     this.host.emit({ type: 'horse', horse: this.id, what: 'death', pos: vCopy(v3(), this.pos), speed: 0 });
+    this.throwRider(sp);
   }
 
-  /** Lado de descer (esquerda do cavalo) no chão. */
-  sideGround(out: V3): V3 {
-    const f = this.fwd(_f);
-    return vSet(out, this.pos.x + f.z * 1.0, this.pos.y + 0.05, this.pos.z - f.x * 1.0);
+  /** Cavalo morreu com alguém na sela: quem estava montado é jogado para o lado contrário da queda (e para a
+   *  frente, com o embalo); quem só subia volta para o chão; quem já descia termina de descer. */
+  private throwRider(speed: number) {
+    const r = this.rider >= 0 ? this.host.knights[this.rider] : null;
+    if (!r || r.dead || r.mount !== this.id) return;
+    if (r.mountDir < 0) return;
+    if (r.mountDir > 0) { r.mountDir = -1; return; }
+    const f = this.fwd(_f), s = -this.fallSide;
+    const sp = Math.max(0, speed);
+    vSet(_d, f.z * s + f.x * sp * 0.12, 0, -f.x * s + f.z * sp * 0.12);
+    const l = DM.hypot(_d.x, _d.z) || 1;
+    r.thrown(vSet(_d, _d.x / l, 0, _d.z / l), 1.6 + sp * 0.35);
+  }
+
+  /** Onde descer: pela esquerda do cavalo; com muro (ou árvore) ali, pela direita; senão por trás. Pé no chão de
+   *  lá (encosta). Devolve false se não houver lado livre (quem monta fica na sela). */
+  sideGround(out: V3): boolean {
+    const f = this.fwd(_f), ph = this.host.phys;
+    const sides = [[f.z, -f.x, 1.0], [-f.z, f.x, 1.0], [-f.x, -f.z, 1.9]];
+    for (const [dx, dz, d] of sides) {
+      // caminho do corpo até o ponto, na altura da canela e do peito, com folga do raio da cápsula
+      const reach = d + 0.38;
+      let blocked = false;
+      for (const y of [0.35, 1.1]) {
+        if (ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + y, this.pos.z), vSet(_r1, dx * reach, 0, dz * reach)) >= 0) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      const x = this.pos.x + dx * d, z = this.pos.z + dz * d;
+      const gy = ph.groundHeight(x, z, this.pos.y + 1.2, this.pos.y - 9);
+      if (gy < this.pos.y - 1.2) continue; // barranco
+      vSet(out, x, gy + 0.05, z);
+      return true;
+    }
+    return false;
   }
 
   dispose() {
