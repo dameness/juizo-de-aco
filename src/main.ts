@@ -853,7 +853,7 @@ async function boot() {
   let lastBlur = '';
   /** Efeitos de tela do jogador: zumbido do golpe no elmo (visão turva), vida baixa, flash vermelho. */
   const screenFx = (dt: number, p: Knight | null) => {
-    const ring = p ? Math.min(1, p.ring / 2.5) : 0;
+    const ring = p && !p.dead ? Math.min(1, p.ring / 2.5) : 0; // o morto não baixa o zumbido na sim: a tela ficava turva
     const low = !p || p.dead ? 0 : Math.max(0, 1 - p.hp / 40);
     redFlash = Math.max(0, redFlash - dt * 2.2);
     gfx.fx.blur = ring;
@@ -945,7 +945,7 @@ async function boot() {
   const bowM = { x: 0, y: 0, z: 0 }, bowAng = { yaw: 0, pitch: 0 };
   const aimHit: AimHit = { t: 0, knight: null, onTarget: false };
   let menuYaw = 2.4, menuSnap = true;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && params.get('view') === 'wall');
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     if (loading || !match) return;
@@ -960,6 +960,7 @@ async function boot() {
     views.fx.update(fdt);
     views.gore.update(fdt, sim, gfx.camera.quaternion);
     screenFx(dt, scene === 'menu' ? null : p);
+    views.kv.noTrails = !!replay;
     views.kv.sync(sim, alpha);
     views.arrows.sync(sim, alpha);
     views.fx.syncEmbers(sim, alpha, fdt);
@@ -1011,7 +1012,12 @@ async function boot() {
       orbit.target.copy(mid); orbit.target.y = Math.max(mid.y, views.ground(mid.x, mid.z) + 0.9);
       orbit.yaw = replay.yaw + u * 0.7; orbit.pitch = 0.16 + u * 0.1; orbit.dist = 3.4 + u * 0.8;
       orbit.update();
-    } else if (cine.active && (fxFrozen || cine.update(dt * loop.timeScale, sim, gfx.camera))) { /* câmera da execução */ }
+      // perto de muro, casa ou encosta: a câmera não entra no cenário
+      if (tp.keepClear(orbit.target, gfx.camera.position)) gfx.camera.lookAt(orbit.target);
+    } else if (cine.active && (fxFrozen || cine.update(dt * loop.timeScale, sim, gfx.camera))) {
+      // câmera da execução: idem
+      if (!fxFrozen && tp.keepClear(cine.center, gfx.camera.position)) { gfx.camera.lookAt(cine.center); cine.focus = gfx.camera.position.distanceTo(cine.center); }
+    }
     else if (scene === 'bench') {
       benchT += dt;
       if (sim.world.terrain) benchPath(benchT / (benchSeconds + 2));
@@ -1067,7 +1073,10 @@ async function boot() {
       orbit.update();
       const cg = views.ground(gfx.camera.position.x, gfx.camera.position.z) + 0.6;
       if (gfx.camera.position.y < cg) { gfx.camera.position.y = cg; gfx.camera.lookAt(orbit.target); }
-    } else if (useOrbit() || !camK) orbit.update();
+    } else if (useOrbit() || !camK) {
+      orbit.update();
+      if (shot && params.has('clear') && tp.keepClear(orbit.target, gfx.camera.position)) gfx.camera.lookAt(orbit.target);
+    }
     else {
       if (input.zoom) { tp.zoomBy(input.zoom); input.zoom = 0; }
       const pel = views.kv.bonePos(camK.id, B.Pelvis);
@@ -1303,6 +1312,7 @@ async function boot() {
     views.update(gfx.camera, sw.rain, sw.wind, m, fdt, t);
     gfx.camera.getWorldDirection(camFwd);
     camUp.set(0, 1, 0).applyQuaternion(gfx.camera.quaternion);
+    if (audio) audio.paused = loop.paused;
     audio?.update(dt, { position: gfx.camera.position, forward: camFwd, up: camUp }, sim, scene === 'menu' ? null : p);
     views.wv.syncProps(sim, alpha);
     gfx.render();
@@ -1456,6 +1466,8 @@ async function boot() {
       const c = player.body.pos[B.Chest];
       orbit.target.set(c.x, c.y, c.z); orbit.yaw = player.yaw + Number(params.get('oy') ?? 0); orbit.pitch = Number(params.get('op') ?? 0.1); orbit.dist = Number(params.get('od') ?? 2.4);
       orbit.update();
+      // clear: como a câmera do replay/execução, sem entrar no cenário
+      if (params.has('clear') && tp.keepClear(orbit.target, gfx.camera.position)) gfx.camera.lookAt(orbit.target);
     }
   }
   if (shot === 'times' && player) {
@@ -1543,6 +1555,15 @@ async function boot() {
       orbit.target.set(wx, views.ground(wx, wz) + 6, wz);
       orbit.yaw = Math.atan2(-dx / d, -dz / d) + Number(params.get('dy') ?? 0.5); orbit.pitch = 0.1; orbit.dist = 40;
     }
+    if (params.has('rack')) {
+      // armeiro n (ou baú com kind=chest) de perto, de frente
+      const kind = params.get('kind') ?? 'rack';
+      const cs = sim.br!.containers.filter((c) => c.kind === kind), c = cs[Number(params.get('rack')) % Math.max(1, cs.length)];
+      if (c) {
+        orbit.target.set(c.pos.x, views.ground(c.pos.x, c.pos.z) + 0.8, c.pos.z);
+        orbit.yaw = c.yaw + Number(params.get('oy') ?? 0.3); orbit.pitch = Number(params.get('op') ?? 0.12); orbit.dist = Number(params.get('od') ?? 2.8);
+      }
+    }
   }
   if (shot === 'cavalo' && player && player.mount >= 0) {
     // cavalo do jogador visto de lado: look=N escolhe a pelagem, gait=0..3 (parado, passo, trote, galope)
@@ -1566,11 +1587,32 @@ async function boot() {
     if (params.has('op')) orbit.pitch = Number(params.get('op'));
     if (params.has('od')) orbit.dist = Number(params.get('od'));
   }
+  if (shot === 'corre' && player) {
+    // cavaleiro da classe correndo (gait 0..3 como no cavalo) para o lado `dir` (rad, relativo ao rumo inicial);
+    // atk=s golpe solto s segundos antes do quadro; draw segura o clique (arco, besta, cajado); câmera em volta (oy relativo)
+    const gait = Number(params.get('gait') ?? 3), yaw = player.yaw + Number(params.get('dir') ?? 1.57);
+    const inp = ins[player.id];
+    const n = 60 * Number(params.get('at') ?? 1.6), atk = params.has('atk') ? n - Math.round(60 * Number(params.get('atk'))) : -9;
+    for (let i = 0; i < n; i++) {
+      inp.yaw = yaw; inp.moveZ = gait > 0 ? 1 : 0; inp.pitch = Number(params.get('pitch') ?? 0);
+      inp.buttons = (gait >= 3 ? BTN.SPRINT | BTN.JOG : gait === 2 ? BTN.JOG : 0) | (i >= atk && i < atk + 3 ? BTN.ATTACK : 0)
+        | (params.has('draw') && i > 20 ? BTN.ATTACK : 0) | (params.has('block') ? BTN.GUARD : 0);
+      sim.step(ins);
+      gore.onEvents(sim.events, gfx.camera.position, player.id, i / 60);
+      fx.onEvents(sim.events); fx.update(1 / 60);
+      sim.events = [];
+    }
+    const c = player.body.pos[B.Pelvis];
+    orbit.target.set(c.x, c.y + Number(params.get('oh') ?? 0.15), c.z);
+    orbit.yaw = player.yaw + Number(params.get('oy') ?? Math.PI / 2); orbit.pitch = Number(params.get('op') ?? 0.08); orbit.dist = Number(params.get('od') ?? 3.4);
+    orbit.update();
+    fxFrozen = true;
+  }
   if (shot === 'castelo' || shot === 'menu') {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre';
   loop.start();
 }
 

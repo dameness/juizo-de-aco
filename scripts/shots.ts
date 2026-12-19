@@ -75,6 +75,37 @@ export const SCENES: Record<string, string> = {
   torneio: 'scene=duel&shot=torneio&champion=juiz&loadout=duelist&seed=3',
   // batalha em times 6×6 na esplanada, as linhas já se encontrando
   times: 'scene=team&shot=times&size=6&loadout=fullplate&seed=4',
+  // cada classe correndo de lado (gait 3 = correndo, 2 = trote): armas na mão, saia/manto entre as pernas
+  'corre-duelist': 'scene=sandbox&shot=corre&loadout=duelist&gait=3',
+  'corre-fullplate': 'scene=sandbox&shot=corre&loadout=fullplate&gait=3',
+  'corre-mail': 'scene=sandbox&shot=corre&loadout=mail&gait=3',
+  'corre-brute': 'scene=sandbox&shot=corre&loadout=brute&gait=3',
+  'corre-axeman': 'scene=sandbox&shot=corre&loadout=axeman&gait=3',
+  'corre-maceman': 'scene=sandbox&shot=corre&loadout=maceman&gait=3',
+  'corre-spearman': 'scene=sandbox&shot=corre&loadout=spearman&gait=3',
+  'corre-archer': 'scene=sandbox&shot=corre&loadout=archer&gait=3',
+  'corre-crossbowman': 'scene=sandbox&shot=corre&loadout=crossbowman&gait=3',
+  'corre-sorcerer': 'scene=sandbox&shot=corre&loadout=sorcerer&gait=3',
+  'corre-gambeson': 'scene=sandbox&shot=corre&loadout=gambeson&gait=3',
+  'corre-sorcerer-frente': 'scene=sandbox&shot=corre&loadout=sorcerer&gait=3&oy=0.3&od=3',
+  'corre-sorcerer-trote': 'scene=sandbox&shot=corre&loadout=sorcerer&gait=2&oy=1.2',
+  // montado com cada arma: arco, besta, lança, cajado, montante (galope de lado)
+  'montado-archer': 'shot=cavalo&loadout=archer&look=3&gait=3&seed=2&od=4.2',
+  'montado-crossbowman': 'shot=cavalo&loadout=crossbowman&look=3&gait=3&seed=2&od=4.2',
+  'montado-spearman': 'shot=cavalo&loadout=spearman&look=3&gait=3&seed=2&od=4.2',
+  'montado-sorcerer': 'shot=cavalo&loadout=sorcerer&look=3&gait=3&seed=2&od=4.2',
+  'montado-brute': 'shot=cavalo&loadout=brute&look=3&gait=3&seed=2&od=4.2',
+  'montado-axeman': 'shot=cavalo&loadout=axeman&look=3&gait=3&seed=2&od=4.2',
+  'montado-sorcerer-34': 'shot=cavalo&loadout=sorcerer&look=6&gait=2&seed=2&dy=-0.7&od=3.6',
+  'montado-spearman-perna': 'shot=cavalo&loadout=spearman&look=3&gait=0&seed=2&od=2.8&oh=-0.3',
+  // câmera de cinema (replay/execução) atrás do muro do pátio: com clear ela fica do lado de dentro
+  'cine-muro': 'scene=duel&shot=duelo&loadout=duelist&foe=mail&diff=campeao&seed=3&min=4&cam=orbit&od=30&op=0.15&clear',
+  // HUD do BR em 1280×720 com você vivo, no meio dos outros
+  'hud-br': 'shot=br&seed=4&at=70',
+  // armeiros do BR de perto: armas de ponta para baixo (lança, besta, montante)
+  'armeiro-0': 'shot=br&seed=4&at=0.5&rack=0&view=wall',
+  'armeiro-1': 'shot=br&seed=4&at=0.5&rack=1&view=wall',
+  'armeiro-lanca': 'shot=br&seed=1&at=0.5&rack=0&view=wall',
   // F5: o vale
   vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25',
   'vila-chamas': 'scene=vale&shot=vale&ox=145&oz=-22&oh=1&oy=2.2&op=0.16&od=30&wx=0.55',
@@ -97,7 +128,7 @@ try {
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;
-        await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
+        await page.screenshot({ path: file, type: 'jpeg', quality: 82, timeout: 120_000 }); // máquina carregada: o SwiftShader demora a entregar o quadro
         const bad = errors.filter((e) => !/popErrorScope/.test(e));
         console.log(`${file}  ${((Date.now() - t0) / 1000).toFixed(1)} s  ${bad.length ? 'ERROS: ' + bad.join(' | ') : 'sem erros'}`);
         if (bad.length) failed++;

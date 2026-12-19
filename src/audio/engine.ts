@@ -43,7 +43,7 @@ export class AudioEngine {
   private readonly listenerPos = { x: 0, y: 0, z: 0 };
   private loops = new Map<string, { src: AudioBufferSourceNode; g: GainNode; pan?: PannerNode }>();
   /** sons em laço que duram uma ação de um cavaleiro (manivela da besta, bandagem): param quando a ação acaba */
-  private acts: { knight: number; act: string; src: AudioBufferSourceNode; g: GainNode; pan: PannerNode }[] = [];
+  private acts: { knight: number; act: string; src: AudioBufferSourceNode; g: GainNode; pan: PannerNode; gain: number }[] = [];
   private ambT = { crow: 12, bell: 40 };
   private areaT = 0;
   private acoustic: Acoustic;
@@ -52,6 +52,8 @@ export class AudioEngine {
   maxSfx: number;
   /** chuva (0..1) para o laço de chuva */
   rain = 0;
+  /** jogo pausado: a sim parou, então manivela, bandagem e zumbido (que só acabam com a ação) ficam mudos */
+  paused = false;
   volume = 0.8;
 
   constructor(world: WorldDef, quality: 'low' | 'high') {
@@ -331,7 +333,7 @@ export class AudioEngine {
     const s = ctx.createGain(); s.gain.value = 0.15; pan.connect(s); s.connect(this.wetIn);
     src.onended = () => { src.disconnect(); g.disconnect(); pan.disconnect(); s.disconnect(); };
     src.start();
-    this.acts.push({ knight: k.id, act, src, g, pan });
+    this.acts.push({ knight: k.id, act, src, g, pan, gain });
   }
 
   private stopAct(a: AudioEngine['acts'][number]) {
@@ -386,10 +388,11 @@ export class AudioEngine {
     for (const a of [...this.acts]) {
       const k = sim.knights[a.knight];
       if (!k || k.dead || k.combat.act !== a.act) this.stopAct(a);
-      else this.setPos(a.pan, k.body.pos[B.HandR]);
+      else { this.setPos(a.pan, k.body.pos[B.HandR]); a.g.gain.setTargetAtTime(this.paused ? 0 : a.gain, now, 0.03); }
     }
     // zumbido: golpe no elmo abafa o mundo e apita
-    const ring = player ? Math.min(1, player.ring / 2.5) : 0;
+    // morto o zumbido não conta mais (a sim para de baixá-lo no morto: apitava até o fim da partida)
+    const ring = player && !player.dead && !this.paused ? Math.min(1, player.ring / 2.5) : 0;
     this.lowpass.frequency.setTargetAtTime(ring > 0.01 ? 20000 * Math.pow(700 / 20000, ring) : 20000, now, 0.05);
     if (ring > 0.01 && !this.tin) {
       const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();

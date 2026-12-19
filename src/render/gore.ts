@@ -332,7 +332,7 @@ class ScreenBlood {
 }
 
 interface Jet { knight: number; bone: number; t: number; deathT: number }
-interface Pool { idx: number; x: number; z: number; y: number; vol: number }
+interface Pool { idx: number; x: number; z: number; y: number; vol: number; nx: number; ny: number; nz: number }
 
 // ---------------- orquestra ----------------
 export class Gore {
@@ -496,14 +496,18 @@ export class Gore {
       let pool = this.poolOf.get(k.id);
       if (pool && Math.hypot(pool.x - x, pool.z - z) > 0.45) { this.poolOf.delete(k.id); pool = undefined; }
       if (!pool) {
-        pool = { idx: this.pools.next, x, z, y: this.groundAt(x, z), vol: 0 };
+        // piso, ponte ou mesa embaixo do corpo (caixa do cenário) vale mais que o terreno escondido sob ela
+        const top = this.topUnder(x, z, Math.min(c.y, pel.y) + 0.1);
+        const n = top === null ? this.groundN(x, z, 0.7) : _up;
+        pool = { idx: this.pools.next, x, z, y: top ?? this.groundAt(x, z), vol: 0, nx: n.x, ny: n.y, nz: n.z };
         this.pools.next = (this.pools.next + 1) % this.pools.n;
         this.poolOf.set(k.id, pool);
       }
       const flow = Math.min(k.bleed, 12) * (k.dead ? 0.6 : 1);
       pool.vol = Math.min(1, pool.vol + flow * dt / 140);
       const size = 0.25 + Math.sqrt(pool.vol) * 1.5;
-      this.pools.set(pool.idx, { x: pool.x, y: pool.y, z: pool.z }, _up, size, 3, (k.id * 1.7) % 6.28, Math.min(1, 0.4 + pool.vol * 2));
+      _poolN.x = pool.nx; _poolN.y = pool.ny; _poolN.z = pool.nz;
+      this.pools.set(pool.idx, { x: pool.x, y: pool.y, z: pool.z }, _poolN, size, 3, (k.id * 1.7) % 6.28, Math.min(1, 0.4 + pool.vol * 2));
     }
   }
 
@@ -527,7 +531,7 @@ export class Gore {
         D.vel[j] *= d; D.vel[j + 1] *= d; D.vel[j + 2] *= d;
         D.pos[j] += D.vel[j] * dt; D.pos[j + 1] += D.vel[j + 1] * dt; D.pos[j + 2] += D.vel[j + 2] * dt;
         let hitN: P3 | null = null;
-        if (D.pos[j + 1] <= gy + 0.01) { D.pos[j + 1] = gy + 0.005; hitN = _up; }
+        if (D.pos[j + 1] <= gy + 0.01) { D.pos[j + 1] = gy + 0.005; hitN = D.mark[i] > 0 ? this.groundN(D.pos[j], D.pos[j + 2], 0.25) : _up; }
         else hitN = this.boxHit(D.pos, j);
         if (hitN) {
           D.vel[j] = D.vel[j + 1] = D.vel[j + 2] = 0;
@@ -546,6 +550,32 @@ export class Gore {
     }
     if (any) D.mesh.instanceMatrix.needsUpdate = true;
     this.markBudget = Math.min(30, this.markBudget + dt * 60);
+  }
+
+  /** Normal do terreno em (x, z) por diferenças finitas (raio e): o decalque deita na encosta em vez de flutuar/afundar. */
+  private groundN(x: number, z: number, e: number): P3 {
+    const gx = (this.groundAt(x + e, z) - this.groundAt(x - e, z)) / (2 * e), gz = (this.groundAt(x, z + e) - this.groundAt(x, z - e)) / (2 * e);
+    const l = Math.hypot(gx, 1, gz);
+    _gN.x = -gx / l; _gN.y = 1 / l; _gN.z = -gz / l;
+    return _gN;
+  }
+
+  /** Topo da caixa do cenário (de pé) mais alta embaixo de (x, z) que não passa de maxY; null se só há terreno. */
+  private topUnder(x: number, z: number, maxY: number): number | null {
+    let best: number | null = null;
+    const g = this.groundAt(x, z);
+    for (const b of this.boxes) {
+      const dx = x - b.c.x, dz = z - b.c.z;
+      if (dx * dx + dz * dz > b.r * b.r) continue;
+      _l.set(0, 1, 0).applyQuaternion(b.q);
+      if (_l.y < 0.95) continue; // caixa inclinada: o topo não é plano
+      const top = b.c.y + b.h.y;
+      if (top > maxY || top <= g + 0.02 || (best !== null && top <= best)) continue;
+      _l.set(dx, 0, dz).applyQuaternion(b.qi);
+      if (Math.abs(_l.x) > b.h.x || Math.abs(_l.z) > b.h.z) continue;
+      best = top;
+    }
+    return best;
   }
 
   /** Gota dentro de uma caixa do cenário: devolve a normal da face mais próxima e põe a gota na superfície. */
@@ -581,3 +611,4 @@ const _nOut = new THREE.Vector3(), _s = new THREE.Vector3(), _upV = new THREE.Ve
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _up: P3 = { x: 0, y: 1, z: 0 };
+const _gN: P3 = { x: 0, y: 1, z: 0 }, _poolN: P3 = { x: 0, y: 1, z: 0 };

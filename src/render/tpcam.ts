@@ -54,6 +54,29 @@ export class ThirdPersonCam {
   }
 
   /**
+   * Câmeras de cinema (replay, execução): puxa `cam` para perto de `look` se parede, prop ou chão ficar no meio,
+   * e mantém acima do terreno. Devolve true se mexeu (quem chama olha de novo para o alvo).
+   */
+  keepClear(look: THREE.Vector3, cam: THREE.Vector3): boolean {
+    let moved = false;
+    if (this.colliders.length) {
+      _dir.subVectors(cam, look);
+      const len = _dir.length();
+      if (len > 0.35) {
+        _dir.multiplyScalar(1 / len);
+        this.ray.set(look, _dir);
+        this.ray.near = 0.25; this.ray.far = len + 0.2;
+        const hit = this.ray.intersectObjects(this.colliders, true)[0];
+        this.ray.near = 0;
+        if (hit) { cam.copy(look).addScaledVector(_dir, Math.max(0.35, hit.distance - 0.25)); moved = true; }
+      }
+    }
+    const gy = this.groundAt(cam.x, cam.z) + 0.3;
+    if (cam.y < gy) { cam.y = gy; moved = true; }
+    return moved;
+  }
+
+  /**
    * @param focus ponto do jogador (peito, interpolado)
    * @param lockPos alvo travado (peito) ou null
    */

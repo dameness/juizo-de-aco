@@ -14,7 +14,8 @@ export class CineCam {
   private side = 1;
   private wide = false;
   private yaw0 = 0;
-  private readonly center = new THREE.Vector3();
+  /** ponto para onde a câmera olha (entre o executor e o alvo) */
+  readonly center = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
   private readonly pos = new THREE.Vector3();
   /** distância de foco (DOF no Ultra) */

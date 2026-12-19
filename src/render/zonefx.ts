@@ -184,8 +184,9 @@ export class BodyFire {
     m.positionNode = vec3(a.x, a.y, a.z).add((this.uRight as any).mul(positionLocal.x.mul(float(0.32).mul(float(1).sub(u.mul(0.6)))))).add((this.uUp as any).mul(positionLocal.y.mul(float(0.5).mul(float(1).sub(u.mul(0.5))))));
     const p = uv().sub(0.5).mul(vec2(2, 2));
     const shape = float(1).sub(smoothstep(0.1, 1, p.length()));
-    m.colorNode = mix(vec3(1.0, 0.7, 0.3).mul(2.4), vec3(0.9, 0.15, 0.02), u);
-    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.9);
+    // laranja como a muralha: o branco-creme de antes, somado em camadas, virava "fantasmas" brancos sobre o corpo
+    m.colorNode = mix(vec3(1.0, 0.48, 0.13).mul(1.5), vec3(0.85, 0.13, 0.02), u);
+    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.7);
     m.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, this.n);
     this.mesh.frustumCulled = false;

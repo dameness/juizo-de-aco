@@ -182,7 +182,7 @@ export class Hud {
       this.els.hpFill.style.width = `${Math.max(0, me.hp)}%`;
       this.els.stFill.style.width = `${me.stamina}%`;
       this.els.st.classList.toggle('low', me.stamina < 22 || me.combat.guardBreak > 0);
-      this.els.hp.classList.toggle('low', me.hp < 35);
+      this.els.hp.classList.toggle('low', me.hp < 35 && !me.dead);
       // fôlego do cavalo, embaixo do do cavaleiro, só montado
       const horse = me.mount >= 0 ? me.host.horses?.[me.mount] : undefined;
       this.els.hst.classList.toggle('hidden', !horse);
@@ -197,7 +197,7 @@ export class Hud {
         this.els.essFill.style.width = `${(me.eq.essence / SPELL.max) * 100}%`;
         this.els.ess.classList.toggle('low', me.eq.essence < SPELL.ember.cost);
       }
-      const b = me.bleed;
+      const b = me.dead ? 0 : me.bleed; // morto: o corpo ainda "sangra" na sim, mas o aviso não serve mais
       this.els.bleed.textContent = b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '';
       this.els.bleed.classList.toggle('pulse', b > 1);
       this.els.band.textContent = me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens';
@@ -343,6 +343,8 @@ export class Hud {
     el.style.transform = `translate(${t.x.toFixed(0)}px, ${t.y.toFixed(0)}px)`;
     this.els['th-arc'].style.transform = `rotate(${ang}deg)`;
     this.els['th-ring'].style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+    // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
+    this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
     // o anel que fecha é o aviso de aparar: diz isso com todas as letras
     this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA' : win ? 'Dir: aparar' : 'Dir quando fechar';
   }
