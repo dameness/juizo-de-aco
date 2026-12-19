@@ -7,7 +7,8 @@ import { DuelBot } from '../src/sim/ai/duelist.ts';
 // O online só funciona se a sim do cliente der exatamente o mesmo passo que a do servidor. Aqui o "servidor" roda
 // a partida com bots no lugar dos humanos (entradas variadas: arco, armas de haste, agarrão, execução) e dois
 // "clientes" só recebem as entradas quantizadas: os três hashes têm de bater em todos os passos.
-const CASES = [['duel', 'archer', 'spearman'], ['duel', 'axeman', 'maceman'], ['team', 'archer', 'brute'], ['br', 'archer', 'duelist']] as const;
+const CASES = [['duel', 'archer', 'spearman'], ['duel', 'axeman', 'maceman'], ['team', 'archer', 'brute'], ['br', 'archer', 'duelist'],
+  ['duel', 'crossbowman', 'sorcerer'], ['team', 'sorcerer', 'crossbowman'], ['br', 'sorcerer', 'crossbowman']] as const;
 
 describe('online: determinismo com as armas novas', () => {
   for (const [mode, a, b] of CASES) {
@@ -21,16 +22,27 @@ describe('online: determinismo com as armas novas', () => {
       const c2 = await Match.create({ ...cfg, me: 1 });
       srv.seatKnights.forEach((k, i) => { if (k) srv.bots[k.id] = new DuelBot(k, 'campeao', 5 + i); });
       let bad = -1;
+      const seen = new Set<string>();
       for (let s = 0; s < 1500 && bad < 0; s++) {
         const used: WireInput[] = [];
         srv.step(null, (mm) => { for (const f of mm.inputs) { const w = encodeInput(f); decodeInput(w, f); used.push(w); } });
         c1.stepNet(used.map((w) => decodeInput(w)));
         c2.stepNet(used.map((w) => decodeInput(w)));
+        for (const e of srv.pending) {
+          if (e.type === 'arrowShot') seen.add(e.ember ? 'brasa' : e.bolt ? 'virote' : 'flecha');
+          if (e.type === 'cast') seen.add(e.spell);
+        }
+        srv.pending.length = 0;
         const h = simHash(srv.sim);
         if (simHash(c1.sim) !== h || simHash(c2.sim) !== h) bad = s;
       }
       expect(bad).toBe(-1);
       expect(srv.sim.tick).toBe(1500);
+      // as armas de longe dispararam de verdade (senão o teste não cobre o que diz)
+      const has = (n: string) => mode === 'duel' && [a as string, b as string].includes(n);
+      if (has('archer')) expect(seen.has('flecha')).toBe(true);
+      if (has('crossbowman')) expect(seen.has('virote')).toBe(true);
+      if (has('sorcerer')) expect(seen.has('brasa')).toBe(true);
       srv.dispose(); c1.dispose(); c2.dispose();
     }, 120000);
   }
