@@ -130,8 +130,7 @@ export class Fx {
   setLight(scene: THREE.Scene, on: boolean) { if (on) scene.add(this.flash); else this.flash.removeFromParent(); }
 
   dispose() {
-    this.sparks.mesh.removeFromParent(); this.sparks.mesh.geometry.dispose();
-    this.drops.mesh.removeFromParent(); this.drops.mesh.geometry.dispose();
+    for (const m of [this.sparks.mesh, this.drops.mesh]) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     this.flash.removeFromParent();
     for (const m of [this.emberCore, this.emberHalo]) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     for (const w of this.waves) w.mesh.removeFromParent();

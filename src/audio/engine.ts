@@ -5,6 +5,7 @@ import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import { B } from '../sim/skeleton.ts';
+import { BOLT } from '../sim/data.ts';
 import type { WorldDef } from '../sim/world/types.ts';
 import { synthSfx, SFX_KINDS, SFX_SR, LOOPS, type SfxKind } from './sfx.ts';
 import { ACTORS, synthVoice, type VoiceCat } from './voice.ts';
@@ -41,6 +42,8 @@ export class AudioEngine {
   /** onde está o ouvinte (câmera) no último quadro */
   private readonly listenerPos = { x: 0, y: 0, z: 0 };
   private loops = new Map<string, { src: AudioBufferSourceNode; g: GainNode; pan?: PannerNode }>();
+  /** sons em laço que duram uma ação de um cavaleiro (manivela da besta, bandagem): param quando a ação acaba */
+  private acts: { knight: number; act: string; src: AudioBufferSourceNode; g: GainNode; pan: PannerNode }[] = [];
   private ambT = { crow: 12, bell: 40 };
   private areaT = 0;
   private acoustic: Acoustic;
@@ -88,6 +91,7 @@ export class AudioEngine {
     this.world = world;
     for (const v of this.voices) { try { v.src.stop(); } catch { /* já parou */ } }
     this.voices.length = 0;
+    for (const a of [...this.acts]) this.stopAct(a);
     if (!this.ctx) { this.acoustic = world.acoustic; return; }
     for (const [key, l] of this.loops) {
       if (!key.startsWith('fire')) continue;
@@ -313,6 +317,30 @@ export class AudioEngine {
     this.voices = this.voices.filter((x) => x !== v);
   }
 
+  /** Laço que acompanha a mão de um cavaleiro enquanto ele faz `act` (o update para quando a ação acaba). */
+  private actLoop(k: Knight, act: string, kind: SfxKind, gain: number, rate = 1) {
+    const ctx = this.ctx!;
+    if (this.acts.some((a) => a.knight === k.id && a.act === act)) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.sfxBuffer(kind);
+    src.loop = true;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain(); g.gain.value = gain;
+    const pan = this.makePanner(k.body.pos[B.HandR], 1.6, true);
+    src.connect(g); g.connect(pan); pan.connect(this.dry);
+    const s = ctx.createGain(); s.gain.value = 0.15; pan.connect(s); s.connect(this.wetIn);
+    src.onended = () => { src.disconnect(); g.disconnect(); pan.disconnect(); s.disconnect(); };
+    src.start();
+    this.acts.push({ knight: k.id, act, src, g, pan });
+  }
+
+  private stopAct(a: AudioEngine['acts'][number]) {
+    const t = this.ctx!.currentTime;
+    a.g.gain.setTargetAtTime(0, t, 0.03);
+    try { a.src.stop(t + 0.15); } catch { /* já parou */ }
+    this.acts = this.acts.filter((x) => x !== a);
+  }
+
   // ---------------- ambiente ----------------
   private loop(key: string, kind: SfxKind, gain: number, pos?: P3) {
     const ctx = this.ctx!;
@@ -354,6 +382,12 @@ export class AudioEngine {
       const k = sim.knights[v.knight];
       if (k) this.setPos(v.pan, k.body.pos[k.severed[B.Head] ? B.Chest : B.Head]);
     }
+    // laços de ação: seguem a mão; param quando a ação acaba, foi interrompida ou o cavaleiro morreu
+    for (const a of [...this.acts]) {
+      const k = sim.knights[a.knight];
+      if (!k || k.dead || k.combat.act !== a.act) this.stopAct(a);
+      else this.setPos(a.pan, k.body.pos[B.HandR]);
+    }
     // zumbido: golpe no elmo abafa o mundo e apita
     const ring = player ? Math.min(1, player.ring / 2.5) : 0;
     this.lowpass.frequency.setTargetAtTime(ring > 0.01 ? 20000 * Math.pow(700 / 20000, ring) : 20000, now, 0.05);
@@ -366,7 +400,11 @@ export class AudioEngine {
     }
     if (this.tin) {
       this.tin.g.gain.setTargetAtTime(ring * 0.045, now, 0.05);
-      if (ring <= 0.01) { const t = this.tin; t.o1.stop(now + 0.3); t.o2.stop(now + 0.3); this.tin = null; }
+      if (ring <= 0.01) {
+        const t = this.tin;
+        t.o1.onended = () => { t.o1.disconnect(); t.o2.disconnect(); t.g.disconnect(); };
+        t.o1.stop(now + 0.3); t.o2.stop(now + 0.3); this.tin = null;
+      }
     }
     // reverb pela área onde está a câmera (pedra no castelo, abafado na floresta, aberto nos campos)
     this.areaT -= dt;
@@ -505,6 +543,21 @@ export class AudioEngine {
           else if (e.what === 'wall') this.sfx('stepWood', e.pos, 0.75, { rate: 1.2, send: 0.3 });
           else if (e.what === 'ground') this.sfx('stepMud', e.pos, 0.45, { rate: 1.4, send: 0.1 });
           break;
+        case 'reload': {
+          // besta: a manivela estala enquanto arma; no fim, o trinquete prende a corda
+          const k = sim.knights[e.knight];
+          if (!k) break;
+          if (!e.done && k.combat.act === 'reload') this.actLoop(k, 'reload', 'ratchet', 0.45, Math.min(1.6, Math.max(0.7, BOLT.reloadSec / Math.max(0.1, k.combat.dur))));
+          else if (e.done) this.sfx('clank', k.body.pos[B.HandR], 0.5, { rate: 1.6, send: 0.15 });
+          break;
+        }
+        case 'bandage': {
+          const k = sim.knights[e.knight];
+          if (!k) break;
+          if (!e.done && k.combat.act === 'bandage') this.actLoop(k, 'bandage', 'cloth', 0.5);
+          else if (e.done) this.sfx('mail', k.body.pos[B.Chest], 0.2, { rate: 0.6 });
+          break;
+        }
         case 'arrowPickup': { const k = sim.knights[e.knight]; if (k) this.sfx('stepWood', k.body.pos[B.HandR], 0.25, { rate: 1.6 }); break; }
         case 'horseHit': this.sfx(e.kind === 'blunt' ? 'bone' : e.kind === 'thrust' ? 'stab' : 'flesh', e.pos, Math.min(1, 0.4 + e.damage / 40), { send: 0.15 }); break;
         case 'mount': { const k = sim.knights[e.knight]; if (k) this.sfx(e.thrown ? 'fall' : 'clank', k.pos, e.thrown ? 0.8 : 0.35, { send: 0.3 }); break; }

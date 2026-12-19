@@ -361,7 +361,7 @@ async function boot() {
       if (match.sim.br) { brhud.setWorld(w); brOverAt = -1; brWatching = false; brFinal = false; }
       teamHud.show(match.cfg.mode === 'team');
       cine.active = false; slowT = 0; slowScale = 1; redFlash = 0; punch = 0; glow = 0; endAt = -1; cineEndT = -1; restartAt = -1;
-      fxFrozen = false; bolts.length = 0; bowTrack = -1;
+      fxFrozen = false; bolts.length = 0; bowTrack = -1; turnLeft = 0; softId = -1;
       window.__juizo.sim = match.sim;
       window.__juizo.match = match;
       const p = match.player;

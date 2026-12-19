@@ -331,6 +331,10 @@ class KnightVisual {
 
   dispose() {
     for (const m of this.meshes) m.geometry.dispose();
+    // arma na mão: malhas próprias (e o material do cristal do cajado), que a troca de partida deixava para trás
+    this.sword?.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
+    this.bow?.dispose(); this.xbow?.dispose(); this.staff?.dispose();
+    this.bow = this.xbow = null; this.staff = null; this.sword = this.swordInner = null;
     this.root.removeFromParent();
   }
 }
