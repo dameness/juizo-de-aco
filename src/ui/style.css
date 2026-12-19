@@ -169,6 +169,10 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bar b { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; font: 400 10.5px/1 var(--font); text-transform: uppercase;
   color: rgba(220,212,196,0.75); text-shadow: 0 1px 2px #000; letter-spacing: 0.14em; white-space: nowrap; }
 .bar.hst { width: 82%; }
+.bar.hhp { width: 82%; }
+.bar.hhp i { background: linear-gradient(#9a3a2a, #5a1a12); }
+.bar.hhp.low i { background: linear-gradient(#d04a30, #7a1a10); animation: pulse 0.8s infinite; }
+.bar.hhp b { color: rgba(220,150,130,0.85); }
 .bar.hst i { background: linear-gradient(#8a6a44, #4e3620); }
 .bar.hst.low i { background: linear-gradient(#c98a2a, #74480e); }
 .bar.hst b { color: rgba(206,170,120,0.85); }

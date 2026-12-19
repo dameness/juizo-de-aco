@@ -1,5 +1,6 @@
 // HUD do duelo: silhueta do corpo com as regiões feridas, vigor, vida, sangramento; adversário no topo; mira do alvo;
 // avisos curtos; tela de fim com revanche; pausa. Só lê o estado da sim.
+import { HORSE } from '../sim/horse.ts';
 import { keyHtml } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
 import { PIECES, SLOTS, SPELL } from '../sim/data.ts';
@@ -133,7 +134,8 @@ export class Hud {
         <div class="bars">
           <div class="bar hp"><i></i></div>
           <div class="bar st"><i></i><b>fôlego</b></div>
-          <div class="bar hst hidden"><i></i><b>cavalo</b></div>
+          <div class="bar hhp hidden"><i></i><b>vida do cavalo</b></div>
+          <div class="bar hst hidden"><i></i><b>fôlego do cavalo</b></div>
           <div class="bar ess hidden"><i></i><b>essência</b></div>
           <div class="hud-line"><span class="bleed"></span></div>
           <div class="hud-line small"><span class="weapon"></span><span class="band"></span></div>
@@ -168,10 +170,11 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
+    this.els.hhpFill = r.querySelector('.hud-me .hhp i') as HTMLElement;
     this.els.essFill = r.querySelector('.hud-me .ess i') as HTMLElement;
     this.els.rgFill = r.querySelector('.rg-bar i') as HTMLElement;
     this.els.foe = r.querySelector('.hud-foe') as HTMLElement;
@@ -205,6 +208,12 @@ export class Hud {
       // fôlego do cavalo, embaixo do do cavaleiro, só montado
       const horse = me.mount >= 0 ? me.host.horses?.[me.mount] : undefined;
       this.els.hst.classList.toggle('hidden', !horse);
+      this.els.hhp.classList.toggle('hidden', !horse);
+      if (horse) {
+        const f = Math.max(0, horse.hp) / HORSE.hp;
+        this.els.hhpFill.style.width = `${f * 100}%`;
+        this.els.hhp.classList.toggle('low', f < 0.3);
+      }
       if (horse) {
         this.els.hstFill.style.width = `${horse.stamina}%`;
         this.els.hst.classList.toggle('low', horse.stamina < 22);
