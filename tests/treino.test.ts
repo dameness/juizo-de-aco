@@ -24,7 +24,20 @@ const parryAt = (eta: number, riposte: boolean): Student => (me, foe, _t, out, m
   if (riposte && me.combat.riposte > 0) { mem.r = (mem.r ?? 0) + 1; if (mem.r % 2) out.buttons = BTN.ATTACK; }
 };
 
+/** Primeira lição: anda até o boneco sem trava, aperta Tab ao chegar e corta alternando A e D. */
+const walker = (tab: boolean): Student => (me, foe, t, out, mem) => {
+  const d = approach(me, foe, out, 1.6);
+  if (tab && d < 2.4) mem.lock = 1;
+  out.lockTarget = mem.lock ? foe.id : -1;
+  out.buttons = 0;
+  if (d < 2.2 && me.combat.act === 'none' && t - (mem.last ?? -9) > 1.0) {
+    mem.n = (mem.n ?? 0) + 1; mem.last = t;
+    out.buttons = BTN.ATTACK; out.moveX = mem.n % 2 ? 0.8 : -0.8;
+  }
+};
+
 const STUDENTS: Record<string, Student> = {
+  passos: walker(true),
   guarda: (me, foe, _t, out) => { approach(me, foe, out, 1.65); out.buttons = BTN.GUARD; },
   aparo: parryAt(0.25, false),
   perfeito: parryAt(0.09, false),
@@ -66,10 +79,31 @@ function grabber(me: Knight, foe: Knight, t: number, out: InputFrame, mem: Recor
 }
 
 describe('treino guiado', () => {
-  it('dez lições, cada uma com objetivo e teclas', () => {
-    expect(LESSONS.map((l) => l.id)).toEqual(['guarda', 'aparo', 'perfeito', 'resposta', 'fresta', 'chute', 'mordschlag', 'agarrar', 'execucao', 'bandagem']);
+  it('onze lições (a primeira ensina andar, Tab e o corte), cada uma com objetivo e teclas', () => {
+    expect(LESSONS.map((l) => l.id)).toEqual(['passos', 'guarda', 'aparo', 'perfeito', 'resposta', 'fresta', 'chute', 'mordschlag', 'agarrar', 'execucao', 'bandagem']);
     for (const l of LESSONS) { expect(l.goal.length).toBeGreaterThan(10); expect(l.need).toBeGreaterThan(0); }
   });
+
+  it('primeiros passos: começa longe e sem trava; sem apertar Tab não passa do segundo passo', async () => {
+    const def = LESSONS[0];
+    expect(def.unlocked).toBe(true);
+    expect(def.goals!.length).toBe(def.need);
+    const m = await Match.create({ mode: 'lesson', lesson: def.id, seed: 3, loadout: def.loadout, foe: def.foe, difficulty: 'cavaleiro', ai: 'idle' });
+    const run = m.lesson!, me = m.player!, foe = run.foe;
+    expect(me.distanceTo(foe)).toBeGreaterThan(5);
+    expect(run.goal).toMatch(/W A S D/);
+    const frame = neutralInput(me.yaw), mem: Record<string, number> = {};
+    const student = walker(false);
+    for (let i = 0; i < 60 * 20; i++) { student(me, foe, m.simT, frame, mem); m.step({ ...frame }); m.pending.length = 0; }
+    // chegou (1), mas sem Tab os cortes não contam
+    expect(run.count).toBe(1);
+    expect(run.goal).toMatch(/Tab/);
+    // com Tab trava e os cortes dos dois lados fecham a lição
+    const tab = walker(true);
+    for (let i = 0; i < 60 * 30 && !run.done; i++) { tab(me, foe, m.simT, frame, mem); m.step({ ...frame }); m.pending.length = 0; }
+    expect(run.done).toBe(true);
+    m.sim.dispose();
+  }, 60_000);
 
   it('bandagem dá tempo de reagir: quem aperta B um segundo depois de sangrar ainda consegue', async () => {
     const def = LESSONS.find((l) => l.id === 'bandagem')!;

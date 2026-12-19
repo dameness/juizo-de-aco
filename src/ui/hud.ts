@@ -438,7 +438,7 @@ export class Hud {
       <div><b>${s.ripostes}</b><span>respostas que entraram</span></div>${s.ringen ? `
       <div><b>${s.ringen}</b><span>agarrões que deram certo</span></div>` : ''}
       <div><b>${Math.round(s.damage)}</b><span>dano feito</span></div>
-      <div><b>${Math.round(s.taken)}</b><span>dano sofrido</span></div>`;
+      <div><b>${Math.round(s.taken)}</b><span>dano sofrido${takenParts(s)}</span></div>`;
     const grid = e.querySelector('.end-stats') as HTMLElement;
     grid.style.setProperty('--cols', String(statCols(grid.children.length)));
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
@@ -467,6 +467,14 @@ export class Hud {
 
   setPaused(p: boolean) { this.paused = p; this.els.pause.classList.toggle('hidden', !p); document.body.classList.toggle('paused', p); }
   get isPaused() { return this.paused; }
+}
+
+/** Quanto do dano sofrido foi sangria e fogo (linha miúda sob o número). */
+export function takenParts(s: KnightStats): string {
+  const parts: string[] = [];
+  if (s.bled >= 1) parts.push(`${Math.round(s.bled)} sangrando`);
+  if (s.burned >= 1) parts.push(`${Math.round(s.burned)} no fogo`);
+  return parts.length ? `<small>${parts.join(', ')}</small>` : '';
 }
 
 function weaponName(t: string): string {

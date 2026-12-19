@@ -11,6 +11,7 @@ import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
 import { corpseItems, itemName, lootDuration, makeContainers, planTake, weaponScore, weaponSlot, type Container } from './loot.ts';
 import { DM } from '../dmath.ts';
+import { reachClear } from '../combat/grapple.ts';
 
 export interface Placement {
   /** 1 = vencedor */
@@ -25,6 +26,9 @@ export interface BrOpts {
   /** multiplica os tempos da zona (testes) */
   zoneScale?: number;
 }
+
+/** Altura do peito acima dos pés: de onde se vê o que vai saquear. */
+const LOS_Y = 1.3;
 
 type LootTarget = { kind: 'container'; id: number } | { kind: 'prop'; id: number };
 
@@ -87,7 +91,9 @@ export class BattleRoyale {
       const d = this.zone.inside(k.pos.x, k.pos.z);
       if (d < 0 && !this.over) {
         k.burning += DT;
-        k.hp -= dps * DT * (1 + Math.min(1, -d / 40));
+        const burn = dps * DT * (1 + Math.min(1, -d / 40));
+        k.burned += Math.min(burn, Math.max(0, k.hp));
+        k.hp -= burn;
         this.burnVoice[k.id] -= DT;
         if (this.burnVoice[k.id] <= 0) {
           this.burnVoice[k.id] = this.rng.range(1.4, 2.6);
@@ -149,7 +155,19 @@ export class BattleRoyale {
     return c.knight >= 0 ? [...corpseItems(this.sim.knights[c.knight]), ...c.items] : c.items;
   }
 
-  /** O que está ao alcance de E (o mais perto). */
+  /** Altura do tampo de cada recipiente (raio de cima para baixo no centro dele; cadáver: -1, usa a pelve). */
+  private readonly tops: number[] = [];
+  private topOf(c: Container): number {
+    if (c.knight >= 0) return c.pos.y + 0.3;
+    let t = this.tops[c.id];
+    if (t === undefined) {
+      t = this.sim.phys.groundHeight(c.pos.x, c.pos.z, c.pos.y + 3, c.pos.y);
+      this.tops[c.id] = t;
+    }
+    return t + 0.2;
+  }
+
+  /** O que está ao alcance de E (o mais perto) e à vista do peito: nada de saquear através de parede ou cerca. */
   private findTarget(k: Knight): { t: LootTarget; d: number } | null {
     let best: { t: LootTarget; d: number } | null = null;
     for (const c of this.containers) {
@@ -160,13 +178,17 @@ export class BattleRoyale {
       const dd = Math.min(d, dr + 0.6);
       if (dd > (c.knight >= 0 ? 2.0 : 1.9)) continue;
       if (c.knight >= 0 && !this.sim.knights[c.knight].dead) continue;
-      if (!best || dd < best.d) best = { t: { kind: 'container', id: c.id }, d: dd };
+      if (best && dd >= best.d) continue;
+      if (!reachClear(k, c.pos.x, this.topOf(c), c.pos.z, LOS_Y)) continue;
+      best = { t: { kind: 'container', id: c.id }, d: dd };
     }
     for (const p of this.sim.props) {
       if (p.kind !== 'weapon' || !p.item) continue;
       const d = DM.hypot(p.pos.x - k.pos.x, p.pos.z - k.pos.z);
       if (d > 1.6 || Math.abs(p.pos.y - k.pos.y) > 1.6) continue;
-      if (!best || d < best.d) best = { t: { kind: 'prop', id: p.id }, d };
+      if (best && d >= best.d) continue;
+      if (!reachClear(k, p.pos.x, p.pos.y + 0.3, p.pos.z, LOS_Y)) continue;
+      best = { t: { kind: 'prop', id: p.id }, d };
     }
     return best;
   }

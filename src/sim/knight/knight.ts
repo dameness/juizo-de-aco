@@ -90,6 +90,9 @@ export class Knight {
   // atributos
   hp = 100;
   bleed = 0;
+  /** vida perdida sangrando e no fogo (tela de fim: o dano sofrido não é só o dos golpes) */
+  bled = 0;
+  burned = 0;
   stamina = 100;
   staminaDelay = 0;
   balance = 100;
@@ -393,6 +396,7 @@ export class Knight {
     if (this.dead) return;
     // sangramento
     if (this.bleed > 0) {
+      this.bled += Math.min(this.bleed * DT, Math.max(0, this.hp));
       this.hp -= this.bleed * DT;
       this.bleed = Math.max(0, this.bleed - DT * 0.05);
     }

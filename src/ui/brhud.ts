@@ -207,12 +207,21 @@ export class BrHud {
       const dir = this.els['br-zone-dir'];
       if (dIn < 0 || dCur < 0) {
         dir.classList.remove('hidden');
-        dir.classList.toggle('burn', dCur < 0);
+        // a pé (correndo, ~3,5 m/s) dá tempo de entrar antes de o fogo chegar?
+        const runT = -dIn / 3.5;
+        const level = dCur < 0 ? 'burn'
+          : z.phase === 'shrink' && (dCur < 35 || runT > z.remaining) ? 'warn'
+            : z.phase === 'wait' && runT > z.remaining * 0.8 ? 'warn' : '';
+        dir.classList.toggle('burn', level === 'burn');
+        dir.classList.toggle('warn', level === 'warn');
         const ang = Math.atan2(target.x - me.pos.x, target.z - me.pos.z);
         // seta relativa à câmera: frente da câmera = (-sin yaw, -cos yaw)
         const rel = -(ang - Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw)));
         this.els.dirArrow.style.transform = `rotate(${rel.toFixed(2)}rad)`;
-        this.set('dt', this.els.dirText, dCur < 0 ? `No fogo! ${Math.ceil(-dIn)} m até a zona` : `${Math.ceil(-dIn)} m até a zona`);
+        const m = (v: number) => `${Math.max(1, Math.ceil(v))} m`;
+        this.set('dt', this.els.dirText, level === 'burn' ? `No fogo! Corra para a seta: ${m(-dCur)} para sair`
+          : level === 'warn' ? (z.phase === 'shrink' ? `O fogo está a ${m(dCur)} · zona segura a ${m(-dIn)}` : `Corra: zona segura a ${m(-dIn)}`)
+            : `Fora da próxima zona · ${m(-dIn)}`);
       } else dir.classList.add('hidden');
     } else this.els['br-zone-dir'].classList.add('hidden');
 

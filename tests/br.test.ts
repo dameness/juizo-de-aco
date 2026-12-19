@@ -144,4 +144,64 @@ describe('battle royale', () => {
     expect(br.placements[1]?.place).toBe(1);
     m.dispose();
   }, 60_000);
+
+  it('não saqueia através da parede: fora da casa, ao lado da porta, a arca não aparece; da frente dela, sim', async () => {
+    const m = await Match.create(brCfg(1, { count: 2 }));
+    const sim = m.sim, br = sim.br!, p = m.player!;
+    sim.knights[1].teleport(5000, 50, 5000);
+    const houses = br.containers.filter((c) => c.kind === 'house');
+    expect(houses.length).toBeGreaterThan(3);
+    const settle = () => { for (let i = 0; i < 20; i++) m.step(neutralInput()); };
+    const press = neutralInput(); press.buttons = BTN.INTERACT;
+    for (const c of houses) {
+      // do lado de fora da parede da frente, a 1,25 m da porta: a arca fica a menos de 1,9 m, mas atrás da parede
+      const nx = c.reach.x - c.pos.x, nz = c.reach.z - c.pos.z, L = Math.hypot(nx, nz);
+      const ux = nx / L, uz = nz / L;
+      for (const s of [1, -1]) {
+        p.teleport(c.pos.x + ux * 1.35 - uz * 1.25 * s, c.pos.y + 0.5, c.pos.z + uz * 1.35 + ux * 1.25 * s);
+        settle();
+        expect(Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z)).toBeLessThan(1.9);
+        expect(br.hint(p)).toBeNull();
+        m.step(press);
+        expect(p.combat.act).not.toBe('loot');
+      }
+    }
+    // de onde se alcança, todo recipiente aparece (bots e jogador continuam saqueando)
+    for (const c of br.containers) {
+      p.teleport(c.reach.x, c.pos.y + 0.5, c.reach.z);
+      settle();
+      expect(br.hint(p)?.id).toBe(c.id);
+    }
+    m.dispose();
+  }, 120_000);
+
+  it('dano sofrido conta a sangria e o fogo (quem sangra até a morte vê ~100, não só os golpes)', async () => {
+    const m = await Match.create({ mode: 'duel' as const, seed: 4, loadout: 'gambeson', foe: 'gambeson', difficulty: 'cavaleiro' as const, ai: 'idle' as const });
+    const sim = m.sim, p = m.player!;
+    for (let i = 0; i < 10; i++) m.step(neutralInput());
+    sim.knights[1].teleport(p.pos.x + 60, p.pos.y + 5, p.pos.z);
+    // um golpe de 30 e o resto sangrando
+    p.hp = 70; m.stats[p.id].taken = 30;
+    p.bleed = 12;
+    let t = 0;
+    while (!p.dead && t++ < 60 * 30) m.step(neutralInput());
+    expect(p.dead).toBe(true);
+    const st = m.stats[p.id];
+    expect(st.bled).toBeGreaterThan(65);
+    expect(st.bled).toBeLessThanOrEqual(70.01);
+    expect(st.taken).toBeGreaterThan(95);
+    expect(st.taken).toBeLessThanOrEqual(100.01);
+    m.dispose();
+    // BR: o fogo também
+    const b = await Match.create(brCfg(9, { count: 2, allBots: true }));
+    for (let i = 0; i < 5; i++) b.step(null);
+    b.sim.br!.zone.cur.r = 0;
+    const k = b.sim.knights[0];
+    t = 0;
+    while (!k.dead && t++ < 60 * 60) b.step(null);
+    expect(k.dead).toBe(true);
+    expect(b.stats[k.id].burned).toBeGreaterThan(50);
+    expect(b.stats[k.id].taken).toBeGreaterThanOrEqual(b.stats[k.id].burned);
+    b.dispose();
+  }, 120_000);
 });

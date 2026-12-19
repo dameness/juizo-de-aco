@@ -239,10 +239,13 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 .br-kills { color: #d8b49a; }
 .br-zone { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); text-align: center; font-size: 17px; font-style: italic; color: var(--dim); white-space: nowrap; }
 .br-zone.shrink .br-zone-t { color: #f08a3c; }
-.br-zone-dir { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; color: #ddd; font-style: normal; font-size: 15px; }
-.br-zone-dir i { display: inline-block; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 16px solid #e8dcc4; filter: drop-shadow(0 1px 2px #000); }
-.br-zone-dir.burn { color: #ff7a3a; animation: pulse 0.7s infinite; }
-.br-zone-dir.burn i { border-bottom-color: #ff7a3a; }
+.br-zone-dir { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; padding: 4px 14px 4px 10px; border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45); color: #eee; font-style: normal; font-size: 18px; text-shadow: 0 1px 2px #000; }
+.br-zone-dir i { display: inline-block; width: 0; height: 0; border-left: 11px solid transparent; border-right: 11px solid transparent; border-bottom: 26px solid #e8dcc4; filter: drop-shadow(0 1px 2px #000); }
+.br-zone-dir.warn { color: #ffb050; background: rgba(60, 25, 0, 0.6); }
+.br-zone-dir.warn i { border-bottom-color: #ffb050; }
+.br-zone-dir.burn { color: #ffd0b0; background: rgba(150, 30, 0, 0.75); font-size: 21px; font-weight: 600; animation: pulse 0.7s infinite; }
+.br-zone-dir.burn i { border-bottom-color: #ffd0b0; }
 /* abates no canto de cima à esquerda: à direita fica o painel de teclas */
 .br-feed { position: absolute; top: 16px; left: 22px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 15.5px; max-width: 36vw; }
 .br-feed div { background: rgba(0,0,0,0.38); padding: 2px 9px; border-left: 2px solid rgba(160,20,20,0.7); }
@@ -307,6 +310,7 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 #hud .parry-flash.perfect.on { animation: parryflash 0.55s ease-out; }
 @keyframes parryflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 .end-stats small { font-size: 0.55em; color: var(--dim); }
+.end-stats span small { display: block; font-size: 12px; font-style: normal; }
 
 /* agarrão: técnicas com a chance (segurando) ou a luta para se soltar (preso) */
 #hud .ringen { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); text-align: center; pointer-events: none;
