@@ -16,6 +16,8 @@ export class Rng {
     this.a = a; this.b = b; this.c = c; this.d = d;
     return t >>> 0;
   }
+  /** Estado interno (para o resumo do online: dois lados que sortearam diferente já divergiram). */
+  state(): [number, number, number, number] { return [this.a, this.b, this.c, this.d]; }
   /** [0,1) */
   next(): number { return this.nextU32() / 4294967296; }
   range(a: number, b: number): number { return a + (b - a) * this.next(); }

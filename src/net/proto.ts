@@ -62,7 +62,9 @@ export type ServerMsg =
   | { t: 'hash'; tick: number; h: number }
   | { t: 'left'; seat: number; name: string };
 
-/** Resumo do estado: posição, vida e postura de cada cavaleiro, bit a bit (FNV-1a sobre os float64). */
+/** Resumo do estado, bit a bit (FNV-1a sobre os float64): todos os ossos, vida, fôlego e morte de cada cavaleiro, os cavalos,
+ *  as flechas/virotes/brasas e o sorteio da sim. Quanto mais coisa entra, mais cedo uma divergência aparece
+ *  (antes só a pelve, a vida e o fôlego: um braço ou uma flecha diferentes passavam até virar outra luta). */
 export function simHash(sim: Sim): number {
   const buf = new DataView(new ArrayBuffer(8));
   let h = 0x811c9dc5;
@@ -71,9 +73,13 @@ export function simHash(sim: Sim): number {
     for (let i = 0; i < 8; i++) { h ^= buf.getUint8(i); h = Math.imul(h, 0x01000193); }
   };
   for (const k of sim.knights) {
-    const p = k.body.pos[0];
-    mix(p.x); mix(p.y); mix(p.z); mix(k.hp); mix(k.stamina); mix(k.dead ? 1 : 0);
+    for (const p of k.body.pos) { mix(p.x); mix(p.y); mix(p.z); }
+    mix(k.hp); mix(k.stamina); mix(k.dead ? 1 : 0);
   }
+  for (const hr of sim.horses) { mix(hr.pos.x); mix(hr.pos.y); mix(hr.pos.z); }
+  mix(sim.arrows.list.length);
+  for (const a of sim.arrows.list) { mix(a.id); mix(a.pos.x); mix(a.pos.y); mix(a.pos.z); }
+  for (const v of sim.rng.state()) mix(v);
   mix(sim.tick);
   return h >>> 0;
 }

@@ -6,7 +6,7 @@ import { Match, type MatchCfg, type Seat } from '../game/match.ts';
 import { DuelBot } from '../sim/ai/duelist.ts';
 import { BrBot } from '../sim/ai/brbot.ts';
 import { LOADOUTS } from '../sim/data.ts';
-import { neutralInput, type InputFrame } from '../sim/input.ts';
+import { neutralInput, STANCE_SHIFT, type InputFrame } from '../sim/input.ts';
 import {
   decodeInput, encodeInput, simHash, FRAMES_PER_MSG, HASH_EVERY,
   type ClientMsg, type LobbyPlayer, type RoomCfg, type ServerMsg, type WireInput,
@@ -14,11 +14,16 @@ import {
 
 export interface Peer { readonly name: string; send(m: ServerMsg): void }
 
-interface Member { peer: Peer | null; name: string; loadout: string; team: number; ready: boolean; queue: InputFrame[]; last: InputFrame }
+interface Member { peer: Peer | null; name: string; loadout: string; team: number; ready: boolean; queue: InputFrame[]; last: InputFrame; /** passos seguidos sem entrada nova */ starve: number;
+  /** está na partida atual (quem entrou depois do resultado espera a próxima) */ playing: boolean }
 
 /** Fila de entrada maior que isto: o cliente adiantou (rede engasgou ou o relógio dele corre mais); junta as sobras sem
  *  perder botão. Pequena de propósito: cada entrada na fila é 1/60 s a mais entre o clique e o golpe. */
 const QUEUE_MAX = 2;
+/** Passos sem receber nada do jogador (aba congelada, rede travada) até soltar as teclas dele. Antes, o cavaleiro repetia
+ *  a última entrada para sempre. 1,5 s: um engasgo curto (shader compilando, Wi-Fi) não solta a guarda de ninguém; trocar
+ *  de aba o próprio cliente avisa na hora (NetClient.release). */
+export const STARVE_RELEASE = 90;
 /** Depois do resultado, a sala ainda roda um pouco (corpos caindo) e para de gastar CPU. */
 const AFTER_RESULT = 20 * 60;
 
@@ -63,9 +68,10 @@ export class Room {
 
   join(peer: Peer, loadout: string): string | null {
     if (this.members.length >= roomCapacity(this.cfg)) return 'Sala cheia.';
-    if (this.match || this.starting) return 'A partida já começou.';
+    // entre uma partida e outra (resultado na tela) dá para entrar: joga a próxima, quando alguém pedir revanche
+    if ((this.match && !this.match.result) || this.starting) return 'A partida já começou: espere ela acabar e entre de novo.';
     const team = this.cfg.mode === 'team' ? this.members.filter((m) => m.team === 0).length <= this.members.filter((m) => m.team === 1).length ? 0 : 1 : 0;
-    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput() });
+    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false });
     this.lobby();
     return null;
   }
@@ -75,15 +81,21 @@ export class Room {
     const i = this.members.findIndex((m) => m.peer === peer);
     if (i < 0) return;
     const mem = this.members[i];
-    if (!this.match) { this.members.splice(i, 1); this.lobby(); return; }
+    // montando a partida, o assento já está nela: não tira da lista (os outros mudariam de assento), vira bot no fim
+    if (!this.match && !this.starting) { this.members.splice(i, 1); this.lobby(); return; }
     mem.peer = null; mem.queue.length = 0;
-    const k = this.match.seatKnights[i];
-    if (k && !k.dead) {
-      const seed = this.match.cfg.seed * 13 + i;
-      if (this.cfg.mode === 'br') this.match.brBots[k.id] = new BrBot(k, this.cfg.difficulty, seed);
-      else this.match.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);
-    }
+    if (this.match) this.botFor(i);
     this.broadcast({ t: 'left', seat: i, name: mem.name });
+    this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
+  }
+
+  /** O cavaleiro do assento passa a ser dirigido por um bot no servidor (as entradas dele vão para todos). */
+  private botFor(i: number) {
+    const m = this.match!, k = m.seatKnights[i];
+    if (!k || k.dead) return;
+    const seed = m.cfg.seed * 13 + i;
+    if (this.cfg.mode === 'br') m.brBots[k.id] = new BrBot(k, this.cfg.difficulty, seed);
+    else m.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);
   }
 
   onMessage(peer: Peer, msg: ClientMsg) {
@@ -91,14 +103,22 @@ export class Room {
     if (i < 0) return;
     const mem = this.members[i];
     switch (msg.t) {
-      case 'loadout': if (!this.match) { mem.loadout = cleanLoadout(msg.loadout); this.lobby(); } break;
-      case 'team': if (!this.match && this.cfg.mode === 'team') { mem.team = msg.team === 1 ? 1 : 0; this.lobby(); } break;
-      case 'start': if (i === this.hostIndex() && !this.match) void this.start(); break;
+      case 'loadout': if (!this.match || this.match.result) { mem.loadout = cleanLoadout(msg.loadout); this.lobby(); } break;
+      case 'team': {
+        // time cheio não aceita mais um (quem sobrasse ficaria sem cavaleiro, só assistindo)
+        const team = msg.team === 1 ? 1 : 0;
+        if (this.match && !this.match.result) break;
+        if (this.cfg.mode !== 'team' || team === mem.team) break;
+        if (this.members.filter((m) => m.team === team).length >= this.cfg.teamSize) { mem.peer?.send({ t: 'error', msg: 'Esse time está cheio.' }); break; }
+        mem.team = team; this.lobby();
+        break;
+      }
+      case 'start': if (i === this.hostIndex() && (!this.match || this.match.result)) void this.start(); break;
       case 'again': if (this.match?.result) void this.start(); break;
       case 'ready': mem.ready = true; break;
       case 'in': {
         if (!this.match || !Array.isArray(msg.f)) break;
-        for (const w of msg.f.slice(0, 30)) if (Array.isArray(w) && w.length === 7) mem.queue.push(decodeInput(w.map((v) => Number(v) | 0) as WireInput));
+        for (const w of msg.f.slice(0, 30)) if (Array.isArray(w) && w.length === 7) mem.queue.push(decodeInput(sanitizeWire(w)));
         break;
       }
       default: break;
@@ -133,13 +153,15 @@ export class Room {
       this.match?.dispose();
       this.match = null;
       const m = await Match.create({ ...cfg, me: -1 });
+      if (this.disposed) { m.dispose(); return; } // todos saíram enquanto montava: a sala já fechou
       this.match = m; this.step = 0; this.out = []; this.outTick = 0; this.afterResult = 0;
       this.waiting = true; this.waitT = 0;
-      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); }
+      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; }
       this.members.forEach((mem, i) => {
         const k = m.seatKnights[i];
         if (k) mem.last = neutralInput(k.yaw);
-        mem.peer?.send({ t: 'start', cfg, you: i });
+        if (mem.peer) mem.peer.send({ t: 'start', cfg, you: i });
+        else this.botFor(i); // saiu enquanto a partida era montada
       });
       this.lobby();
     } finally { this.starting = false; }
@@ -162,7 +184,12 @@ export class Room {
       const q = mem.queue;
       while (q.length > QUEUE_MAX) { const a = q.shift()!; q[0].buttons |= a.buttons; }
       const f = q.shift();
-      if (f) mem.last = f;
+      if (f) { mem.last = f; mem.starve = 0; }
+      else if (++mem.starve === STARVE_RELEASE) {
+        // solta movimento e botões (a postura da guarda e a mira ficam): o cavaleiro para e espera, sem cortar sozinho
+        const l = mem.last;
+        l.moveX = 0; l.moveZ = 0; l.buttons &= 3 << STANCE_SHIFT; l.slot = -1;
+      }
       Object.assign(m.inputs[k.id], mem.last);
     });
     const used: WireInput[] = [];
@@ -175,18 +202,27 @@ export class Room {
     this.out.push(used);
     this.step++;
     if (this.out.length >= FRAMES_PER_MSG) this.flush();
-    if (this.step % HASH_EVERY === 0) { this.flush(); this.broadcast({ t: 'hash', tick: this.step, h: simHash(m.sim) }); }
+    if (this.step % HASH_EVERY === 0) { this.flush(); this.broadcastPlay({ t: 'hash', tick: this.step, h: simHash(m.sim) }); }
   }
 
   flush() {
     if (!this.out.length) return;
-    this.broadcast({ t: 'f', tick: this.outTick, f: this.out });
+    this.broadcastPlay({ t: 'f', tick: this.outTick, f: this.out });
     this.out = [];
   }
 
   broadcast(msg: ServerMsg) { for (const m of this.members) m.peer?.send(msg); }
+  /** Só para quem está na partida (quem entrou depois espera a próxima no saguão). */
+  private broadcastPlay(msg: ServerMsg) { for (const m of this.members) if (m.playing) m.peer?.send(msg); }
 
-  dispose() { this.match?.dispose(); this.match = null; }
+  private disposed = false;
+  dispose() { this.disposed = true; this.match?.dispose(); this.match = null; }
+}
+
+/** Entrada vinda da rede: inteiros, movimento no máximo 1 e mira dentro do que um jogo de verdade manda. */
+export function sanitizeWire(w: unknown[]): WireInput {
+  const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number(v) | 0));
+  return [n(w[0], -127, 127), n(w[1], -127, 127), Number(w[2]) | 0, n(w[3], -15708, 15708), Number(w[4]) | 0, n(w[5], -1, 255), n(w[6], -1, 2)];
 }
 
 /** O servidor não desenha nada: descarta os eventos acumulados. */
