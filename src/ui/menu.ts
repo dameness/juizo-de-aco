@@ -391,6 +391,13 @@ export class Menu {
   }
 
   /** Sensibilidade vinda de fora (pausa): salva e avisa como o controle do menu. */
+  setVolume(v: number) {
+    this.settings.volume = Math.max(0, Math.min(1, v));
+    saveSettings(this.settings);
+    this.refresh();
+    this.onSettings(this.settings);
+  }
+
   setSensitivity(v: number) {
     this.settings.sensitivity = Math.max(0.3, Math.min(2.5, v));
     saveSettings(this.settings);

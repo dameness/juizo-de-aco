@@ -130,6 +130,7 @@ export class Hud {
   onResume: () => void = () => {};
   /** Sensibilidade mudada na pausa. */
   onSens: (v: number) => void = () => {};
+  onVolume: (v: number) => void = () => {};
   private endShown = false;
   private paused = false;
 
@@ -173,7 +174,8 @@ export class Hud {
         <div class="pause-box">
         <h1>Pausa</h1>
         <div class="end-buttons col"><button data-a="resume">Continuar</button><button data-a="rematch">Recomeçar o duelo</button><button data-a="menu">Menu principal</button></div>
-        <label class="pause-sens">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05"> <output></output></label>
+        <label class="pause-sens ps-sens">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05"> <output></output></label>
+        <label class="pause-sens ps-vol">Volume <input type="range" min="0" max="1" step="0.05"> <output></output></label>
         <p class="hint">Clique fora do quadro para voltar a lutar.</p>
         </div>
       </div>`;
@@ -197,8 +199,11 @@ export class Hud {
       else if (a === 'menu') this.onMenu();
       else if (a === 'resume' || (e.target as HTMLElement).classList.contains('pause')) this.onResume();
     });
-    const sr = r.querySelector('.pause-sens input') as HTMLInputElement;
+    const sr = r.querySelector('.ps-sens input') as HTMLInputElement;
     sr.addEventListener('input', () => { this.onSens(Number(sr.value)); this.setSens(Number(sr.value)); });
+    // volume também na pausa (antes só no menu: para baixar o som no meio da luta era preciso sair da partida)
+    const vr = r.querySelector('.ps-vol input') as HTMLInputElement;
+    vr.addEventListener('input', () => { this.onVolume(Number(vr.value)); this.setVolume(Number(vr.value)); });
   }
 
   show(v: boolean) { this.visibleState = v; this.root.classList.toggle('hidden', !v); if (!v) { this.hideEnd(); this.setPaused(false); } }
@@ -266,10 +271,18 @@ export class Hud {
 
   /** Mostra o valor atual no controle da pausa. */
   setSens(v: number) {
-    const sr = this.root.querySelector('.pause-sens input') as HTMLInputElement;
+    const sr = this.root.querySelector('.ps-sens input') as HTMLInputElement;
     sr.value = String(v);
     fillRange(sr);
-    (this.root.querySelector('.pause-sens output') as HTMLElement).textContent = `${Math.round(v * 100)}%`;
+    (this.root.querySelector('.ps-sens output') as HTMLElement).textContent = `${Math.round(v * 100)}%`;
+  }
+
+  /** Volume (0..1) no controle da pausa. */
+  setVolume(v: number) {
+    const vr = this.root.querySelector('.ps-vol input') as HTMLInputElement;
+    vr.value = String(v);
+    fillRange(vr);
+    (this.root.querySelector('.ps-vol output') as HTMLElement).textContent = `${Math.round(v * 100)}%`;
   }
 
   private lastX = '';

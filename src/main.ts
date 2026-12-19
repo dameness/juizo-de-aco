@@ -320,6 +320,7 @@ async function boot() {
 
   const applySettings = (s: Settings) => {
     hud.setSens(s.sensitivity);
+    hud.setVolume(s.volume);
     // câmera livre gira mais devagar por padrão (o controle continua em Opções e na pausa)
     input.sensitivity = (s.camMode !== 'classica' ? 0.0015 : 0.0022) * s.sensitivity;
     input.invertY = s.invertY;
@@ -764,6 +765,7 @@ async function boot() {
   hud.onMenu = () => void toMenu();
   hud.onResume = resume;
   hud.onSens = (v) => menu.setSensitivity(v);
+  hud.onVolume = (v) => menu.setVolume(v);
   applySettings(menu.settings);
 
   document.addEventListener('pointerlockchange', () => {
