@@ -278,6 +278,8 @@ export class Combat {
   covers(att: Knight): boolean {
     const k = this.k;
     if (!this.guard || k.state !== 'stand' || this.threatId !== att.id || this.threatT < DMG.parry.read) return false;
+    // guarda direcional: só cobre o golpe que vem do lado da postura (o mesmo lado que a cunha vermelha mostra)
+    if (this.stance && stanceFor(attackLine(att.combat)) !== this.stance) return false;
     const dx = att.pos.x - k.pos.x, dz = att.pos.z - k.pos.z, l = DM.hypot(dx, dz) || 1;
     return (dx * DM.sin(k.yaw) + dz * DM.cos(k.yaw)) / l > DMG.parry.front;
   }
@@ -341,9 +343,17 @@ export class Combat {
       }
     }
     if (!can) {
-      if (k.state !== 'stand' || this.act === 'exec' || this.act === 'grab' || this.act === 'hold') { this.interrupt(); this.guard = false; }
+      if (k.state !== 'stand' || this.act === 'exec' || this.act === 'grab' || this.act === 'hold') {
+        this.interrupt();
+        // caído, o aparo acabou (senão volta de pé ainda na pose de aparado)
+        if (k.state !== 'stand' && this.act === 'parried') this.end();
+        this.guard = false;
+      } else if (this.act === 'parried' && (this.t += DT) >= this.dur) this.end(); // atordoado, o tempo de aberto corre (não soma ao atordoamento)
       this.handAssist = 0;
       this.torsoYaw = this.torsoPitch = this.lunge = 0;
+      // a mão esquerda solta o que segurava (agarrão, corda) em vez de ficar estendida no ar
+      this.grabAmt *= DM.exp(-DT * 16);
+      if (this.grabAmt < 0.01) this.grabAmt = 0;
       this.restPose(input);
       this.applyAnim();
       return;
@@ -449,8 +459,10 @@ export class Combat {
     if (this.act === 'exec') this.finishExec();
     if (this.act === 'bandage') k.host.emit({ type: 'bandage', knight: k.id, done: false });
     if (this.act === 'loot') k.host.cancelLoot?.(k);
+    if (this.act === 'reload') k.host.emit({ type: 'reload', knight: k.id, done: false });
     if (this.act === 'grab') this.grabAmt = 0;
     this.start('held', 'wind', 0);
+    this.draw = 0;
     this.buf = 0; this.bufT = 0;
     this.holdId = h.id;
     this.struggle = 0;
@@ -496,7 +508,7 @@ export class Combat {
       this.grapMove = m;
       this.next('strike', GRAP.moveDur[m]);
       k.host.emit({ type: 'voice', knight: k.id, cat: 'effort', intensity: m === 'throw' ? 0.95 : 0.7 });
-    } else if (this.t >= this.dur) this.releaseHold();
+    } else if (this.t >= this.dur) { this.releaseHold(); this.end(); } // ninguém escolheu: os dois se largam
   }
 
   /** Preso: um aperto de luta. Custa vigor; os bastantes soltam e tiram o prumo de quem segurava. */
@@ -1135,6 +1147,11 @@ export function attackLine(c: Combat): { h: 'high' | 'mid' | 'low'; side: number
   }
   if (c.act === 'thrust') return { h: c.thrustH > 0.5 ? 'high' : c.thrustH < -0.5 ? 'low' : 'mid', side: -1, thrust: true };
   return { h: 'high', side: 0, thrust: false };
+}
+
+/** Postura da guarda direcional que cobre esta linha de golpe (1 esquerda, 2 alto, 3 direita). */
+export function stanceFor(L: { h: 'high' | 'mid' | 'low'; side: number }): number {
+  return L.h === 'high' && L.side === 0 ? 2 : L.side > 0 ? 1 : L.side < 0 ? 3 : 2;
 }
 
 const _guardTmp = newSwordPose();
