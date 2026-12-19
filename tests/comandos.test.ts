@@ -136,6 +136,78 @@ describe('comandos simples', () => {
   });
 });
 
+describe('painel de teclas: só o que a tecla faz de verdade', () => {
+  async function one(loadout: string) {
+    const sim = await Sim.create({ seed: 3, mode: 'sandbox', world: flatWorld() });
+    const me = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, loadout, 'A');
+    const foe = sim.addKnight({ x: 0, y: 0, z: 1.5 }, Math.PI, 'mail', 'V');
+    const ins = [neutralInput(0), neutralInput(Math.PI)];
+    for (let i = 0; i < 30; i++) sim.step(ins);
+    const ctx: HintCtx = { me, foe, threat: null, loot: null, guardDir: false, locked: true };
+    const row = (k: string) => keyRows(ctx).find((r) => r.k === k);
+    return { sim, me, ctx, row };
+  }
+
+  it('F (pegada) não aparece com a adaga; espada de uma mão vai direto ao mordschlag; no mordschlag o R não estoca', async () => {
+    const g = await one('gambeson');
+    expect(g.me.eq.weapon?.type).toBe('dagger');
+    expect(g.row('F')).toBeUndefined();
+    g.sim.dispose();
+    const m = await one('mail');
+    expect(m.row('F')?.t).toBe('mordschlag');
+    m.me.combat.grip = 'mordschlag';
+    expect(m.row('R')?.off).toBe(true);
+    expect(m.row('Esq')?.t).toContain('mordschlag');
+    m.sim.dispose();
+    const d = await one('duelist');
+    expect(d.row('F')?.t).toBe('meia-espada');
+    d.me.combat.grip = 'half';
+    expect(d.row('Esq')?.t).toContain('estocada');
+    expect(d.row('F')?.t).toBe('mordschlag');
+    d.sim.dispose();
+  });
+
+  it('besta sem virotes: a pancada com a besta fica acesa; arma de tiro mostra chute e agarrão', async () => {
+    const x = await one('crossbowman');
+    x.me.eq.bolts = 0; x.me.eq.weapon!.loaded = false;
+    expect(x.row('Esq')).toMatchObject({ t: 'sem virotes: pancada com a besta', off: false });
+    expect(x.row('Q')?.off).toBe(false);
+    expect(x.row('C')).toBeDefined();
+    x.sim.dispose();
+    for (const lo of ['archer', 'sorcerer']) {
+      const a = await one(lo);
+      expect(a.row('Q')).toBeDefined();
+      expect(a.row('C')).toBeDefined();
+      a.sim.dispose();
+    }
+  });
+
+  it('revistando ou enfaixando: Q e Espaço interrompem (os dois funcionam na sim)', async () => {
+    const r = await one('duelist');
+    r.me.combat.act = 'loot';
+    expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['Q', 'Espaço']);
+    // segurando: as técnicas só antes de escolher; depois, só executar
+    r.me.combat.act = 'hold'; r.me.combat.phase = 'wind';
+    expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['Esq', 'Dir', 'R', 'Q', 'E']);
+    r.me.combat.phase = 'strike';
+    expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['E']);
+    r.me.combat.act = 'none'; r.me.combat.phase = 'wind';
+    r.sim.dispose();
+    // na sim: enfaixando, Espaço rola e para; Q chuta e para
+    for (const btn of [BTN.ROLL, BTN.KICK]) {
+      const b = await one('duelist');
+      b.me.bleed = 2; b.me.eq.bandages = 1;
+      const ins = [neutralInput(0), neutralInput(Math.PI)];
+      ins[0].buttons = BTN.BANDAGE; b.sim.step(ins); ins[0].buttons = 0;
+      for (let i = 0; i < 10; i++) b.sim.step(ins);
+      expect(b.me.combat.act).toBe('bandage');
+      ins[0].buttons = btn; b.sim.step(ins); ins[0].buttons = 0; b.sim.step(ins);
+      expect(b.me.combat.act).not.toBe('bandage');
+      b.sim.dispose();
+    }
+  });
+});
+
 describe('painel: teclas em HTML', () => {
   it('Esq e Dir viram o ícone do mouse; combinações viram teclas separadas', async () => {
     const { keyHtml } = await import('../src/ui/keyhints.ts');

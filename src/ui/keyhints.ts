@@ -5,6 +5,9 @@ import type { InteractHint } from '../sim/br/br.ts';
 import type { ThreatView } from './hud.ts';
 import { SPELL, WEAPONS } from '../sim/data.ts';
 
+/** Alcance do Tab com arco, besta ou cajado (m). */
+export const BOW_TAB_RANGE = 60;
+
 interface Row { k: string; t: string; hot?: boolean; /** apagada: existe, mas não serve agora */ off?: boolean; /** grupo (título no painel) */ g?: string }
 
 export interface HintCtx {
@@ -39,19 +42,31 @@ export function keyRows(c: HintCtx): Row[] {
   let g = '';
   const add = (k: string, t: string, on = true, hot = false) => rows.push({ k, t, hot: on && hot, off: !on, g });
 
-  if (cb.act === 'held') { g = 'Agarrado'; add('Tudo', 'aperte para se soltar', true, true); return rows; }
+  if (cb.act === 'held') { g = 'Agarrado'; add('Esq / Dir / Espaço', 'aperte sem parar para se soltar (gasta fôlego)', true, true); return rows; }
   if (cb.act === 'hold') {
     const ex = !!findExecVictim(me);
     g = 'Segurando';
-    add('Esq', 'derrubar'); add('Dir', 'desarmar'); add('R', 'pomo no rosto'); add('Q', 'empurrar'); add('E', 'executar', ex, ex);
+    // a técnica só se escolhe enquanto segura (armado); depois dela, só resta executar quem caiu
+    if (cb.phase === 'wind') { add('Esq', 'derrubar'); add('Dir', 'desarmar'); add('R', 'pomo no rosto'); add('Q', 'empurrar'); }
+    add('E', 'executar', ex, ex);
     return rows;
   }
   if (cb.act === 'exec') return rows;
-  if (cb.act === 'loot' || cb.act === 'bandage') { g = cb.act === 'loot' ? 'Revistando' : 'Enfaixando'; add('Q', cb.act === 'loot' ? 'parar de revistar' : 'parar de enfaixar'); return rows; }
+  if (cb.act === 'loot' || cb.act === 'bandage') {
+    g = cb.act === 'loot' ? 'Revistando' : 'Enfaixando';
+    const stop = cb.act === 'loot' ? 'parar de revistar' : 'parar de enfaixar';
+    add('Q', `chutar (${stop})`, me.stamina >= 4); add('Espaço', `rolar (${stop})`, me.stamina > 12);
+    return rows;
+  }
   if (me.state !== 'stand' && me.state !== 'roll') return rows; // caído: nada a apertar
 
   const armed = !!me.eq.weapon;
-  const head = me.eq.weapon ? WEAPONS[me.eq.weapon.type].head : undefined;
+  const wt = me.eq.weapon ? WEAPONS[me.eq.weapon.type] : undefined;
+  const head = wt?.head;
+  // pegada (F): só espadas, não a adaga; a de uma mão pula a meia-espada
+  const canGrip = !!wt && !head && me.eq.weapon!.type !== 'dagger';
+  const grip = canGrip ? cb.grip : 'normal';
+  const nextGrip = grip === 'normal' ? (wt!.hands > 1 ? 'meia-espada' : 'mordschlag') : grip === 'half' ? 'mordschlag' : 'empunhadura normal';
   const fd = c.foe && !c.foe.dead ? me.distanceTo(c.foe) : Infinity;
   const near = fd < 5;
   const free = act(me);
@@ -61,7 +76,8 @@ export function keyRows(c: HintCtx): Row[] {
   const threat = c.threat;
   const n = me.eq.bandages, bleeding = me.bleed > 0.05;
   const tabText = c.locked ? 'soltar a trava' : fd < 14 ? (c.freeCam ? 'travar (modo duelo)' : 'travar no alvo') : 'virar para trás';
-  const bowTab = c.bowTrack ? 'soltar o alvo' : fd < 25 ? 'seguir o alvo do centro' : 'seguir alvo (ninguém: virar)';
+  // arma de tiro: Tab segue um inimigo até BOW_TAB_RANGE (o main usa o mesmo alcance)
+  const bowTab = c.bowTrack ? 'soltar o alvo' : fd < BOW_TAB_RANGE ? 'seguir o alvo do centro' : 'seguir alvo (ninguém: virar)';
   const eRow = () => {
     // E faz uma coisa por vez: executar > saquear > montar
     if (exec) add('E', 'executar', true, true);
@@ -69,19 +85,28 @@ export function keyRows(c: HintCtx): Row[] {
     else if (c.horseNear) add('E', 'montar no cavalo', true, fd > 12);
     else add('E', 'executar / saquear / montar', false);
   };
+  // de perto, com arma de tiro na mão: chute e agarrão valem igual
+  const closeRows = () => { add('Q', 'chute', near, !!c.foe && fd < 2.2); add('C', 'agarrar', fd < 1.8); };
   const bRow = () => add('B', n > 0 ? (bleeding ? `enfaixar: estanca o sangue (${n})` : `bandagem (${n}): use sangrando`) : 'sem bandagens', n > 0 && bleeding && free, me.bleed > 1 && !near);
 
   if (me.mount >= 0 && c.ride) {
     const r = c.ride;
     g = 'Ataque';
-    add('Esq', !armed ? 'sem arma' : r.gallop ? 'golpe a galope (mais forte)' : head === 'spear' ? 'estocar do cavalo' : head === 'bow' ? 'segurar: tensionar' : head === 'crossbow' ? (me.eq.weapon!.loaded ? 'segurar: mirar, soltar: disparar' : 'recarregar (devagar)') : head === 'staff' ? (me.eq.essence >= SPELL.ember.cost ? 'segurar: brasa' : 'sem essência: bordão') : 'golpe montado', armed, r.gallop && fd < 8);
+    const ranged = head === 'bow' || head === 'crossbow' || head === 'staff';
+    add('Esq', !armed ? 'sem arma'
+      : head === 'bow' ? (me.eq.arrows > 0 ? `segurar: tensionar (${me.eq.arrows} flechas)` : 'sem flechas: pancada com o arco')
+      : head === 'crossbow' ? (me.eq.weapon!.loaded ? 'segurar: mirar, soltar: disparar' : me.eq.bolts > 0 ? 'recarregar (devagar)' : 'sem virotes: pancada com a besta')
+      : head === 'staff' ? (me.eq.essence >= SPELL.ember.cost ? 'segurar: brasa' : 'sem essência: bordão')
+      : r.gallop ? 'golpe a galope (mais forte)' : head === 'spear' ? 'estocar do cavalo' : 'golpe montado', armed, !ranged && r.gallop && fd < 8);
+    if (armed && grip !== 'mordschlag') add('R', head === 'staff' ? (me.eq.essence >= SPELL.wave.cost ? 'repulsão' : 'estocada com o cajado') : head === 'spear' ? 'varrer com a ponta' : 'estocada');
     add('Espaço', 'empinar e pisotear', true, fd < 3);
     g = 'Defesa';
     add('Dir', 'guarda', armed, false);
     g = 'Cavalo';
-    add('Shift', r.stamina < 15 ? 'cavalo sem fôlego' : 'galopar (atropela)', r.stamina >= 15, r.gallop && fd < 12);
+    // a sim galopa com o fôlego do cavalo acima de 4
+    add('Shift', r.stamina <= 4 ? 'cavalo sem fôlego' : r.stamina < 20 ? 'galopar (cavalo cansando)' : 'galopar (atropela)', r.stamina > 4, r.gallop && fd < 12);
     add('E', r.slow ? 'desmontar' : 'desmontar (pare antes)', r.slow);
-    add('Tab', head === 'bow' || head === 'crossbow' || head === 'staff' ? bowTab : tabText);
+    add('Tab', ranged ? bowTab : tabText);
     return rows;
   }
 
@@ -91,9 +116,10 @@ export function keyRows(c: HintCtx): Row[] {
     if (cb.act === 'reload') add('Esq', `recarregando… (${bolts} virotes na bolsa)`, false);
     else if (aiming) add('Soltar Esq', cb.draw >= 1 ? 'disparar' : 'disparar (erguendo)', true, cb.draw >= 1);
     else if (loaded) add('Esq', `segurar: mirar, soltar: disparar (+${bolts} virotes)`, free, fd < 40 && fd > 4);
-    else add('Esq', bolts > 0 ? `recarregar, 2,6 s (${bolts} virotes)` : 'sem virotes: pancada com a besta', free && bolts > 0, bolts > 0 && fd > 6);
+    else add('Esq', bolts > 0 ? `recarregar, 2,6 s (${bolts} virotes)` : 'sem virotes: pancada com a besta', free, bolts > 0 && fd > 6);
     add('Dir', 'guarda');
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
+    closeRows();
     g = 'Movimento';
     add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
@@ -112,6 +138,7 @@ export function keyRows(c: HintCtx): Row[] {
     add('R', ess >= W ? `repulsão: empurra quem está na frente (gasta ${W})` : 'sem essência: estocada com o cajado', free, ess >= W && fd < 3.5);
     add('Dir', casting ? 'desistir' : 'guarda');
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, ess < E && fd < 3.5);
+    closeRows();
     g = 'Movimento';
     add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.freeCam) add('Alt', 'olhar em volta');
@@ -127,6 +154,7 @@ export function keyRows(c: HintCtx): Row[] {
     else add('Esq', arrows > 0 ? `segurar: tensionar (${arrows} flechas)` : 'sem flechas: pancada com o arco', free, arrows > 0 && fd < 30 && fd > 4);
     add('Dir', drawing ? 'desistir do tiro' : 'guarda');
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
+    closeRows();
     g = 'Movimento';
     add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
@@ -145,13 +173,16 @@ export function keyRows(c: HintCtx): Row[] {
   else if (fin) add('Esq', head === 'axe' ? 'machadada de cima' : head === 'mace' ? 'pancada de cima' : 'estocada longa', true, true);
   else if (combo) add('Esq', 'encadear');
   else add('Esq', !armed ? 'sem arma' : head === 'spear' ? 'estocar (3ª seguida vai longe)' : head === 'axe' ? 'machadada (A/D o lado)' : head === 'mace' ? 'pancada (amassa a placa)'
+    : grip === 'half' ? 'estocada de meia-espada' : grip === 'mordschlag' ? 'mordschlag: o punho martela'
     : c.guardDir && c.locked ? 'cortar do lado da guarda' : 'cortar (A/D escolhe o lado)', armed);
-  add('R', rip ? 'contra-golpe de ponta' : rollCut ? 'estocada saindo do rolamento' : head === 'spear' ? 'varrer com a ponta' : head ? 'estocada curta' : 'estocada', armed, rip || rollCut);
+  const mord = grip === 'mordschlag';
+  add('R', mord ? 'sem estocada no mordschlag' : rip ? 'contra-golpe de ponta' : rollCut ? 'estocada saindo do rolamento' : head === 'spear' ? 'varrer com a ponta' : head ? 'estocada curta' : 'estocada',
+    armed && !mord, !mord && (rip || rollCut));
   add('Shift+Esq', 'investida (correndo)', armed && (me.anim.sprint || (fd > 2.4 && fd < 8)));
   if (c.freeCam) add('S+Esq', 'recuo com corte', armed && !c.locked && near);
   add('Q', 'chute quebra a guarda', near, !!c.foe && c.foe.combat.guard && fd < 2.6);
   add('C', 'agarrar', fd < 1.8);
-  if (armed && !head) add('F', cb.grip === 'normal' ? 'meia-espada' : cb.grip === 'half' ? 'mordschlag' : 'empunhadura normal', free);
+  if (canGrip) add('F', nextGrip, free);
   g = 'Defesa';
   if (threat && !threat.grab) add('Dir', 'aparar no tempo', true, true);
   else if (c.guardDir && c.locked) add('Mouse', 'puxe ↑ ← → para pôr a guarda');

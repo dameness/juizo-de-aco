@@ -224,3 +224,24 @@ describe('modo duelo (travado): mouse vertical mexe a mira', () => {
     expect(a).toBe(LOCK_AIM.min);
   });
 });
+
+describe('rótulo da mira: o golpe que o clique solta de verdade', () => {
+  it('corte segue os limiares do pickCut; lança e meia-espada estocam; maça é pancada; mordschlag', async () => {
+    const { aimLabel, strikeKind, zoneOf } = await import('../src/ui/freecam.ts');
+    const { pickCut } = await import('../src/sim/combat/moves.ts');
+    const cutWord: Record<string, string> = { v: 'corte vertical', hl: 'corte alto', hr: 'corte alto', ml: 'corte no meio', mr: 'corte no meio', ll: 'corte baixo', lr: 'corte baixo' };
+    for (const u of [1.5, 1, 0.75, 0.5, 0, -0.5]) {
+      const z = zoneOf(u);
+      expect(aimLabel(z.zone, 'cut')).toContain(cutWord[pickCut(z.pitch, 1)]);
+    }
+    expect(aimLabel('quadril', 'cut')).toBe('quadril · corte no meio');
+    expect(strikeKind('spear', 'normal')).toBe('thrust');
+    expect(strikeKind('longsword', 'half')).toBe('thrust');
+    expect(strikeKind('arming', 'mordschlag')).toBe('mord');
+    expect(strikeKind('mace', 'normal')).toBe('blow');
+    expect(strikeKind('axe', 'normal')).toBe('cut');
+    expect(strikeKind('dagger', 'half')).toBe('cut');
+    expect(aimLabel('pescoco', 'thrust')).toBe('pescoço · estocada na garganta');
+    expect(aimLabel('acima', 'blow')).toBe('por cima · pancada de cima');
+  });
+});

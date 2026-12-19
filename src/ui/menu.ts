@@ -28,15 +28,19 @@ const CONTROLS: [string, string][] = [
   ['Botão esquerdo', 'cortar (a altura da câmera escolhe alto/meio/baixo; A/D escolhe o lado; segure para carregar). Apertado durante um golpe fica guardado e sai no encaixe do combo'],
   ['Shift + esquerdo / R', 'investida: correndo, o golpe sai com passo longo e mais força (gasta mais fôlego)'],
   ['Espaço e logo esquerdo / R', 'golpe saindo do rolamento: mais rápido que o normal'],
-  ['Mouse (câmera livre)', 'gira a câmera em volta; o cavaleiro vira para onde anda e, ao golpear ou guardar, vira para onde a câmera olha'],
+  ['Mouse', 'gira a câmera; o corpo encara o centro da tela (na câmera Solta, vira para onde anda e encara a câmera ao golpear)'], ['Roda do mouse', 'aproxima e afasta a câmera'],
   ['S + esquerdo', 'recuo com corte: rola para trás e corta saindo do rolamento'],
   ['Guarda direcional (opção)', 'com o alvo travado, puxe o mouse para cima, esquerda ou direita: a guarda fica desse lado e o corte sai de lá (sem alvo, a guarda volta a ser automática)'],
-  ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha)'], ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
+  ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
+  ['Machado e maça', 'o clique golpeia; na sequência, o machado desce de cima no 3º golpe e a maça a cada 2º, mais pesados'],
+  ['Arco', 'segure o esquerdo para tensionar e solte para atirar (a flecha cai com a distância); direito desiste do tiro; 3 saca a adaga'],
+  ['Besta', 'descarregada, o clique recarrega (2,6 s); armada, segure para erguer e solte para disparar. O virote fura a placa'],
+  ['Cajado', 'segure o esquerdo para concentrar a brasa e solte para lançar; R é a repulsão (empurra quem está na frente). Gasta essência, que volta sozinha; sem ela, o cajado é um bordão'], ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
   ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
   ['Q', 'chute (quebra a guarda)'],
-  ['C', 'agarrar (vence a guarda; golpe no armado vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte tudo para se soltar'], ['F', 'empunhadura: normal → meia-espada → mordschlag'], ['E', 'executar o caído ou atordoado; no battle royale, revistar e saquear'], ['1 2 3 / G', 'trocar de arma / largar a arma'],
+  ['C', 'agarrar (vence a guarda; golpe no armado vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte golpe, guarda ou Espaço sem parar para se soltar'], ['F', 'empunhadura das espadas: normal → meia-espada → mordschlag (a de uma mão pula a meia-espada)'], ['E', 'executar o caído ou atordoado; no battle royale, revistar e saquear'], ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
   ['E perto do cavalo', 'montar (de novo E desmonta, só devagar). Montado: W/A/S/D leva o cavalo para onde a câmera aponta (trote), Shift galopa (gasta o fôlego do cavalo), Espaço empina e pisoteia; a galope o cavalo atropela quem estiver na frente e o golpe sai com a força do galope'],
-  ['B', 'enfaixar (parado, estanca o sangue)'], ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás (com o arco na mão, sempre vira)'], ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'], ['Esc', 'pausa'], ['F3', 'medidor de desempenho'],
+  ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'], ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'], ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'], ['Esc', 'pausa'], ['F3', 'medidor de desempenho'],
 ];
 
 /** Ficha da prévia: proteção, alcance, agilidade, força do golpe (1 a 5) e uma dica de jeito de lutar. */
@@ -102,9 +106,9 @@ export class Menu {
         </nav>
         <section class="panel" data-panel="duel">
           <h3>Sua armadura e arma</h3>
-          <div class="cards">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
+          <div class="cards grid">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
           <h3>O adversário</h3>
-          <div class="cards">${card('foe', 'random', 'Qualquer um', 'a sorte escolhe')}${lo.map((k) => card('foe', k, LOADOUT_INFO[k].name, '')).join('')}</div>
+          <div class="cards grid compact">${card('foe', 'random', 'Qualquer um', 'a sorte escolhe')}${lo.map((k) => card('foe', k, LOADOUT_INFO[k].name, '')).join('')}</div>
           <h3>Dificuldade</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, DIFFICULTIES[d].desc)).join('')}</div>
           <button class="go" data-a="fight">Lutar</button>
@@ -120,7 +124,7 @@ export class Menu {
           <p class="t-status"></p>
           <div class="t-gear">
             <h3>Sua armadura e arma (para o torneio todo)</h3>
-            <div class="cards">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
+            <div class="cards grid">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
           </div>
           <div class="row-go"><button class="go" data-a="tcont">Continuar</button><button class="go" data-a="tnew">Começar</button></div>
         </section>
@@ -138,9 +142,9 @@ export class Menu {
           <p>Duas linhas frente a frente ao sul das ruínas. Você é vermelho, com a sua armadura; os outros vêm armados como a sorte quiser.
           Aliados não se ferem. Morto, você assiste o resto da batalha.</p>
           <h3>Tamanho</h3>
-          <div class="cards">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
+          <div class="cards grid compact">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
           <h3>Sua armadura e arma</h3>
-          <div class="cards">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
+          <div class="cards grid compact">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
           <h3>Dificuldade de todos</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
           <p class="hint"><kbd>Tab</kbd> trava só em inimigos · losango vermelho sobre os aliados · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
@@ -155,11 +159,11 @@ export class Menu {
             <label class="row">Servidor <input type="text" maxlength="80" data-s="server" placeholder="este endereço"></label>
             <h3>Criar uma sala</h3>
             <div class="cards">${card('netMode', 'duel', 'Duelo', 'um contra um')}${card('netMode', 'team', 'Times', 'vermelhos contra azuis')}${card('netMode', 'br', 'Battle royale', 'dezesseis no vale')}</div>
-            <div class="cards n-size">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
+            <div class="cards grid compact n-size">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
             <h3>Dificuldade dos bots</h3>
             <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
             <h3>Sua armadura e arma</h3>
-            <div class="cards">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
+            <div class="cards grid compact">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
             <div class="row-go"><button class="go" data-a="ncreate">Criar sala</button></div>
             <h3>Entrar numa sala</h3>
             <div class="row-go"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>

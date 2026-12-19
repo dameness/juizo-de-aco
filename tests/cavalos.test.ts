@@ -304,6 +304,12 @@ describe('cavalos na partida', () => {
     expect(keys).toContain('Shift');
     expect(keys).toContain('Espaço');
     expect(rows.find((r) => r.k === 'E')?.t).toBe('desmontar');
+    // R também vale na sela: estocada
+    expect(rows.find((r) => r.k === 'R')?.t).toBe('estocada');
+    let thrust = false;
+    run(sim, [ik], 30, (i) => { ik.buttons = i < 2 ? BTN.THRUST : 0; if (k.combat.act === 'thrust') thrust = true; });
+    expect(k.mount).toBeGreaterThanOrEqual(0);
+    expect(thrust).toBe(true);
   });
 
   it('duelo a cavalo na liça: os dois montados, o bot investe a galope e a partida roda', async () => {

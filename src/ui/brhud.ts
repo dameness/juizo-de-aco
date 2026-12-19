@@ -39,6 +39,7 @@ function weaponLabel(w: WeaponItem | null): string {
   return `${WEAPONS[w.type].name}${q}`;
 }
 
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
 
 export class BrHud {
@@ -249,7 +250,7 @@ export class BrHud {
     // espectador
     const spec = player?.dead && me && me !== player;
     this.els['br-spec'].classList.toggle('hidden', !spec);
-    if (spec) this.set('spec', this.els['br-spec'], `Assistindo <b>${me.name}</b> · ${br.kills[me.id]} abate${br.kills[me.id] === 1 ? '' : 's'} <kbd>Espaço</kbd> próximo`, true);
+    if (spec) this.set('spec', this.els['br-spec'], `Assistindo <b>${esc(me.name)}</b> · ${br.kills[me.id]} abate${br.kills[me.id] === 1 ? '' : 's'} <kbd>Espaço</kbd> próximo`, true);
 
     // canto: abates e coletas somem com o tempo
     for (const list of [this.feed, this.pickups]) {
