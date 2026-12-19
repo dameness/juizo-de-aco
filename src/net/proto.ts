@@ -7,7 +7,7 @@ import type { Difficulty } from '../sim/ai/duelist.ts';
 import type { MatchCfg } from '../game/match.ts';
 import type { Sim } from '../sim/sim.ts';
 
-export const NET_VERSION = 4;
+export const NET_VERSION = 5;
 export const NET_PORT = 8787;
 /** Passos de entrada por mensagem do servidor (1 = 60 mensagens/s: menos atraso; na LAN sobra banda). */
 export const FRAMES_PER_MSG = 1;
@@ -16,8 +16,10 @@ export const HASH_EVERY = 60;
 
 export type NetMode = 'duel' | 'team' | 'br';
 
-export interface RoomCfg { mode: NetMode; difficulty: Difficulty; teamSize: number; count: number }
-export interface LobbyPlayer { seat: number; name: string; loadout: string; team: number; host: boolean; online: boolean }
+/** horses: cavalos soltos no mapa (a sala decide para todos; antes o online nunca tinha cavalo) */
+export interface RoomCfg { mode: NetMode; difficulty: Difficulty; teamSize: number; count: number; horses?: boolean }
+/** ping: ida e volta medida pelo cliente dele (ms; -1 = ainda não mediu); ready: marcou "pronto" no saguão */
+export interface LobbyPlayer { seat: number; name: string; loadout: string; team: number; host: boolean; online: boolean; ping: number; ready: boolean }
 
 /** Entrada quantizada em inteiros (a mesma conta de quantizeInput: decode(encode(x)) é exato). inv/invItem: a ação de
  *  inventário do battle royale (src/sim/br/inv.ts). */
@@ -47,6 +49,10 @@ export type ClientMsg =
   | { t: 'start' }
   /** a partida do cliente está montada (o servidor só começa a contar passos quando todos estão prontos) */
   | { t: 'ready' }
+  /** saguão: "estou pronto" (ou não) para a próxima partida */
+  | { t: 'lready'; on: boolean }
+  /** medida do atraso: c = relógio do cliente (volta igual no pong); rtt = a última ida e volta medida (ms), para o saguão */
+  | { t: 'ping'; c: number; rtt?: number }
   | { t: 'again' }
   | { t: 'leave' }
   /** entradas do jogador, na ordem (seq = número da primeira) */
@@ -57,6 +63,7 @@ export type ClientMsg =
 // ---- mensagens do servidor ----
 export type ServerMsg =
   | { t: 'welcome'; v: number }
+  | { t: 'pong'; c: number }
   | { t: 'error'; msg: string }
   /** tok: ficha de reconexão deste jogador nesta sala (só ele recebe a dele) */
   | { t: 'lobby'; code: string; cfg: RoomCfg; players: LobbyPlayer[]; you: number; running: boolean; tok?: string }

@@ -31,6 +31,11 @@ export const CATCH_DONE = 20;
 /** Atrás do servidor mais que isto (aba escondida, PC travou): alcança do mesmo jeito, sem desenhar (10 s). */
 export const CATCH_BEHIND = 600;
 
+/** De quanto em quanto tempo o cliente mede o atraso (ms). Serve também de "estou vivo" para o servidor. */
+export const PING_EVERY = 1000;
+/** Sem nada do servidor por tanto tempo fora da partida (saguão): a conexão morreu sem fechar. */
+export const LOBBY_SILENT = 8000;
+
 declare const __SIM_ID__: string | undefined;
 /** Impressão digital da sim deste jogo (posta pelo `npm run build`). */
 export const SIM_ID: string = typeof __SIM_ID__ === 'string' ? __SIM_ID__ : 'dev';
@@ -85,6 +90,12 @@ export class NetClient {
   private low = Infinity;
   private seq = 0;
   private outbox: WireInput[] = [];
+  /** ida e volta até o servidor (ms, média móvel; -1 = ainda não mediu) e a variação dela */
+  rtt = -1;
+  jitter = 0;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** hora do ping mais antigo ainda sem nenhuma resposta do servidor (0 = respondido) */
+  private unanswered = 0;
 
   onLobby: (l: LobbyState) => void = () => {};
   onStart: (cfg: MatchCfg) => void = () => {};
@@ -97,12 +108,17 @@ export class NetClient {
     this.ws = ws;
     ws.onopen = () => {
       this.connected = true;
+      this.lastRecv = performance.now();
       this.ws.send(JSON.stringify({ t: 'hello', v: NET_VERSION, name, b: SIM_ID } satisfies ClientMsg));
       for (const m of this.early) this.ws.send(m);
       this.early.length = 0;
+      this.ping();
+      this.pingTimer = setInterval(() => this.ping(), PING_EVERY);
+      (this.pingTimer as { unref?: () => void }).unref?.();
     };
-    ws.onmessage = (ev) => { if (typeof ev.data === 'string') { this.lastRecv = performance.now(); this.onMsg(JSON.parse(ev.data) as ServerMsg); } };
+    ws.onmessage = (ev) => { if (typeof ev.data === 'string') { this.lastRecv = performance.now(); this.unanswered = 0; this.onMsg(JSON.parse(ev.data) as ServerMsg); } };
     ws.onclose = () => {
+      this.stopPing();
       if (!this.closed) this.dropped = true;
       this.closed = true;
       if (!this.ended) { this.ended = true; this.onClose(); }
@@ -128,11 +144,26 @@ export class NetClient {
     if (tok) this.token = tok;
     this.send(tok ? { t: 'join', code, loadout, tok } : { t: 'join', code, loadout });
   }
-  close() { this.closed = true; this.ws.close(); }
+  close() { this.closed = true; this.stopPing(); this.ws.close(); }
+  private stopPing() { if (this.pingTimer) clearInterval(this.pingTimer); this.pingTimer = null; }
+
+  /** Mede o atraso (o pong volta com a mesma hora) e confere se o servidor ainda fala: fora da partida, um ping sem
+   *  resposta nenhuma por LOBBY_SILENT = a conexão caiu sem fechar (na partida quem vigia é o jogo, que sabe se a página
+   *  engasgou). Conta do ping, não do relógio: numa aba escondida o navegador roda este timer uma vez por minuto. */
+  ping() {
+    if (this.closed || !this.connected) return;
+    const now = performance.now();
+    if (!this.startCfg && this.unanswered && now - this.unanswered > LOBBY_SILENT) { this.drop(); return; }
+    if (!this.unanswered) this.unanswered = now;
+    this.send(this.rtt >= 0 ? { t: 'ping', c: now, rtt: Math.round(this.rtt) } : { t: 'ping', c: now });
+  }
+
+  /** Atraso estimado entre apertar e ver na tela (ms): ida e volta, a fila do servidor (~1 passo) e a pré-carga. */
+  get delayMs() { return this.rtt < 0 ? -1 : Math.round(this.rtt + (1 + this.target) * 1000 / 60); }
   /** O servidor sumiu sem fechar a conexão (cabo, Wi-Fi): conta como queda e fecha. */
   drop() {
     if (this.closed) return;
-    this.dropped = true; this.closed = true;
+    this.dropped = true; this.closed = true; this.stopPing();
     try { this.ws.close(); } catch { /* já caiu */ }
     if (!this.ended) { this.ended = true; this.onClose(); }
   }
@@ -140,6 +171,13 @@ export class NetClient {
   private onMsg(m: ServerMsg) {
     switch (m.t) {
       case 'welcome': break;
+      case 'pong': {
+        const ms = performance.now() - Number(m.c);
+        if (!(ms >= 0 && ms < 60000)) break;
+        // média móvel (um engasgo não vira o número da tela) e a variação, como no TCP
+        if (this.rtt < 0) { this.rtt = ms; this.jitter = ms / 2; } else { this.jitter += (Math.abs(ms - this.rtt) - this.jitter) / 4; this.rtt += (ms - this.rtt) / 8; }
+        break;
+      }
       case 'error': this.error = m.msg; this.onError(m.msg); break;
       case 'lobby':
         this.lobby = { code: m.code, cfg: m.cfg, players: m.players, you: m.you, running: m.running };
@@ -170,6 +208,11 @@ export class NetClient {
       case 'back': this.onBack(m.name); break;
     }
   }
+
+  /** Saguão: pronto (ou não) para a próxima partida. */
+  setReady(on: boolean) { this.send({ t: 'lready', on }); }
+  /** Saguão: troca de classe (armadura e arma). */
+  setLoadout(loadout: string) { this.send({ t: 'loadout', loadout }); }
 
   /** A partida local está montada: o servidor pode começar a contar. */
   ready() { this.send({ t: 'ready' }); }

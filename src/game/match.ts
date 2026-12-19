@@ -281,8 +281,9 @@ export class Match {
     }
     if (cfg.seats) this.netFocus = this.seatKnights.filter(Boolean).map((k) => k.id);
     if (this.netFocus && sim.lod) sim.lod.focus = this.netFocus;
+    // online: os cavalos vêm da sala (o servidor põe `horses` na cfg de todos), nunca da opção de cada um
     if (cfg.mounted && !cfg.seats) this.mountAll();
-    else if (cfg.horses && !cfg.seats) this.spawnHorses();
+    else if (cfg.horses) this.spawnHorses();
   }
 
   /** Duelo/treino a cavalo: um cavalo sob cada um dos dois; o bot montado investe a galope. */
@@ -321,7 +322,8 @@ export class Match {
         put(C.x - 6, z, yaw); put(C.x + 6, z, yaw);
       }
     } else if (cfg.mode === 'duel' || cfg.mode === 'sandbox' || cfg.mode === 'explore') {
-      const p = this.player;
+      // online: perto do assento 0 (o mesmo em todo lugar; `player` muda de um cliente para o outro e o servidor não tem)
+      const p = cfg.seats ? this.seatKnights[0] : this.player;
       // torneio: luta a pé contra o campeão, sem cavalo no pátio
       if (!p || cfg.near || cfg.champion) return;
       // duelo: atrás e à esquerda do jogador, fora do caminho da luta e da câmera (antes ficava a 2 m, no meio da cena);

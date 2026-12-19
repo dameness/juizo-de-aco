@@ -18,7 +18,15 @@ interface Member { peer: Peer | null; name: string; loadout: string; team: numbe
   /** está na partida atual (quem entrou depois do resultado espera a próxima) */ playing: boolean;
   /** ficha de reconexão (só o próprio jogador a recebe) */ tok: string;
   /** voltou depois de cair e ainda está alcançando a partida: o bot segue dirigindo até chegar a primeira entrada dele */
-  rejoining: boolean }
+  rejoining: boolean;
+  /** passos seguidos com a fila em 2 ou mais (o relógio do cliente corre um pouco mais que o do servidor) */
+  backlog: number;
+  /** saguão: marcou "pronto" para a próxima partida */
+  lready: boolean;
+  /** ida e volta que o cliente dele mediu (ms; -1 = ainda não) */
+  ping: number;
+  /** saiu por vontade própria (não volta: a sala não espera por ele) */
+  quit: boolean }
 
 /** Ficha de reconexão: aleatória de verdade (quem só sabe o nome não toma o cavaleiro de ninguém). */
 const newToken = () => globalThis.crypto.randomUUID();
@@ -28,6 +36,9 @@ const HISTORY_CHUNK = 1200;
 /** Fila de entrada maior que isto: o cliente adiantou (rede engasgou ou o relógio dele corre mais); junta as sobras sem
  *  perder botão. Pequena de propósito: cada entrada na fila é 1/60 s a mais entre o clique e o golpe. */
 const QUEUE_MAX = 2;
+/** Fila em 2 por tanto tempo (0,5 s): o cliente manda um pouco mais rápido que o servidor consome; sem isto a fila ficava
+ *  cheia para sempre (1/60 s a mais em todo golpe). Junta um passo e ela volta a 1. */
+export const BACKLOG_TRIM = 30;
 /** Passos sem receber nada do jogador (aba congelada, rede travada) até soltar as teclas dele. Antes, o cavaleiro repetia
  *  a última entrada para sempre. 1,5 s: um engasgo curto (shader compilando, Wi-Fi) não solta a guarda de ninguém; trocar
  *  de aba o próprio cliente avisa na hora (NetClient.release). */
@@ -45,7 +56,9 @@ export function sanitizeRoomCfg(c: Partial<RoomCfg>): RoomCfg {
   const difficulty = diffs.includes(c.difficulty as typeof diffs[number]) ? c.difficulty! : 'cavaleiro';
   const teamSize = Math.max(2, Math.min(8, Math.round(Number(c.teamSize) || 4)));
   const count = Math.max(2, Math.min(16, Math.round(Number(c.count) || 16)));
-  return { mode, difficulty, teamSize, count };
+  // duelo: sem cavalo por padrão (o pátio é pequeno); times e battle royale: com, como no jogo sozinho
+  const horses = typeof c.horses === 'boolean' ? c.horses : mode !== 'duel';
+  return { mode, difficulty, teamSize, count, horses };
 }
 
 const cleanName = (s: unknown) => String(s ?? '').replace(/[<>&"'\u0000-\u001f]/g, '').trim().slice(0, 20) || 'Cavaleiro';
@@ -75,6 +88,8 @@ export class Room {
   }
 
   get empty() { return this.members.every((m) => !m.peer); }
+  /** alguém da partida caiu sem querer (pode voltar com a ficha) */
+  get awaitingReturn() { return this.members.some((m) => !m.peer && m.playing && !m.quit); }
   get running() { return !!this.match; }
 
   join(peer: Peer, loadout: string, tok?: string): string | null {
@@ -85,19 +100,19 @@ export class Room {
     // entre uma partida e outra (resultado na tela) dá para entrar: joga a próxima, quando alguém pedir revanche
     if ((this.match && !this.match.result) || this.starting) return 'A partida já começou: espere ela acabar e entre de novo.';
     const team = this.cfg.mode === 'team' ? this.members.filter((m) => m.team === 0).length <= this.members.filter((m) => m.team === 1).length ? 0 : 1 : 0;
-    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false, tok: newToken(), rejoining: false });
+    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false, tok: newToken(), rejoining: false, backlog: 0, lready: false, ping: -1, quit: false });
     this.lobby();
     return null;
   }
 
-  /** O jogador saiu (fechou a aba ou caiu). Na partida, o cavaleiro dele vira bot. */
-  leave(peer: Peer) {
+  /** O jogador saiu (fechou a aba ou caiu; quit = por vontade própria). Na partida, o cavaleiro dele vira bot. */
+  leave(peer: Peer, quit = false) {
     const i = this.members.findIndex((m) => m.peer === peer);
     if (i < 0) return;
     const mem = this.members[i];
     // montando a partida, o assento já está nela: não tira da lista (os outros mudariam de assento), vira bot no fim
     if (!this.match && !this.starting) { this.members.splice(i, 1); this.lobby(); return; }
-    mem.peer = null; mem.queue.length = 0; mem.rejoining = false;
+    mem.peer = null; mem.queue.length = 0; mem.rejoining = false; mem.quit = quit;
     if (this.match) this.botFor(i);
     this.broadcast({ t: 'left', seat: i, name: mem.name });
     this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
@@ -110,7 +125,7 @@ export class Room {
     const mem = this.members[i];
     // a conexão antiga ainda não tinha caído no servidor (rede presa): a nova toma o lugar dela
     if (mem.peer && mem.peer !== peer) { mem.peer = null; mem.queue.length = 0; if (this.match) this.botFor(i); }
-    mem.peer = peer; mem.queue.length = 0; mem.starve = 0; mem.ready = false;
+    mem.peer = peer; mem.queue.length = 0; mem.starve = 0; mem.ready = false; mem.quit = false;
     const m = this.match;
     if (!m) { this.lobby(); return; } // montando a partida: o start() já manda para ele
     mem.rejoining = true;
@@ -149,6 +164,7 @@ export class Room {
       case 'start': if (i === this.hostIndex() && (!this.match || this.match.result)) void this.start(); break;
       case 'again': if (this.match?.result) void this.start(); break;
       case 'ready': mem.ready = true; break;
+      case 'lready': if (!this.match || this.match.result) { mem.lready = !!msg.on; this.lobby(); } break;
       case 'in': {
         if (!this.match || !Array.isArray(msg.f)) break;
         if (mem.rejoining) {
@@ -166,9 +182,26 @@ export class Room {
 
   hostIndex() { return this.members.findIndex((m) => !!m.peer); }
 
+  /** pings do último saguão mandado (o servidor manda de novo quando algum mudar bastante) */
+  private sentPings: number[] = [];
+  /** O cliente mediu a ida e volta dele (ms). */
+  setPing(peer: Peer, ms: number) {
+    const mem = this.members.find((m) => m.peer === peer);
+    if (mem && Number.isFinite(ms)) mem.ping = Math.max(0, Math.min(9999, Math.round(ms)));
+  }
+  /** Algum ping mudou desde o último saguão (≥ 5 ms ou 20%): vale mandar de novo. */
+  get pingsChanged() {
+    return this.members.some((m, i) => {
+      const a = this.sentPings[i] ?? -1;
+      return m.peer && m.ping >= 0 && (a < 0 || Math.abs(m.ping - a) >= Math.max(5, a * 0.2));
+    });
+  }
+
   lobby() {
     const host = this.hostIndex();
-    const players: LobbyPlayer[] = this.members.map((m, seat) => ({ seat, name: m.name, loadout: m.loadout, team: m.team, host: seat === host, online: !!m.peer }));
+    const players: LobbyPlayer[] = this.members.map((m, seat) => ({ seat, name: m.name, loadout: m.loadout, team: m.team, host: seat === host, online: !!m.peer,
+      ping: m.peer ? m.ping : -1, ready: m.lready }));
+    this.sentPings = this.members.map((m) => m.ping);
     this.members.forEach((m, you) => m.peer?.send({ t: 'lobby', code: this.code, cfg: this.cfg, players, you, running: !!this.match, tok: m.tok }));
   }
 
@@ -187,7 +220,7 @@ export class Room {
       const foes = ['duelist', 'fullplate', 'mail', 'brute'];
       const cfg: MatchCfg = {
         mode: c.mode, seed, loadout: 'duelist', foe: foes[seed % foes.length], difficulty: c.difficulty, ai: 'bot',
-        seats, teamSize: c.teamSize, count: c.count,
+        seats, teamSize: c.teamSize, count: c.count, horses: !!c.horses,
       };
       this.match?.dispose();
       this.match = null;
@@ -196,7 +229,7 @@ export class Room {
       this.match = m; this.step = 0; this.out = []; this.outTick = 0; this.afterResult = 0;
       this.log = new InputLog(m.inputs.length); this.hashLog.length = 0;
       this.waiting = true; this.waitT = 0;
-      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; mem.rejoining = false; }
+      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; mem.rejoining = false; mem.backlog = 0; mem.lready = false; }
       this.members.forEach((mem, i) => {
         const k = m.seatKnights[i];
         if (k) mem.last = neutralInput(k.yaw);
@@ -222,12 +255,9 @@ export class Room {
       const k = m.seatKnights[i];
       if (!k || !mem.peer || mem.rejoining) return;
       const q = mem.queue;
-      while (q.length > QUEUE_MAX) {
-        const a = q.shift()!;
-        q[0].buttons |= a.buttons;
-        // a ação de inventário do passo descartado não se perde (vai no seguinte, se ele não tiver a dele)
-        if (a.inv && !q[0].inv && a.inv !== mem.last.inv) { q[0].inv = a.inv; q[0].invItem = a.invItem; }
-      }
+      while (q.length > QUEUE_MAX) merge(q[1], q.shift()!, mem.last);
+      // fila cheia por meio segundo: o cliente adianta um pouco a cada passo; junta um e corta 1/60 s de atraso
+      if (q.length >= 2) { if (++mem.backlog >= BACKLOG_TRIM) { merge(q[1], q.shift()!, mem.last); mem.backlog = 0; } } else mem.backlog = 0;
       const f = q.shift();
       if (f) { mem.last = f; mem.starve = 0; }
       else if (++mem.starve === STARVE_RELEASE) {
@@ -274,6 +304,13 @@ export function sanitizeWire(w: unknown[]): WireInput {
   const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number(v) | 0));
   return [n(w[0], -127, 127), n(w[1], -127, 127), Number(w[2]) | 0, n(w[3], -15708, 15708), Number(w[4]) | 0, n(w[5], -1, 255), n(w[6], -1, 2),
     n(w[7], 0, (1 << 18) - 1), Number(w[8]) | 0];
+}
+
+/** Junta a entrada `a` (descartada) na seguinte `b`: nenhum botão se perde, e a ação de inventário de `a` vai em `b` se
+ *  ela não tiver a dela (e se ainda não foi usada: `last` é a última entrada aplicada). */
+function merge(b: InputFrame, a: InputFrame, last: InputFrame) {
+  b.buttons |= a.buttons;
+  if (a.inv && !b.inv && a.inv !== last.inv) { b.inv = a.inv; b.invItem = a.invItem; }
 }
 
 /** O servidor não desenha nada: descarta os eventos acumulados. */

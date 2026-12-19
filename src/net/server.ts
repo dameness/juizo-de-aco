@@ -21,6 +21,9 @@ export interface NetServerOpts {
   log?: (s: string) => void;
   /** impressão digital da sim deste servidor (padrão: a do código que está rodando) */
   simId?: string;
+  /** testes: conexão muda por quanto tempo cai (ms) e quanto a sala vazia espera (ms) */
+  silentMs?: number;
+  graceMs?: number;
 }
 
 const MIME: Record<string, string> = {
@@ -28,6 +31,15 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ktx2': 'image/ktx2', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream',
 };
+
+/** Sem nada do cliente por tanto tempo (ms): a conexão morreu sem fechar (Wi-Fi, cabo, PC dormiu). O servidor manda
+ *  ping do protocolo a cada WS_PING_MS e o navegador responde sozinho, mesmo com a aba escondida. Antes o fantasma ficava
+ *  na sala (e, anfitrião, ninguém começava). */
+export const SILENT_MS = 15000;
+export const WS_PING_MS = 2000;
+/** Sala que ficou sem ninguém no meio da partida espera quem caiu voltar por tanto tempo (ms); antes fechava na hora e a
+ *  reconexão dava "Não achei essa sala" (num duelo contra bot, bastava a sua queda). */
+export const ROOM_GRACE_MS = 60000;
 
 class Client implements Peer {
   name = 'Cavaleiro';
@@ -49,16 +61,25 @@ export class NetServer {
   private readonly log: (s: string) => void;
   private readonly dist: string | null;
   readonly simId: string;
+  private readonly conns = new Set<Client>();
+  /** salas vazias esperando alguém voltar: código → hora em que ficaram vazias */
+  private readonly vacant = new Map<string, number>();
+  private lastSweep = 0;
+  private lastPing = 0;
+  readonly silentMs: number;
+  readonly graceMs: number;
 
   constructor(opts: NetServerOpts = {}) {
     this.hz = opts.hz ?? 60;
     this.log = opts.log ?? ((s) => console.log(s));
     this.dist = opts.dist === undefined ? resolve('dist') : opts.dist;
     this.simId = opts.simId ?? simBuildId();
+    this.silentMs = opts.silentMs ?? SILENT_MS;
+    this.graceMs = opts.graceMs ?? ROOM_GRACE_MS;
     this.http = createServer((req, res) => void this.serveFile(req.url ?? '/', res));
-    this.http.on('upgrade', (req, sock) => {
+    this.http.on('upgrade', (req, sock, head: Buffer) => {
       if (!(req.url ?? '').startsWith('/ws')) { sock.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
-      const ws = acceptUpgrade(req, sock);
+      const ws = acceptUpgrade(req, sock, head);
       if (ws) this.onConn(ws);
     });
   }
@@ -93,11 +114,41 @@ export class NetServer {
       this.acc -= dt; n++;
     }
     for (const r of this.rooms.values()) r.flush();
+    if (now - this.lastSweep > 250) { this.lastSweep = now; this.sweep(now); }
     this.timer = setTimeout(() => this.loop(), Math.max(1, Math.floor((dt - this.acc) * 1000)));
+  }
+
+  /** Uma vez a cada 250 ms: derruba conexões mudas, manda o saguão de novo quando os pings mudam, fecha salas vazias. */
+  private sweep(now: number) {
+    const ping = now - this.lastPing > Math.min(WS_PING_MS, this.silentMs / 3);
+    if (ping) this.lastPing = now;
+    for (const c of this.conns) {
+      if (now - c.ws.lastRx > this.silentMs) { this.log(`${c.name || '?'}: sem notícias, conexão encerrada`); c.ws.close(); }
+      else if (ping) c.ws.ping();
+    }
+    for (const r of this.rooms.values()) if (r.pingsChanged) r.lobby();
+    for (const [code, at] of this.vacant) {
+      const r = this.rooms.get(code);
+      if (!r || !r.empty) { this.vacant.delete(code); continue; }
+      if (now - at > this.graceMs) this.closeRoom(r);
+    }
+  }
+
+  /** A sala ficou sem ninguém: fecha, ou espera quem caiu voltar se a partida está rolando. */
+  private roomEmptied(r: Room) {
+    if (!r.empty) return;
+    if (r.match && !r.match.result && r.awaitingReturn) { if (!this.vacant.has(r.code)) { this.vacant.set(r.code, performance.now()); this.log(`sala ${r.code} vazia: espera ${Math.round(this.graceMs / 1000)} s alguém voltar`); } return; }
+    this.closeRoom(r);
+  }
+
+  private closeRoom(r: Room) {
+    r.dispose(); this.rooms.delete(r.code); this.vacant.delete(r.code);
+    this.log(`sala ${r.code} fechou`);
   }
 
   private onConn(ws: WsConn) {
     const c = new Client(ws);
+    this.conns.add(c);
     ws.onMessage = (text) => {
       let msg: ClientMsg;
       try { msg = JSON.parse(text) as ClientMsg; } catch { return; }
@@ -105,11 +156,12 @@ export class NetServer {
       this.onMsg(c, msg);
     };
     ws.onClose = () => {
+      this.conns.delete(c);
       const r = c.room;
       if (!r) return;
       r.leave(c);
       c.room = null;
-      if (r.empty) { r.dispose(); this.rooms.delete(r.code); this.log(`sala ${r.code} fechou`); }
+      this.roomEmptied(r);
     };
   }
 
@@ -120,11 +172,18 @@ export class NetServer {
         this.log(`${String(msg.name ?? '?')}: jogo de outra versão (${b || 'antigo'}; servidor ${this.simId})`);
         c.send({ t: 'error', msg: 'Seu jogo e o servidor estão em versões diferentes (a luta sairia dessincronizada). '
           + 'Quem hospeda atualiza o jogo e reinicia o servidor; depois todos recarregam a página com Ctrl+F5.' });
+        c.ws?.close(); // nada mais adianta nesta conexão (o cliente mostra o erro, não "a conexão caiu")
         return;
       }
       c.name = String(msg.name ?? '');
       c.hello = true;
       c.send({ t: 'welcome', v: NET_VERSION });
+      return;
+    }
+    if (msg.t === 'ping') {
+      // responde até antes do hello (o menu mede o atraso já conectando); o rtt medido vai para o saguão dos outros
+      c.send({ t: 'pong', c: Number(msg.c) || 0 });
+      if (c.room && typeof msg.rtt === 'number') c.room.setPing(c, msg.rtt);
       return;
     }
     if (!c.hello) return;
@@ -139,11 +198,12 @@ export class NetServer {
         this.log(`sala ${code} (${room.cfg.mode})`);
       } else {
         room = this.rooms.get(String(msg.code ?? '').toUpperCase().trim());
-        if (!room) { c.send({ t: 'error', msg: 'Não achei essa sala.' }); return; }
+        if (!room) { c.send({ t: 'error', msg: 'Não achei essa sala. Confira o código (quatro letras) ou peça a quem criou: a sala fecha quando todos saem.' }); return; }
       }
       const err = room.join(c, msg.loadout, msg.t === 'join' && typeof msg.tok === 'string' ? msg.tok.slice(0, 64) : undefined);
-      if (err) { c.send({ t: 'error', msg: err }); if (room.empty) this.rooms.delete(room.code); return; }
+      if (err) { c.send({ t: 'error', msg: err }); if (room.empty && !room.match) this.closeRoom(room); return; }
       c.room = room;
+      this.vacant.delete(room.code);
       return;
     }
     if (msg.t === 'leave') { this.leaveRoom(c); return; }
@@ -154,9 +214,9 @@ export class NetServer {
   private leaveRoom(c: Client) {
     const r = c.room;
     if (!r) return;
-    r.leave(c);
+    r.leave(c, true); // saiu por vontade própria (Sair da sala, Menu principal): não volta
     c.room = null;
-    if (r.empty) { r.dispose(); this.rooms.delete(r.code); }
+    this.roomEmptied(r);
   }
 
   private async serveFile(url: string, res: import('node:http').ServerResponse) {

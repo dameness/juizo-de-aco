@@ -16,6 +16,11 @@ export interface Settings { volume: number; sensitivity: number; invertY: boolea
   /** câmera: 'livre' (sobre o ombro: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
   /** online: nome, servidor (vazio = o desta página) e modo da sala */ netName: string; server: string; netMode: string }
 const KEY = 'juizo.settings';
+/** Página sem servidor de salas atrás (GitHub Pages, `npm run dev`) e o campo Servidor vazio: não adianta tentar. */
+export function noRoomServerHere(server: string, host = typeof location === 'undefined' ? '' : location.host): boolean {
+  return !server.trim() && (/\.github\.io$/i.test(host.split(':')[0]) || /:5173$/.test(host));
+}
+
 const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on' };
 
 export function loadSettings(): Settings {
@@ -112,6 +117,13 @@ export class Menu {
   onNetStart: () => void = () => {};
   onNetTeam: () => void = () => {};
   onNetLeave: () => void = () => {};
+  onNetReady: (on: boolean) => void = () => {};
+  onNetLoadout: (loadout: string) => void = () => {};
+  /** aviso do saguão que fica alguns segundos mesmo com o saguão chegando de novo */
+  private sticky = '';
+  private stickyUntil = 0;
+  /** saguão mostrado agora (null = fora de sala) */
+  private lobbyState: LobbyState | null = null;
   onPreset: (p: PresetName) => void = () => {};
   onSettings: (s: Settings) => void = () => {};
   private presetName: PresetName;
@@ -188,6 +200,8 @@ export class Menu {
           <h3>Online · salas por código</h3>
           <p>Quem hospeda liga o servidor do jogo no próprio PC e passa o endereço aos outros, que abrem esse endereço no navegador.
           Quem cria a sala recebe um código de quatro letras. As vagas que faltarem ficam com bots.</p>
+          <p class="n-pages hidden">Esta página não tem servidor de salas. Abra o jogo pelo endereço que quem hospeda passou
+          (ex.: http://192.168.0.10:8787) ou cole no campo Servidor o endereço https que ele passou.</p>
           <p class="n-status hidden" role="status"></p>
           <div class="n-form">
             <label class="row">Seu nome <input type="text" maxlength="20" data-s="netName" placeholder="Cavaleiro"></label>
@@ -195,6 +209,7 @@ export class Menu {
             <h3>Criar uma sala</h3>
             <div class="cards">${card('netMode', 'duel', 'Duelo', 'um contra um')}${card('netMode', 'team', 'Times', 'vermelhos contra azuis')}${card('netMode', 'br', 'Battle royale', 'dezesseis no vale')}</div>
             <div class="cards grid compact n-size">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
+            <div class="cards">${card('horses', 'on', 'Com cavalos', 'soltos no mapa')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
             <h3>Dificuldade dos bots</h3>
             <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
             <h3>Sua armadura e arma</h3>
@@ -204,10 +219,12 @@ export class Menu {
             <div class="row-go"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>
           </div>
           <div class="n-lobby hidden">
-            <h3>Sala <b class="n-room"></b></h3>
+            <h3>Sala <b class="n-room"></b> <button class="go quiet n-copy" data-a="ncopy" title="Copia o código para mandar aos amigos">Copiar código</button></h3>
             <p class="n-mode"></p>
             <ol class="n-players"></ol>
-            <div class="row-go"><button class="go" data-a="nstart">Começar</button><button class="go quiet" data-a="nteam">Trocar de time</button><button class="go quiet" data-a="nleave">Sair da sala</button></div>
+            <div class="row-go"><button class="go" data-a="nstart">Começar</button><button class="go quiet" data-a="nready">Estou pronto</button><button class="go quiet" data-a="nteam">Trocar de time</button><button class="go quiet" data-a="nleave">Sair da sala</button></div>
+            <h3>Sua armadura e arma</h3>
+            <div class="cards grid compact n-classes">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
           </div>
         </section>
         <section class="panel" data-panel="training">
@@ -265,7 +282,7 @@ export class Menu {
       if (!k) return;
       if (k === 'invertY') this.settings.invertY = t.checked;
       else if (k === 'volume' || k === 'sensitivity') { this.settings[k] = Number(t.value); this.refresh(); }
-      else if (k === 'netName' || k === 'server') this.settings[k] = t.value.trim();
+      else if (k === 'netName' || k === 'server') { this.settings[k] = t.value.trim(); this.pagesNote(); }
       saveSettings(this.settings);
       this.onSettings(this.settings);
     });
@@ -297,7 +314,12 @@ export class Menu {
     if (b.dataset.p) { this.open(b.dataset.p); return; }
     const g = b.dataset.g;
     if (g === 'preset') { this.presetName = b.dataset.v as PresetName; this.onPreset(this.presetName); this.refresh(); return; }
-    if (g) { (this.settings as unknown as Record<string, string>)[g] = b.dataset.v!; saveSettings(this.settings); this.refresh(); this.onSettings(this.settings); return; }
+    if (g) {
+      (this.settings as unknown as Record<string, string>)[g] = b.dataset.v!; saveSettings(this.settings); this.refresh(); this.onSettings(this.settings);
+      // no saguão a classe vai para a sala (os outros veem; a próxima partida sai com ela)
+      if (g === 'loadout' && this.lobbyState && b.closest('.n-lobby')) this.onNetLoadout(b.dataset.v!);
+      return;
+    }
     if (b.dataset.a === 'fight') this.onDuel(this.settings);
     if (b.dataset.a === 'train') this.onTraining(this.settings);
     if (b.dataset.a === 'horsefight') this.onDuel(this.settings, true);
@@ -312,26 +334,67 @@ export class Menu {
     if (b.dataset.a === 'nstart') this.onNetStart();
     if (b.dataset.a === 'nteam') this.onNetTeam();
     if (b.dataset.a === 'nleave') this.onNetLeave();
+    if (b.dataset.a === 'nready') { const l = this.lobbyState; this.onNetReady(!l?.players[l.you]?.ready); }
+    if (b.dataset.a === 'ncopy') this.copyCode();
+  }
+
+  /** Aviso de página sem servidor de salas (some ao preencher o campo Servidor ou dentro de uma sala). */
+  private pagesNote() {
+    this.root.querySelector('[data-panel="online"] .n-pages')?.classList.toggle('hidden', !!this.lobbyState || !noRoomServerHere(this.settings.server));
+  }
+
+  /** Copia o código da sala (área de transferência; sem ela, deixa o código selecionado para Ctrl+C). */
+  private copyCode() {
+    const code = this.lobbyState?.code;
+    if (!code) return;
+    const say = (t: string) => { this.sticky = t; this.stickyUntil = performance.now() + 6000; this.netStatus(t); };
+    const done = () => say(`Código ${code} copiado: mande aos amigos (eles abrem o mesmo endereço e entram com ele).`);
+    const select = () => {
+      const el = this.root.querySelector('[data-panel="online"] .n-room');
+      const sel = getSelection();
+      if (el && sel) { const r = document.createRange(); r.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(r); }
+      say(`Não deu para copiar sozinho: o código ${code} ficou selecionado (Ctrl+C).`);
+    };
+    // a área de transferência só existe em https ou localhost (na LAN, por http://192.168..., não)
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, select); else select();
   }
 
   /** Saguão do online (null = fora de sala) e a linha de estado (erros, "conectando..."). */
   setLobby(l: LobbyState | null, status = '') {
     const q = <T extends HTMLElement>(sel: string) => this.root.querySelector(`[data-panel="online"] ${sel}`) as T;
+    const was = this.lobbyState;
+    this.lobbyState = l;
     q('.n-form').classList.toggle('hidden', !!l);
     q('.n-lobby').classList.toggle('hidden', !l);
+    this.pagesNote();
+    // o anfitrião saiu e você ficou no lugar dele: avisa (senão o botão Começar só aparece do nada)
+    if (l && was && was.code === l.code && !was.players[was.you]?.host && l.players[l.you]?.host && !status) status = 'O anfitrião saiu: agora você começa a partida.';
+    // o saguão chega de novo sozinho (ping mudou, alguém marcou pronto): um aviso recente (código copiado) fica
+    if (!status && l && was?.code === l.code && performance.now() < this.stickyUntil) status = this.sticky;
     this.netStatus(status);
     if (!l) return;
     const me = l.players[l.you];
     const modes: Record<string, string> = { duel: 'Duelo', team: `Times, ${l.cfg.teamSize} contra ${l.cfg.teamSize}`, br: `Battle royale, ${l.cfg.count} no vale` };
+    modes[l.cfg.mode] += l.cfg.horses ? ' · com cavalos' : ' · sem cavalos';
     const cap = l.cfg.mode === 'duel' ? 2 : l.cfg.mode === 'team' ? l.cfg.teamSize * 2 : l.cfg.count;
     q('.n-room').textContent = l.code;
     q('.n-mode').textContent = `${modes[l.cfg.mode]} · bots ${DIFFICULTIES[l.cfg.difficulty]?.name ?? ''} · ${l.players.length} de ${cap} (o resto, bots)`;
     const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-    q('.n-players').innerHTML = l.players.map((p) => `<li class="${p.seat === l.you ? 'me' : ''}">${esc(p.name)} · ${LOADOUT_INFO[p.loadout]?.name ?? p.loadout}`
-      + `${l.cfg.mode === 'team' ? ` · <i class="team t${p.team}">${p.team ? 'azul' : 'vermelho'}</i>` : ''}${p.host ? ' · anfitrião' : ''}${p.online ? '' : ' · caiu'}</li>`).join('');
-    q('[data-a="nstart"]').classList.toggle('hidden', !me?.host);
+    q('.n-players').innerHTML = l.players.map((p) => `<li class="${p.seat === l.you ? 'me' : ''}${p.ready ? ' ready' : ''}">`
+      + `<span class="n-ok" title="${p.ready ? 'pronto' : 'ainda não marcou pronto'}">${p.ready ? '✓' : '·'}</span> ${esc(p.name)} · ${LOADOUT_INFO[p.loadout]?.name ?? p.loadout}`
+      + `${l.cfg.mode === 'team' ? ` · <i class="team t${p.team}">${p.team ? 'azul' : 'vermelho'}</i>` : ''}${p.host ? ' · anfitrião' : ''}`
+      + `${!p.online ? ' · caiu' : p.ping >= 0 ? ` · <i class="ping${p.ping > 150 ? ' slow' : ''}">${p.ping} ms</i>` : ''}</li>`).join('');
+    const others = l.players.filter((p) => p.online && p.seat !== l.you), ready = others.filter((p) => p.ready).length;
+    const start = q<HTMLButtonElement>('[data-a="nstart"]');
+    start.classList.toggle('hidden', !me?.host);
+    start.textContent = others.length && ready < others.length ? `Começar (${ready} de ${others.length} prontos)` : 'Começar';
+    // o anfitrião é quem começa: o "pronto" é dos outros (para ele saber que pode)
+    const rb = q<HTMLButtonElement>('[data-a="nready"]');
+    rb.classList.toggle('hidden', !!me?.host || l.running);
+    rb.textContent = me?.ready ? 'Não estou pronto' : 'Estou pronto';
+    rb.classList.toggle('on', !!me?.ready);
     q('[data-a="nteam"]').classList.toggle('hidden', l.cfg.mode !== 'team');
-    if (!me?.host) this.netStatus(status || 'Esperando o anfitrião começar.');
+    if (!me?.host) this.netStatus(status || (me?.ready ? 'Pronto: esperando o anfitrião começar.' : 'Marque Estou pronto quando escolher a classe; o anfitrião começa.'));
   }
 
   /** Linha de estado do online: fica presa embaixo do painel (visível mesmo rolado) e quebra a linha se for longa. */
@@ -361,6 +424,7 @@ export class Menu {
 
   private refresh() {
     const s = this.settings as unknown as Record<string, string>;
+    this.pagesNote();
     this.root.querySelector('.n-size')?.classList.toggle('hidden', this.settings.netMode !== 'team');
     for (const c of this.root.querySelectorAll<HTMLElement>('.card')) {
       const g = c.dataset.g;
