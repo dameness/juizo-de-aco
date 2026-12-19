@@ -360,3 +360,122 @@ describe('cavalos na partida', () => {
     m.dispose();
   });
 });
+
+describe('cavalos não se atravessam', () => {
+  /** corpo no chão como segmento garupa→focinho */
+  const seg = (h: { pos: { x: number; z: number }; yaw: number }) => {
+    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    return [h.pos.x - fx * HORSE.rump, h.pos.z - fz * HORSE.rump, h.pos.x + fx * HORSE.nose, h.pos.z + fz * HORSE.nose];
+  };
+  const ptSeg = (px: number, pz: number, s: number[]) => {
+    const ex = s[2] - s[0], ez = s[3] - s[1];
+    const t = Math.max(0, Math.min(1, ((px - s[0]) * ex + (pz - s[1]) * ez) / (ex * ex + ez * ez)));
+    return Math.hypot(px - s[0] - ex * t, pz - s[1] - ez * t);
+  };
+  /** menor distância entre os dois corpos (amostrando um contra o outro, nos dois sentidos) */
+  const bodyGap = (a: { pos: { x: number; z: number }; yaw: number }, b: { pos: { x: number; z: number }; yaw: number }) => {
+    const sa = seg(a), sb = seg(b);
+    let d = Infinity;
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      d = Math.min(d, ptSeg(sa[0] + (sa[2] - sa[0]) * t, sa[1] + (sa[3] - sa[1]) * t, sb), ptSeg(sb[0] + (sb[2] - sb[0]) * t, sb[1] + (sb[3] - sb[1]) * t, sa));
+    }
+    return d;
+  };
+  const nose = (h: { pos: { x: number; z: number }; yaw: number }) => ({ x: h.pos.x + Math.sin(h.yaw) * HORSE.nose, z: h.pos.z + Math.cos(h.yaw) * HORSE.nose });
+
+  async function two(a: { x: number; z: number; yaw: number }, b: { x: number; z: number; yaw: number }, world = flatWorld()) {
+    const sim = await Sim.create({ seed: 9, mode: 'sandbox', world });
+    const ka = sim.addKnight({ x: a.x - 1.5, y: 0, z: a.z }, a.yaw, 'duelist', 'A');
+    const kb = sim.addKnight({ x: b.x - 1.5, y: 0, z: b.z }, b.yaw, 'duelist', 'B');
+    const ha = sim.addHorse({ x: a.x, y: 0, z: a.z }, a.yaw);
+    const hb = sim.addHorse({ x: b.x, y: 0, z: b.z }, b.yaw);
+    sim.mountHorse(ka, ha); sim.mountHorse(kb, hb);
+    const ia = neutralInput(a.yaw), ib = neutralInput(b.yaw);
+    run(sim, [ia, ib], 50);
+    expect(ka.mount).toBe(ha.id); expect(kb.mount).toBe(hb.id);
+    return { sim, ha, hb, ia, ib };
+  }
+
+  it('de frente, os dois andando um contra o outro: as cabeças não se encostam', async () => {
+    const { sim, ha, hb, ia, ib } = await two({ x: 0, z: 0, yaw: 0 }, { x: 0.2, z: 6, yaw: Math.PI });
+    let minGap = Infinity, minNose = Infinity;
+    run(sim, [ia, ib], 240, () => {
+      ia.moveZ = 1; ib.moveZ = 1; ia.buttons = ib.buttons = BTN.JOG;
+      minGap = Math.min(minGap, bodyGap(ha, hb));
+      const na = nose(ha), nb = nose(hb);
+      minNose = Math.min(minNose, Math.hypot(na.x - nb.x, na.z - nb.z));
+    });
+    expect(minGap).toBeGreaterThan(0.45);
+    expect(minNose).toBeGreaterThan(0.45);
+    // chegaram perto (não ficaram parados longe) e não atravessaram um o outro
+    expect(hb.pos.z - ha.pos.z).toBeGreaterThan(1.5);
+    expect(hb.pos.z - ha.pos.z).toBeLessThan(4);
+    sim.dispose();
+  });
+
+  it('lado a lado, virando um para o outro parado: a cabeça não entra no corpo do vizinho', async () => {
+    const { sim, ha, hb, ia, ib } = await two({ x: 0, z: 0, yaw: 0 }, { x: 1.3, z: 0, yaw: 0 });
+    let minGap = Infinity;
+    // A quer virar para a esquerda (para B, em +x) e B para a direita (para A): S/D com a câmera atrás
+    run(sim, [ia, ib], 180, () => {
+      ia.yaw = 0; ia.moveX = -1; ia.moveZ = 0.15;
+      ib.yaw = 0; ib.moveX = 1; ib.moveZ = 0.15;
+      minGap = Math.min(minGap, bodyGap(ha, hb));
+    });
+    expect(minGap).toBeGreaterThan(0.45);
+    sim.dispose();
+  });
+
+  it('trotando contra o flanco de um cavalo parado: para com o focinho fora dele', async () => {
+    const { sim, ha, hb, ia, ib } = await two({ x: 0, z: 0, yaw: 0 }, { x: 0, z: 5, yaw: Math.PI / 2 });
+    let minGap = Infinity;
+    run(sim, [ia, ib], 200, () => { ia.moveZ = 1; ia.buttons = BTN.JOG; minGap = Math.min(minGap, bodyGap(ha, hb)); });
+    expect(minGap).toBeGreaterThan(0.45);
+    expect(ha.pos.z).toBeGreaterThan(2.5);
+    sim.dispose();
+  });
+
+  it('girando parado ao lado do muro: focinho e garupa ficam fora dele, e virar para longe continua livre', async () => {
+    const w = flatWorld();
+    // face do muro em x = 2,05
+    w.statics.push({ pos: { x: 2.3, y: 1.5, z: 0 }, half: { x: 0.25, y: 1.5, z: 8 }, rot: { x: 0, y: 0, z: 0, w: 1 }, mat: 'stone', tag: 'wall' });
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: w });
+    const k = sim.addKnight({ x: -0.5, y: 0, z: 0 }, 0, 'duelist', 'Você');
+    const h = sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    sim.mountHorse(k, h);
+    const ik = neutralInput(0);
+    run(sim, [ik], 50);
+    expect(k.mount).toBe(h.id);
+    let maxX = -Infinity;
+    const track = () => {
+      const fx = Math.sin(h.yaw);
+      maxX = Math.max(maxX, h.pos.x + fx * HORSE.nose, h.pos.x - fx * HORSE.rump);
+    };
+    // pede para girar para o muro (direita, +x), nos dois sentidos, insistindo
+    for (const side of [1, -1]) {
+      run(sim, [ik], 240, () => { ik.yaw = h.yaw + 2.0 * side; ik.moveZ = 1; ik.moveX = 0; ik.buttons = 0; track(); });
+    }
+    expect(maxX).toBeLessThan(2.05 + 0.03);
+    // encostado no muro, girar para o lado que tira a ponta de perto dele: gira à vontade
+    const s = -Math.sign(Math.sin(h.yaw) * Math.cos(h.yaw)) || 1;
+    let turned = 0, prev = h.yaw;
+    run(sim, [ik], 120, () => {
+      ik.yaw = h.yaw + 1.0 * s; ik.moveZ = 1;
+      let d = h.yaw - prev; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      turned += Math.abs(d); prev = h.yaw; track();
+    });
+    expect(turned).toBeGreaterThan(0.5);
+    expect(maxX).toBeLessThan(2.05 + 0.03);
+    sim.dispose();
+  });
+
+  it('determinístico com vários cavalos se esbarrando', async () => {
+    const hash = async () => {
+      const { sim, ia, ib } = await two({ x: 0, z: 0, yaw: 0.3 }, { x: 1.0, z: 4, yaw: Math.PI });
+      run(sim, [ia, ib], 200, (i) => { ia.moveZ = 1; ib.moveZ = 1; ib.moveX = i % 60 < 30 ? 1 : -1; ia.buttons = ib.buttons = BTN.JOG; });
+      const v = sim.stateHash(); sim.dispose(); return v;
+    };
+    expect(await hash()).toBe(await hash());
+  });
+});
