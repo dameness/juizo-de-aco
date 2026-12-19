@@ -141,10 +141,14 @@ export function legPose(p: number, g: GaitDef, front: boolean, H: number, pitch:
   out.hip += hip * w; out.knee += knee * w; out.fet += fet * w;
 }
 
-interface Leg { hip: THREE.Group; knee: THREE.Group; fet: THREE.Group; front: boolean; side: number; i: number }
+/** hoof: vértices do casco no referencial do boleto (o casco faz parte da malha com skinning; os testes medem o apoio) */
+interface Leg { hip: THREE.Group; knee: THREE.Group; fet: THREE.Group; front: boolean; side: number; i: number; hoof: Float32Array }
 
 /** mecha solta da cauda: gira em volta do topo com fase própria */
 interface Strand { o: THREE.Group; a: number; ph: number }
+
+/** Esfera fixa para o recorte (no referencial do cavalo): cobre empinar, cair e o pescoço esticado. */
+const HORSE_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6);
 
 interface Entry {
   h: Horse;
@@ -182,6 +186,7 @@ export class HorsesView {
   cam: THREE.Vector3 | null = null;
   detailDist = 45;
   private entries: Entry[] = [];
+  private readonly skeletons: THREE.Skeleton[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
   private readonly mats: THREE.Material[] = [];
   private readonly iron = surfaceMaterial('metal', { scale: 0.6, tint: 0x2b2724 });
@@ -354,7 +359,9 @@ export class HorsesView {
       let list = byMat.get(key);
       if (!list) { list = []; byMat.set(key, list); }
       list.push({ geo, zone, leg });
+      if (key === 'hoof') lastHoof = (geo.getAttribute('position').array as Float32Array).slice();
     };
+    let lastHoof = new Float32Array(0);
     const grp = (parent: THREE.Object3D, x: number, y: number, z: number) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
     const { sph, cyl, taper, cone, box, hoof, ring } = this;
 
@@ -526,7 +533,7 @@ export class HorsesView {
       // quartela inclinada para a frente e o casco com a sola no chão
       add(fet, this.pastern, 'coat', 'leg', 0, 0, 0, 1, 1, 1, -0.5, 0, 0, i);
       add(fet, hoof, 'hoof', 'hoof', 0, front ? -0.15 : -0.135, 0.065, 0.056, 0.085, 0.062, 0, 0, 0, i);
-      legs.push({ hip, knee, fet, front, side, i });
+      legs.push({ hip, knee, fet, front, side, i, hoof: lastHoof });
     });
 
     // ── junta as peças por grupo e material; a pelagem é pintada por vértice
@@ -539,6 +546,12 @@ export class HorsesView {
       head.add(m);
     }
     const headInv = new THREE.Matrix4().copy(head.matrixWorld).invert();
+    // Cada grupo animado (tronco, pescoço, cabeça, trechos da cauda e da crina, ossos das patas) vira um osso, e todas
+    // as peças de um material viram uma malha com skinning rígido: ~7 draw calls por cavalo em vez de ~50 (uma por
+    // grupo e material), também no mapa de sombra. O visual e a animação (rotações dos grupos) são os mesmos.
+    const bones = [...parts.keys()];
+    const boneOf = new Map(bones.map((g, i) => [g, i]));
+    const byKey = new Map<MatKey, { geo: THREE.BufferGeometry; bone: number }[]>();
     for (const [g, byMat] of parts) {
       _nm.getNormalMatrix(g.matrixWorld);
       for (const [key, list] of byMat) {
@@ -556,16 +569,36 @@ export class HorsesView {
             pt.geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
           }
         }
-        const merged = mergeGeometries(list.map((p) => p.geo), false);
-        for (const p of list) p.geo.dispose();
-        if (!merged) continue;
-        this.geos.push(merged);
-        const mat = key === 'coat' || key === 'hoof' ? this.coatMat : key === 'hair' ? this.hairMat : key === 'iron' ? this.iron : key === 'steel' ? this.steel : key === 'leather' ? this.leather : key === 'bone' ? this.bone : this.eyeMat;
-        const mesh = new THREE.Mesh(merged, mat);
-        mesh.castShadow = key !== 'eye'; mesh.receiveShadow = true;
-        g.add(mesh);
+        // casco e pelagem dividem o material (e a malha)
+        const mk: MatKey = key === 'hoof' ? 'coat' : key;
+        let out = byKey.get(mk);
+        if (!out) { out = []; byKey.set(mk, out); }
+        for (const pt of list) {
+          // para o referencial do cavalo (a raiz está na origem durante a montagem)
+          pt.geo.applyMatrix4(g.matrixWorld);
+          out.push({ geo: pt.geo, bone: boneOf.get(g)! });
+        }
       }
     }
+    const skeleton = new THREE.Skeleton(bones as unknown as THREE.Bone[]); // calcula as inversas na pose de montagem
+    for (const [key, list] of byKey) {
+      for (const { geo, bone } of list) {
+        const n = geo.getAttribute('position').count;
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).map((_, i) => (i % 4 === 0 ? bone : 0)), 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+      }
+      const merged = mergeGeometries(list.map((p) => p.geo), false);
+      for (const p of list) p.geo.dispose();
+      if (!merged) continue;
+      this.geos.push(merged);
+      const mat = key === 'coat' ? this.coatMat : key === 'hair' ? this.hairMat : key === 'iron' ? this.iron : key === 'steel' ? this.steel : key === 'leather' ? this.leather : key === 'bone' ? this.bone : this.eyeMat;
+      const mesh = new THREE.SkinnedMesh(merged, mat);
+      mesh.bind(skeleton, new THREE.Matrix4());
+      mesh.boundingSphere = HORSE_SPHERE;
+      mesh.castShadow = key !== 'eye'; mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+    this.skeletons.push(skeleton);
 
     this.group.add(root);
     return { h, coat, root, fall, pivot, neck, neck2, head, ears, mane, tail, strands, fine: true, legs, eyes, cloth, tailA: 0.2, tailV: 0, tailS: 0, tailSV: 0, lastT: -1 };
@@ -657,7 +690,8 @@ export class HorsesView {
       // mechas soltas da cauda (12 malhas de 1 cm de largura): longe viram menos de um pixel, então somem e não
       // custam desenho, sombra nem conta por quadro
       const cam = this.cam, fine = !cam || (e.root.position.x - cam.x) ** 2 + (e.root.position.z - cam.z) ** 2 < this.detailDist * this.detailDist;
-      if (fine !== e.fine) { e.fine = fine; for (const st of e.strands) st.o.visible = fine; }
+      // (as mechas são ossos da malha do cavalo: escala quase zero as recolhe)
+      if (fine !== e.fine) { e.fine = fine; for (const st of e.strands) st.o.scale.setScalar(fine ? 1 : 1e-4); }
       if (fine) for (const st of e.strands) {
         st.o.rotation.x = Math.sin(t * (wf * 1.3) + st.ph) * (0.05 + 0.18 * streamK) + streamK * 0.15;
         st.o.rotation.z = Math.cos(st.a) * (0.12 + 0.1 * streamK) + Math.sin(t * 2.1 + st.ph * 1.3) * 0.06 * (0.3 + flow);
@@ -715,6 +749,7 @@ export class HorsesView {
     this.group.removeFromParent();
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
+    for (const s of this.skeletons) s.dispose();
     this.entries = [];
   }
 }

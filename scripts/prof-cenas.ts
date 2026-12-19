@@ -15,11 +15,12 @@ const CENAS: Record<string, string> = {
   menu: 'scene=menu&seed=2',
 };
 const cenas = arg('cenas', 'br,duelo,liça,saque').split(',');
+const extra = arg('q', ''); // parâmetros extras na URL (ex.: pl=2)
 const s = await startSession({ port: Number(arg('port', '5211')) });
 const rows: string[] = [];
 try {
   for (const cena of cenas) for (const preset of presets) {
-    const { page, errors } = await openGame(s, `${CENAS[cena]}&preset=${preset}&backend=webgl2`);
+    const { page, errors } = await openGame(s, `${CENAS[cena]}&preset=${preset}&backend=webgl2${extra ? '&' + extra : ''}`);
     try {
       await waitReady(page, 600_000);
       await page.waitForTimeout(4000);
@@ -70,7 +71,7 @@ try {
         for (const [k, v] of [...fileT].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`  ${(v / nf).toFixed(2).padStart(6)} ms/q  ${k}`);
       }
       const bad = errors.filter((e) => !/popErrorScope/.test(e));
-      const row = `${cena.padEnd(6)} ${preset.padEnd(7)} quadros ${String(nf).padStart(4)}  JS ${(busy / nf).toFixed(1).padStart(5)} ms/q (sim ${(sim / nf).toFixed(1)}, gfx.render ${(render / nf).toFixed(1)}, gc ${(gc / nf).toFixed(1)})  ` +
+      const row = `${cena.padEnd(6)} ${preset.padEnd(7)} quadros ${String(nf).padStart(4)} (${(seconds * 1000 / nf).toFixed(0)} ms/q)  JS ${(busy / nf).toFixed(1).padStart(5)} ms/q (sim ${(sim / nf).toFixed(1)}, gfx.render ${(render / nf).toFixed(1)}, gc ${(gc / nf).toFixed(1)})  ` +
         `draw ${med('calls')}  tris ${(med('tris') / 1000).toFixed(0)}k  progs ${med('progs')}  pipes ${med('pipes')}  geos ${med('geos')}  texs ${med('texs')}  objs ${med('objs')}  heap ${(heap / 1048576).toFixed(0)} MB${bad.length ? '  ERROS ' + bad.length + ': ' + bad[0].slice(0, 160) : ''}`;
       console.log(row); rows.push(row);
     } catch (e) { console.error(`falhou ${cena}/${preset}:`, String(e).slice(0, 300)); }

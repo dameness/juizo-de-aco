@@ -17,10 +17,16 @@ it('as 16 pelagens montam sem NaN e os cascos pisam no chão nas andaduras', asy
   for (let i = 0; i < 40; i++) { ik.buttons = i < 2 ? BTN.INTERACT : 0; sim.step([ik]); }
   const h = sim.horses[0];
   expect(sim.knights[0].mount).toBe(0);
-  const entry = (hv as unknown as { entries: { root: THREE.Object3D; legs: { fet: THREE.Object3D }[] }[] }).entries;
+  const entry = (hv as unknown as { entries: { root: THREE.Object3D; legs: { fet: THREE.Object3D; hoof: Float32Array }[] }[] }).entries;
+  // ponto mais baixo do casco (vértices no referencial do boleto, levados ao mundo)
+  const v = new THREE.Vector3();
   const hoofY = () => {
     const en = entry[0]; en.root.updateMatrixWorld(true);
-    return en.legs.map((L) => new THREE.Box3().setFromObject(L.fet.children[L.fet.children.length - 1], true).min.y - h.pos.y);
+    return en.legs.map((L) => {
+      let lo = Infinity;
+      for (let i = 0; i < L.hoof.length; i += 3) lo = Math.min(lo, v.set(L.hoof[i], L.hoof[i + 1], L.hoof[i + 2]).applyMatrix4(L.fet.matrixWorld).y);
+      return lo - h.pos.y;
+    });
   };
   hv.sync(sim, 1, h.time);
   expect(entry.length).toBe(16);
