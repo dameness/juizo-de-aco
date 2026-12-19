@@ -7,7 +7,7 @@ import type { Difficulty } from '../sim/ai/duelist.ts';
 import type { MatchCfg } from '../game/match.ts';
 import type { Sim } from '../sim/sim.ts';
 
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 export const NET_PORT = 8787;
 /** Passos de entrada por mensagem do servidor (1 = 60 mensagens/s: menos atraso; na LAN sobra banda). */
 export const FRAMES_PER_MSG = 1;
@@ -37,7 +37,8 @@ export type ClientMsg =
   /** b = impressão digital da sim do jogo compilado ('dev' no `npm run dev`) */
   | { t: 'hello'; v: number; name: string; b?: string }
   | { t: 'create'; cfg: RoomCfg; loadout: string }
-  | { t: 'join'; code: string; loadout: string }
+  /** tok: a ficha de reconexão que o servidor deu (quem caiu no meio da partida volta para o mesmo cavaleiro) */
+  | { t: 'join'; code: string; loadout: string; tok?: string }
   | { t: 'loadout'; loadout: string }
   | { t: 'team'; team: number }
   | { t: 'start' }
@@ -54,13 +55,18 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'welcome'; v: number }
   | { t: 'error'; msg: string }
-  | { t: 'lobby'; code: string; cfg: RoomCfg; players: LobbyPlayer[]; you: number; running: boolean }
-  /** começa uma partida: tudo que o cliente precisa para criar a mesma Match */
-  | { t: 'start'; cfg: MatchCfg; you: number }
+  /** tok: ficha de reconexão deste jogador nesta sala (só ele recebe a dele) */
+  | { t: 'lobby'; code: string; cfg: RoomCfg; players: LobbyPlayer[]; you: number; running: boolean; tok?: string }
+  /** começa uma partida: tudo que o cliente precisa para criar a mesma Match.
+   *  live (reconexão): a partida já está no passo `live`; logo atrás vêm as entradas de todos os passos desde o 0 (e os
+   *  resumos), que o cliente dá sem desenhar até alcançar o servidor */
+  | { t: 'start'; cfg: MatchCfg; you: number; live?: number }
   /** entradas usadas pelo servidor a partir do passo `tick` (uma lista por passo, um item por cavaleiro) */
   | { t: 'f'; tick: number; f: WireInput[][] }
   | { t: 'hash'; tick: number; h: number }
-  | { t: 'left'; seat: number; name: string };
+  | { t: 'left'; seat: number; name: string }
+  /** quem caiu voltou (o bot devolve o cavaleiro quando ele alcançar a partida) */
+  | { t: 'back'; seat: number; name: string };
 
 /** Resumo do estado, bit a bit (FNV-1a sobre os float64): todos os ossos, vida, fôlego e morte de cada cavaleiro, os cavalos,
  *  as flechas/virotes/brasas e o sorteio da sim. Quanto mais coisa entra, mais cedo uma divergência aparece
@@ -82,6 +88,36 @@ export function simHash(sim: Sim): number {
   for (const v of sim.rng.state()) mix(v);
   mix(sim.tick);
   return h >>> 0;
+}
+
+/** Entradas de todos os passos da partida, guardadas no servidor para quem reconecta (inteiros: 7 por cavaleiro por passo).
+ *  Int32Array em blocos: 16 cavaleiros × 7 min ≈ 11 MB (em listas de listas seriam ~4× isso). */
+export class InputLog {
+  private readonly blocks: Int32Array[] = [];
+  private static readonly BLOCK = 3600;
+  readonly width: number;
+  steps = 0;
+  constructor(knights: number) { this.width = knights * 7; }
+  push(used: WireInput[]) {
+    const B = InputLog.BLOCK, i = this.steps % B;
+    if (i === 0) this.blocks.push(new Int32Array(B * this.width));
+    const b = this.blocks[this.blocks.length - 1];
+    let o = i * this.width;
+    for (const w of used) for (let j = 0; j < 7; j++) b[o++] = w[j];
+    this.steps++;
+  }
+  /** passos [from, to) como as mensagens 'f' levam */
+  slice(from: number, to: number): WireInput[][] {
+    const out: WireInput[][] = [], B = InputLog.BLOCK, n = this.width / 7;
+    for (let s = from; s < Math.min(to, this.steps); s++) {
+      const b = this.blocks[Math.floor(s / B)];
+      let o = (s % B) * this.width;
+      const step: WireInput[] = [];
+      for (let k = 0; k < n; k++) { step.push(Array.from(b.subarray(o, o + 7)) as WireInput); o += 7; }
+      out.push(step);
+    }
+    return out;
+  }
 }
 
 /** Código de sala: 4 letras sem as que confundem (I, O, L). */

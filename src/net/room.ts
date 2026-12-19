@@ -8,14 +8,22 @@ import { BrBot } from '../sim/ai/brbot.ts';
 import { LOADOUTS } from '../sim/data.ts';
 import { neutralInput, STANCE_SHIFT, type InputFrame } from '../sim/input.ts';
 import {
-  decodeInput, encodeInput, simHash, FRAMES_PER_MSG, HASH_EVERY,
+  decodeInput, encodeInput, simHash, InputLog, FRAMES_PER_MSG, HASH_EVERY,
   type ClientMsg, type LobbyPlayer, type RoomCfg, type ServerMsg, type WireInput,
 } from './proto.ts';
 
 export interface Peer { readonly name: string; send(m: ServerMsg): void }
 
 interface Member { peer: Peer | null; name: string; loadout: string; team: number; ready: boolean; queue: InputFrame[]; last: InputFrame; /** passos seguidos sem entrada nova */ starve: number;
-  /** está na partida atual (quem entrou depois do resultado espera a próxima) */ playing: boolean }
+  /** está na partida atual (quem entrou depois do resultado espera a próxima) */ playing: boolean;
+  /** ficha de reconexão (só o próprio jogador a recebe) */ tok: string;
+  /** voltou depois de cair e ainda está alcançando a partida: o bot segue dirigindo até chegar a primeira entrada dele */
+  rejoining: boolean }
+
+/** Ficha de reconexão: aleatória de verdade (quem só sabe o nome não toma o cavaleiro de ninguém). */
+const newToken = () => globalThis.crypto.randomUUID();
+/** Passos por mensagem do histórico mandado a quem reconecta (~470 KB de JSON num BR de 16). */
+const HISTORY_CHUNK = 1200;
 
 /** Fila de entrada maior que isto: o cliente adiantou (rede engasgou ou o relógio dele corre mais); junta as sobras sem
  *  perder botão. Pequena de propósito: cada entrada na fila é 1/60 s a mais entre o clique e o golpe. */
@@ -58,6 +66,9 @@ export class Room {
   private outTick = 0;
   private afterResult = 0;
   private starting = false;
+  /** entradas de todos os passos da partida atual e os resumos (um a cada HASH_EVERY): quem reconecta refaz a partida */
+  private log: InputLog | null = null;
+  private readonly hashLog: number[] = [];
 
   constructor(code: string, cfg: RoomCfg, seedBase: number) {
     this.code = code; this.cfg = cfg; this.seedBase = seedBase;
@@ -66,12 +77,15 @@ export class Room {
   get empty() { return this.members.every((m) => !m.peer); }
   get running() { return !!this.match; }
 
-  join(peer: Peer, loadout: string): string | null {
+  join(peer: Peer, loadout: string, tok?: string): string | null {
+    // quem caiu no meio da partida e volta com a ficha: o mesmo assento, a partida refeita desde o começo
+    const back = tok ? this.members.findIndex((m) => m.tok === tok && (m.playing || this.starting)) : -1;
+    if (back >= 0 && (this.match || this.starting)) { this.rejoin(back, peer); return null; }
     if (this.members.length >= roomCapacity(this.cfg)) return 'Sala cheia.';
     // entre uma partida e outra (resultado na tela) dá para entrar: joga a próxima, quando alguém pedir revanche
     if ((this.match && !this.match.result) || this.starting) return 'A partida já começou: espere ela acabar e entre de novo.';
     const team = this.cfg.mode === 'team' ? this.members.filter((m) => m.team === 0).length <= this.members.filter((m) => m.team === 1).length ? 0 : 1 : 0;
-    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false });
+    this.members.push({ peer, name: cleanName(peer.name), loadout: cleanLoadout(loadout), team, ready: false, queue: [], last: neutralInput(), starve: 0, playing: false, tok: newToken(), rejoining: false });
     this.lobby();
     return null;
   }
@@ -87,6 +101,25 @@ export class Room {
     if (this.match) this.botFor(i);
     this.broadcast({ t: 'left', seat: i, name: mem.name });
     this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
+  }
+
+  /** Reconexão: o jogador do assento i volta. Recebe a cfg da partida e as entradas de todos os passos já dados (e os
+   *  resumos); o bot segue com o cavaleiro até o cliente alcançar a partida e mandar a primeira entrada. Os passos novos
+   *  chegam logo atrás do histórico, na ordem (o cliente segue juntando enquanto refaz). */
+  private rejoin(i: number, peer: Peer) {
+    const mem = this.members[i];
+    // a conexão antiga ainda não tinha caído no servidor (rede presa): a nova toma o lugar dela
+    if (mem.peer && mem.peer !== peer) { mem.peer = null; mem.queue.length = 0; if (this.match) this.botFor(i); }
+    mem.peer = peer; mem.queue.length = 0; mem.starve = 0; mem.ready = false;
+    const m = this.match;
+    if (!m) { this.lobby(); return; } // montando a partida: o start() já manda para ele
+    mem.rejoining = true;
+    this.flush(); // o que estava na fila vai para os outros; o histórico abaixo já tem esses passos
+    peer.send({ t: 'start', cfg: m.cfg, you: i, live: this.step });
+    for (let s = 0; s < this.step; s += HISTORY_CHUNK) peer.send({ t: 'f', tick: s, f: this.log!.slice(s, Math.min(this.step, s + HISTORY_CHUNK)) });
+    this.hashLog.forEach((h, j) => peer.send({ t: 'hash', tick: (j + 1) * HASH_EVERY, h }));
+    for (const o of this.members) if (o !== mem) o.peer?.send({ t: 'back', seat: i, name: mem.name });
+    this.lobby();
   }
 
   /** O cavaleiro do assento passa a ser dirigido por um bot no servidor (as entradas dele vão para todos). */
@@ -118,6 +151,12 @@ export class Room {
       case 'ready': mem.ready = true; break;
       case 'in': {
         if (!this.match || !Array.isArray(msg.f)) break;
+        if (mem.rejoining) {
+          // alcançou a partida: o bot devolve o cavaleiro a partir deste passo (os clientes só veem as entradas mudarem)
+          mem.rejoining = false; mem.starve = 0;
+          const k = this.match.seatKnights[i];
+          if (k) { this.match.bots[k.id] = null; this.match.brBots[k.id] = null; mem.last = { ...this.match.inputs[k.id] }; }
+        }
         for (const w of msg.f.slice(0, 30)) if (Array.isArray(w) && w.length === 7) mem.queue.push(decodeInput(sanitizeWire(w)));
         break;
       }
@@ -130,7 +169,7 @@ export class Room {
   lobby() {
     const host = this.hostIndex();
     const players: LobbyPlayer[] = this.members.map((m, seat) => ({ seat, name: m.name, loadout: m.loadout, team: m.team, host: seat === host, online: !!m.peer }));
-    this.members.forEach((m, you) => m.peer?.send({ t: 'lobby', code: this.code, cfg: this.cfg, players, you, running: !!this.match }));
+    this.members.forEach((m, you) => m.peer?.send({ t: 'lobby', code: this.code, cfg: this.cfg, players, you, running: !!this.match, tok: m.tok }));
   }
 
   /** Monta a partida (a primeira, ou outra depois do resultado) e avisa cada humano com o assento dele. */
@@ -155,8 +194,9 @@ export class Room {
       const m = await Match.create({ ...cfg, me: -1 });
       if (this.disposed) { m.dispose(); return; } // todos saíram enquanto montava: a sala já fechou
       this.match = m; this.step = 0; this.out = []; this.outTick = 0; this.afterResult = 0;
+      this.log = new InputLog(m.inputs.length); this.hashLog.length = 0;
       this.waiting = true; this.waitT = 0;
-      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; }
+      for (const mem of this.members) { mem.ready = false; mem.queue.length = 0; mem.last = neutralInput(); mem.starve = 0; mem.playing = true; mem.rejoining = false; }
       this.members.forEach((mem, i) => {
         const k = m.seatKnights[i];
         if (k) mem.last = neutralInput(k.yaw);
@@ -180,7 +220,7 @@ export class Room {
     if (m.result && ++this.afterResult > AFTER_RESULT) return;
     this.members.forEach((mem, i) => {
       const k = m.seatKnights[i];
-      if (!k || !mem.peer) return;
+      if (!k || !mem.peer || mem.rejoining) return;
       const q = mem.queue;
       while (q.length > QUEUE_MAX) { const a = q.shift()!; q[0].buttons |= a.buttons; }
       const f = q.shift();
@@ -198,11 +238,16 @@ export class Room {
       for (let i = 0; i < mm.inputs.length; i++) { const w = encodeInput(mm.inputs[i]); decodeInput(w, mm.inputs[i]); used.push(w); }
     });
     dropEvents(m);
+    this.log!.push(used);
     if (!this.out.length) this.outTick = this.step;
     this.out.push(used);
     this.step++;
     if (this.out.length >= FRAMES_PER_MSG) this.flush();
-    if (this.step % HASH_EVERY === 0) { this.flush(); this.broadcastPlay({ t: 'hash', tick: this.step, h: simHash(m.sim) }); }
+    if (this.step % HASH_EVERY === 0) {
+      const h = simHash(m.sim);
+      this.hashLog.push(h);
+      this.flush(); this.broadcastPlay({ t: 'hash', tick: this.step, h });
+    }
   }
 
   flush() {
@@ -216,7 +261,7 @@ export class Room {
   private broadcastPlay(msg: ServerMsg) { for (const m of this.members) if (m.playing) m.peer?.send(msg); }
 
   private disposed = false;
-  dispose() { this.disposed = true; this.match?.dispose(); this.match = null; }
+  dispose() { this.disposed = true; this.match?.dispose(); this.match = null; this.log = null; }
 }
 
 /** Entrada vinda da rede: inteiros, movimento no máximo 1 e mira dentro do que um jogo de verdade manda. */
