@@ -40,7 +40,7 @@ const CONTROLS: [string, string][] = [
   ['S + esquerdo', 'recuo com corte: rola para trás e corta saindo do rolamento'],
   ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'],
   ['Guarda direcional (opção)', 'com o alvo travado, puxe o mouse para cima, esquerda ou direita: a guarda fica desse lado e o corte sai de lá (sem alvo, a guarda volta a ser automática)'],
-  ['F', 'empunhadura das espadas: normal → meia-espada → mordschlag (golpe com o punho da espada, segurando pela lâmina: guarda e pomo martelam). A de uma mão pula a meia-espada'],
+  ['F (segure)', 'empunhadura das espadas, segurando a tecla meio segundo: normal → meia-espada → mordschlag (golpe com o punho da espada, segurando pela lâmina: guarda e pomo martelam). A de uma mão pula a meia-espada'],
   ['E', 'executar o caído ou atordoado; no battle royale, abrir baú ou revistar corpo (abre o painel de saque) e pegar o que está no chão'],
   ['I', 'battle royale: inventário (o que você veste, a bolsa e o que está no chão ao alcance). No painel: arraste entre as colunas; duplo clique ou botão direito pega, veste ou guarda na bolsa; arraste para a esquerda para largar. E, I, Tab ou Esc fecham'],
   ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],

@@ -154,16 +154,16 @@ describe('painel de teclas: só o que a tecla faz de verdade', () => {
     expect(g.row('F')).toBeUndefined();
     g.sim.dispose();
     const m = await one('mail');
-    expect(m.row('F')?.t).toBe('mordschlag');
+    expect(m.row('F')?.t).toBe('segure: mordschlag');
     m.me.combat.grip = 'mordschlag';
     expect(m.row('R')?.off).toBe(true);
     expect(m.row('Esq')?.t).toContain('mordschlag');
     m.sim.dispose();
     const d = await one('duelist');
-    expect(d.row('F')?.t).toBe('meia-espada');
+    expect(d.row('F')?.t).toBe('segure: meia-espada');
     d.me.combat.grip = 'half';
     expect(d.row('Esq')?.t).toContain('estocada');
-    expect(d.row('F')?.t).toBe('mordschlag');
+    expect(d.row('F')?.t).toBe('segure: mordschlag');
     d.sim.dispose();
   });
 

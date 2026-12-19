@@ -190,7 +190,8 @@ export function keyRows(c: HintCtx): Row[] {
   if (c.freeCam) add('S+Esq', `recuo com ${head === 'mace' ? 'pancada' : head === 'axe' ? 'machadada' : head === 'spear' ? 'estocada' : 'corte'}`, armed && !c.locked && near);
   add('Q', 'chute quebra a guarda', near, !!c.foe && c.foe.combat.guard && fd < 2.6);
   add('C', 'agarrar', fd < 1.8);
-  if (canGrip) add('F', nextGrip, free);
+  // segurar meio segundo (um toque sem querer não vira a espada na mão)
+  if (canGrip) add('F', `segure: ${nextGrip}`, free);
   g = 'Defesa';
   if (threat && !threat.grab) add('Dir', 'aparar no tempo', true, true);
   else if (c.guardDir && c.locked) add('Mouse', 'puxe ↑ ← → para pôr a guarda');

@@ -4,9 +4,15 @@ import { FreeControl, type FreeAim, type FreeKnight } from './freecam.ts';
 import { OP_CLOSE, OP_OPEN, packInv } from '../sim/br/inv.ts';
 
 const KEYMAP: Record<string, number> = {
-  Space: BTN.ROLL, ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.THRUST, KeyQ: BTN.KICK, KeyF: BTN.GRIP,
+  Space: BTN.ROLL, ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.THRUST, KeyQ: BTN.KICK,
   KeyE: BTN.INTERACT, KeyB: BTN.BANDAGE, KeyG: BTN.DROP, KeyC: BTN.GRAB,
 };
+
+/**
+ * Pegada (F): só troca segurando a tecla esse tempo (s). Um toque sem querer (no PUBG o F é pegar) virava a espada
+ * de ponta-cabeça na mão (mordschlag). Bots, treino e testes continuam mandando o botão direto.
+ */
+export const GRIP_HOLD = 0.5;
 
 /** Trava o mouse no canvas (o Chrome novo devolve uma Promise que rejeita sem gesto do usuário). */
 export function lockPointer(el: HTMLElement) {
@@ -30,6 +36,9 @@ export class PlayerInput {
   sensitivity = 0.0022;
   invertY = false;
   private keys = new Set<string>();
+  /** F: quando começou a ser segurado (ms) e se a troca de pegada já saiu nesta pressão */
+  private gripDownAt = -1;
+  private gripFired = false;
   private mouse = 0;
   private wheelSlot = -1;
   /** Pedido de travar/destravar alvo (borda). */
@@ -95,13 +104,15 @@ export class PlayerInput {
         e.preventDefault();
         if (!this.freeLook) { this.freeLook = true; this.lookYaw = this.yaw; this.lookPitch = this.pitch; }
       }
+      if (e.code === 'KeyF' && !e.repeat && !this.keys.has('KeyF')) { this.gripDownAt = performance.now(); this.gripFired = false; }
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyF') this.gripDownAt = -1;
       if ((e.code === 'AltLeft' || e.code === 'AltRight') && this.freeLook) { e.preventDefault(); this.endLook(); }
     });
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouse = 0; if (this.freeLook) this.endLook(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this.gripDownAt = -1; this.mouse = 0; if (this.freeLook) this.endLook(); });
     el.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
       if (!this.locked && this.invEnabled) { lockPointer(el); return; } // o clique que prende o mouse não vira golpe
@@ -160,6 +171,10 @@ export class PlayerInput {
     if (l > 1) { f.moveX /= l; f.moveZ /= l; }
     let b = 0;
     for (const code of this.keys) b |= KEYMAP[code] ?? 0;
+    // pegada: um passo só de botão quando o F completa o tempo segurado (a sim vê a borda e troca uma vez)
+    if (this.keys.has('KeyF') && this.gripDownAt >= 0 && !this.gripFired && performance.now() - this.gripDownAt >= GRIP_HOLD * 1000) {
+      b |= BTN.GRIP; this.gripFired = true;
+    }
     if (this.mouse & 1) b |= BTN.ATTACK;
     if (this.mouse & 4) b |= BTN.GUARD;
     if (!this.enabled) b = 0;
@@ -188,8 +203,13 @@ export class PlayerInput {
   releaseButtons() { this.mouse = 0; }
 
   /** Solta tudo (ao pausar/voltar: o clique que trava o mouse não vira golpe). */
-  clear() { this.invQ.length = 0; this.keys.clear(); this.mouse = 0; this.lockToggle = false; this.zoom = 0; this.stance = STANCE.top; this.flickX = this.flickY = 0; this.lockSwitch = 0; this.freeLook = false; this.lookReturn = 0; this.swX = 0; this.free.reset(); }
+  clear() { this.invQ.length = 0; this.keys.clear(); this.gripDownAt = -1; this.mouse = 0; this.lockToggle = false; this.zoom = 0; this.stance = STANCE.top; this.flickX = this.flickY = 0; this.lockSwitch = 0; this.freeLook = false; this.lookReturn = 0; this.swX = 0; this.free.reset(); }
 
   isDown(code: string) { return this.keys.has(code); }
+  /** 0..1 do F segurado até trocar a pegada (0 = solto ou já trocou), para o anel do painel */
+  gripHold(): number {
+    if (!this.keys.has('KeyF') || this.gripDownAt < 0 || this.gripFired) return 0;
+    return Math.min(1, (performance.now() - this.gripDownAt) / (GRIP_HOLD * 1000));
+  }
   get element() { return this.el; }
 }
