@@ -104,6 +104,7 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
   }
   for (const h of w.horses ?? []) {
     if (h.state === 'dead' || h.rider === shooter.id) continue;
+    if (h.rider >= 0 && w.knights[h.rider]?.isAlly(shooter)) continue; // a flecha passa pelo cavalo do aliado
     const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
     vSet(_a, h.pos.x - fx * 0.8, y + 1.12, h.pos.z - fz * 0.8); vSet(_d, h.pos.x + fx * 0.55, y + 1.2 + h.rear * 0.3, h.pos.z + fz * 0.55);
     if (segSegDistSq(from, _ae, _a, _d, _ss) < 0.36 * 0.36 && _ss.s * max < best) { best = _ss.s * max; out.knight = null; }
@@ -148,6 +149,15 @@ export class ArrowSystem {
   shoot(k: Knight, from: V3, yaw: number, pitch: number, draw: number, bolt = false, ember = false): Arrow {
     const sp = ember ? SPELL.ember.speed : bolt ? BOLT.speed : ARROW.speedMin + (ARROW.speedMax - ARROW.speedMin) * draw;
     const cp = DM.cos(pitch);
+    // encostado numa parede, a boca da arma (meio metro na frente do peito) pode cair dentro dela ou do outro lado:
+    // o tiro nasce no ponto em que o caminho do peito até a boca bate na parede, e para nela no primeiro passo
+    const ch = k.body.pos[B.Chest];
+    vSet(_seg, from.x - ch.x, from.y - ch.y, from.z - ch.z);
+    const wf = this.host.phys.rayStatic(ch, _seg);
+    if (wf >= 0) {
+      const back = Math.max(0, wf - 0.05 / Math.max(0.05, DM.hypot(_seg.x, _seg.y, _seg.z)));
+      from = vSet(v3(), ch.x + _seg.x * back, ch.y + _seg.y * back, ch.z + _seg.z * back);
+    }
     const a: Arrow = {
       id: this.nextId++, owner: k.id, state: 'fly', pos: vCopy(v3(), from), prev: vCopy(v3(), from),
       vel: v3(DM.sin(yaw) * cp * sp, DM.sin(pitch) * sp, DM.cos(yaw) * cp * sp), dir: v3(DM.sin(yaw) * cp, DM.sin(pitch), DM.cos(yaw) * cp),
@@ -205,8 +215,11 @@ export class ArrowSystem {
       }
     }
     // cavalos (tronco e pescoço)
+    const owner = this.host.knights[a.owner];
     for (const h of this.host.horses ?? []) {
       if (h.state === 'dead' || (h.rider === a.owner && a.t < 0.4)) continue;
+      // cavalo montado por um aliado: a flecha passa (como passa pelo aliado)
+      if (h.rider >= 0 && h.rider !== a.owner && owner && this.host.knights[h.rider]?.isAlly(owner)) continue;
       const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
       vSet(_a, h.pos.x - fx * 0.8, y + 1.12, h.pos.z - fz * 0.8); vSet(_d, h.pos.x + fx * 0.55, y + 1.2 + h.rear * 0.3, h.pos.z + fz * 0.55);
       let d2 = segSegDistSq(a.pos, _b, _a, _d, _ss);
@@ -300,6 +313,8 @@ export class ArrowSystem {
       victimWeight: v.weight, closedHelmet: v.eq.helmetClosed(), pierce: a.bolt ? BOLT.pierce : 0,
     });
     // flecha não derruba nem empurra como uma lança
+    // a ponta leve gasta a armadura bem menos que uma estocada de espada (sem isso 4 flechas que resvalam racham a couraça)
+    for (const pc of res.pieces) pc.amount *= P.wear;
     res.balance *= a.bolt ? 0.6 : 0.35; res.stagger = false; res.impulse *= a.bolt ? 0.5 : 0.3; res.disarm = false; res.sever = false;
     // uma flecha não decepa nem mata de uma vez só (salvo na cabeça)
     if (region !== 'head') res.damage = Math.min(res.damage, P.maxDamage);

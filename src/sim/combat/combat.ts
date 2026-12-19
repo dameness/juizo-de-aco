@@ -405,7 +405,8 @@ export class Combat {
       } else if (wt.head === 'staff' && want & BTN.THRUST && k.eq.essence >= SPELL.wave.cost) {
         // R com o cajado: repulsão (sopro em cone que empurra e cambaleia quem está na frente)
         if (this.act === 'none') {
-          k.eq.essence -= SPELL.wave.cost; k.eq.essenceDelay = SPELL.regenDelay;
+          // a essência só sai quando o sopro sai (golpe no meio do armado não a gasta)
+          k.eq.essenceDelay = SPELL.regenDelay;
           this.start('wave', 'wind', SPELL.wave.windSec / this.speed);
           k.host.emit({ type: 'cast', knight: k.id, spell: 'wave' });
         }
@@ -878,7 +879,11 @@ export class Combat {
           lerpSword(tgt, this.from, STAFF_WAVE_WIND, smoothstep(0, 1, u));
           pitch = -6 * u; yaw = -8 * smoothstep(0, 1, u);
           chase = 24;
-          if (u >= 1) { k.host.castWave?.(k); this.next('recover', SPELL.wave.recoverSec / this.speed); }
+          if (u >= 1) {
+            k.eq.essence = Math.max(0, k.eq.essence - SPELL.wave.cost); k.eq.essenceDelay = SPELL.regenDelay;
+            k.host.castWave?.(k);
+            this.next('recover', SPELL.wave.recoverSec / this.speed);
+          }
         } else {
           const hit = 1 - smoothstep(0.45, 1, u);
           lerpSword(tgt, STAFF_WAVE_HIT, this.baseGuard(input), smoothstep(0.45, 1, u));
