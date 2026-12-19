@@ -253,6 +253,9 @@ export class Combat {
   }
 
   recoil(sec = DMG.deflect.recoil) {
+    // a lâmina que resvalou pode ser a de quem saqueava, enfaixava, recarregava, executava ou agarrava (acerto
+    // acidental): larga isso direito antes (senão o saque ficava pendurado, o corpo agachado, a vítima presa)
+    if (this.act !== 'none' && this.act !== 'cut' && this.act !== 'thrust' && this.act !== 'mord' && this.act !== 'recoil' && this.act !== 'parried') this.interrupt();
     this.start('recoil', 'recover', sec);
     this.hitVictims.clear();
     this.kick = 0;

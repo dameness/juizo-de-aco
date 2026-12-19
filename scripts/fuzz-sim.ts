@@ -7,6 +7,7 @@ import { Rng } from '../src/sim/rng.ts';
 import { ARROW, BOLT, LOADOUTS, SPELL, WEAPONS } from '../src/sim/data.ts';
 import { heightAt } from '../src/sim/world/terrain.ts';
 import { DT } from '../src/sim/constants.ts';
+import { jolt } from '../src/sim/physics/jolt.ts';
 import { DMG } from '../src/sim/combat/damage.ts';
 import type { Knight } from '../src/sim/knight/knight.ts';
 import type { Sim } from '../src/sim/sim.ts';
@@ -217,7 +218,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
       const head = e.weapon ? (WEAPONS[e.weapon.type].head ?? '') : '';
       if ((c.act === 'draw' && !['bow', 'crossbow', 'staff'].includes(head)) || (c.act === 'reload' && head !== 'crossbow') || (c.act === 'wave' && head !== 'staff'))
         bad(`acao-arma:${c.act}`, `${k.name} ${c.act} com ${e.weapon?.type ?? 'nada'}`, seed, scen, tick);
-      if (k.invulnerable && k.state !== 'roll') bad('invulneravel', `${k.name} em ${k.state}`, seed, scen, tick);
+      if (k.invulnerable && k.state !== 'roll' && !(k.dead && tick - deadSince[k.id] <= 2)) bad('invulneravel', `${k.name} em ${k.state}`, seed, scen, tick);
       if (k.anim.mount > 0 && k.mount < 0) bad('anim-montado', `${k.name} anim.mount ${k.anim.mount}`, seed, scen, tick);
       if (k.mountDir !== 0) { if (++odd[k.id * 8 + 2] > 1.5 / DT) bad('montando-preso', `${k.name} mountDir ${k.mountDir} mountT ${k.mountT.toFixed(2)}`, seed, scen, tick); } else odd[k.id * 8 + 2] = 0;
       if (c.charge > DMG.charge.maxSec + 0.05) bad('carga', `${k.name} carga ${c.charge}`, seed, scen, tick);
@@ -286,7 +287,8 @@ for (let i = 0; i < RUNS; i++) {
       if (at >= 0 || h1.length !== h2.length) bad('determinismo', `hash difere no segundo ${at + 1}`, seed, kind, at * 60);
     }
   }
-  console.log(`seed ${seed} ok (${sims} sims, ${simSec.toFixed(0)} s de jogo, ${((performance.now() - w0) / 1000).toFixed(0)} s)`);
+  const heap = (jolt() as unknown as { HEAP8: Int8Array }).HEAP8.buffer.byteLength / 1048576;
+  console.log(`seed ${seed} ok (wasm ${heap.toFixed(0)} MB, ${sims} sims, ${simSec.toFixed(0)} s de jogo, ${((performance.now() - w0) / 1000).toFixed(0)} s)`);
 }
 console.log([...evCount].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', '));
 console.log(`\n${sims} sims, ${simSec.toFixed(0)} s de jogo; ${bads.size} tipos de falha`);

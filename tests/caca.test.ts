@@ -6,6 +6,7 @@ import { flatWorld } from '../src/sim/world/arenas.ts';
 import { makeWeapon } from '../src/sim/knight/equipment.ts';
 import { B } from '../src/sim/skeleton.ts';
 import { q4, v3 } from '../src/sim/math.ts';
+import { jolt } from '../src/sim/physics/jolt.ts';
 
 async function pair(a = 'duelist', b = 'gambeson', dist = 6) {
   const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: flatWorld() });
@@ -75,7 +76,7 @@ describe('caça (fuzz)', () => {
     }
   });
 
-  it('chutar no meio do saque larga o saque: não fica agachado e volta a saquear', async () => {
+  for (const how of ['chute', 'resvalo'] as const) it(`${how} no meio do saque larga o saque: não fica agachado e volta a saquear`, async () => {
     const sim = await Sim.create({ seed: 5, mode: 'br', world: flatWorld() });
     const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'gambeson', 'A');
     sim.addKnight({ x: 0, y: 0, z: 20 }, Math.PI, 'gambeson', 'B');
@@ -89,8 +90,9 @@ describe('caça (fuzz)', () => {
     expect(k.combat.act).toBe('loot');
     step(14);
     expect(k.combat.crouch).toBeGreaterThan(0.05);
-    ik.buttons = BTN.KICK; step(1); ik.buttons = 0;
-    expect(k.combat.act).toBe('kick');
+    // chute (Q) ou a lâmina abaixada que resvala em alguém (acerto acidental na placa: recuo)
+    if (how === 'chute') { ik.buttons = BTN.KICK; step(1); ik.buttons = 0; expect(k.combat.act).toBe('kick'); }
+    else { k.combat.recoil(); expect(k.combat.act).toBe('recoil'); }
     step(90);
     expect(k.combat.act).toBe('none');
     expect(k.combat.crouch).toBe(0);
@@ -100,5 +102,27 @@ describe('caça (fuzz)', () => {
     step(60);
     expect(k.eq.swords.some((w) => w?.type === 'longsword')).toBe(true);
     sim.dispose();
+  });
+
+  it('refazer ragdoll, trocar a arma da mão, soltar armas e trocar de partida não vazam o heap do Jolt', async () => {
+    // o heap WASM tem tamanho fixo (128 MB): cada vazamento somava até "Aborted(OOM)" numa sessão longa
+    const free = () => (jolt().JoltInterface.prototype as unknown as { sGetFreeMemory(): number }).sGetFreeMemory();
+    const once = async () => {
+      const sim = await Sim.create({ seed: 1, mode: 'sandbox', world: flatWorld() });
+      const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'A');
+      sim.step([]);
+      for (let i = 0; i < 40; i++) {
+        k.destroyRagdoll(); k.createRagdoll(true);
+        k.rag!.setSword(i % 2 ? null : { bladeLength: 0.9, bladeWidth: 0.04, gripLength: 0.2, guardWidth: 0.2, mass: 1.4 });
+        const id = sim.dropItem(makeWeapon('arming'), v3(1, 1, 1), q4(), v3(0, 0, 0));
+        sim.removeProp(id);
+      }
+      sim.step([]);
+      sim.dispose();
+    };
+    await once(); // o primeiro passo aloca o que o Jolt guarda de vez (temporários estáticos)
+    const before = free();
+    await once(); await once();
+    expect(before - free()).toBeLessThan(16 * 1024);
   });
 });

@@ -177,8 +177,8 @@ export class Knight {
     qFromYaw(this.yawQ, yaw);
     const J = host.phys.J;
     this.updSettings = new J.ExtendedUpdateSettings();
-    this.updSettings.mStickToFloorStepDown = new J.Vec3(0, -0.45, 0);
-    this.updSettings.mWalkStairsStepUp = new J.Vec3(0, 0.38, 0);
+    this.updSettings.mStickToFloorStepDown = host.phys.vec(0, -0.45, 0);
+    this.updSettings.mWalkStairsStepUp = host.phys.vec(0, 0.38, 0);
     this.gravity = new J.Vec3(0, GRAVITY, 0);
     this.tmpVec = new J.Vec3();
     this.createCapsule();
@@ -199,14 +199,17 @@ export class Knight {
     s.mMass = 90;
     s.mMaxSlopeAngle = 50 * DEG;
     s.mMaxStrength = 300;
-    s.mShape = new J.RotatedTranslatedShapeSettings(new J.Vec3(0, 0.9, 0), new J.Quat(0, 0, 0, 1), new J.CapsuleShapeSettings(0.6, 0.3)).Create().Get();
+    const ph = this.host.phys;
+    const ss = new J.RotatedTranslatedShapeSettings(ph.vec(0, 0.9, 0), ph.quat(q4()), new J.CapsuleShapeSettings(0.6, 0.3));
+    s.mShape = ss.Create().Get();
     s.mBackFaceMode = J.EBackFaceMode_CollideWithBackFaces;
     s.mCharacterPadding = 0.02;
     s.mPenetrationRecoverySpeed = 1;
     s.mPredictiveContactDistance = 0.1;
-    s.mSupportingVolume = new J.Plane(new J.Vec3(0, 1, 0), -0.3);
-    this.char = new J.CharacterVirtual(s, new J.RVec3(this.pos.x, this.pos.y, this.pos.z), new J.Quat(0, 0, 0, 1), this.host.phys.system);
-    J.destroy(s);
+    const plane = new J.Plane(ph.vec(0, 1, 0), -0.3);
+    s.mSupportingVolume = plane;
+    this.char = new J.CharacterVirtual(s, ph.rvec(this.pos.x, this.pos.y, this.pos.z), ph.quat(q4()), ph.system);
+    J.destroy(s); J.destroy(ss); J.destroy(plane);
     this.host.charVsChar.Add(this.char);
     this.char.SetCharacterVsCharacterCollision(this.host.charVsChar);
   }
@@ -955,7 +958,8 @@ export class Knight {
   dispose() {
     this.destroyRagdoll();
     this.host.charVsChar.Remove(this.char);
-    this.host.phys.J.destroy(this.char);
+    const J = this.host.phys.J;
+    J.destroy(this.char); J.destroy(this.updSettings); J.destroy(this.gravity); J.destroy(this.tmpVec);
   }
 
   distanceTo(o: Knight): number { return vDistXZ(this.pos, o.pos); }

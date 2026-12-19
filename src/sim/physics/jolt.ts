@@ -125,7 +125,7 @@ export class PhysicsWorld {
   /** Cria um corpo estático com uma forma já criada. */
   addStatic(shape: JoltNS.Shape, pos: V3, rot: Q4 = { x: 0, y: 0, z: 0, w: 1 }, friction = 0.8): JBody {
     const Jm = this.J;
-    const cs = new Jm.BodyCreationSettings(shape, new Jm.RVec3(pos.x, pos.y, pos.z), new Jm.Quat(rot.x, rot.y, rot.z, rot.w), Jm.EMotionType_Static, L_STATIC);
+    const cs = new Jm.BodyCreationSettings(shape, this.rvec(pos.x, pos.y, pos.z), this.quat(rot), Jm.EMotionType_Static, L_STATIC);
     cs.mFriction = friction;
     const body = this.bi.CreateBody(cs);
     Jm.destroy(cs);
@@ -135,9 +135,11 @@ export class PhysicsWorld {
 
   addStaticBox(center: V3, half: V3, rot?: Q4, friction = 0.8): JBody {
     const Jm = this.J;
-    const ss = new Jm.BoxShapeSettings(new Jm.Vec3(half.x, half.y, half.z), 0.02);
+    const ss = new Jm.BoxShapeSettings(this.vec(half.x, half.y, half.z), 0.02);
     const shape = ss.Create().Get();
-    return this.addStatic(shape, center, rot, friction);
+    const body = this.addStatic(shape, center, rot, friction);
+    Jm.destroy(ss); // o corpo segura a forma (as configurações guardavam outra referência: vazava a cada partida)
+    return body;
   }
 
   /** Terreno: HeightFieldShape do Jolt (amostras [z][x], célula quadrada). */
@@ -202,6 +204,14 @@ export class PhysicsWorld {
   }
 
   dispose() {
-    this.J.destroy(this.iface);
+    const Jm = this.J;
+    // o que esta partida criou com `new` (o heap WASM tem tamanho fixo e é o mesmo de uma partida para a outra:
+    // sem isto cada partida deixava ~0,7 MB e uma sessão longa acabava em "Aborted(OOM)")
+    for (const o of [this.tv, this.tv2, this.tr, this.tq, this.ray, this.raySettings, this.rayCollector, this.bpFilterStatic, this.objFilterStatic,
+      this.bpFilterChar, this.objFilterChar, this.bodyFilter, this.shapeFilter]) Jm.destroy(o);
+    for (const sh of this.cylCache.values()) sh.Release();
+    this.cylCache.clear();
+    this.groupFilter.Release();
+    Jm.destroy(this.iface);
   }
 }
