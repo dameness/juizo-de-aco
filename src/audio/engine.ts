@@ -38,6 +38,8 @@ export class AudioEngine {
   private bags = new Map<string, number[]>();
   private voices: Playing[] = [];
   private sfxCount = 0;
+  /** onde está o ouvinte (câmera) no último quadro */
+  private readonly listenerPos = { x: 0, y: 0, z: 0 };
   private loops = new Map<string, { src: AudioBufferSourceNode; g: GainNode; pan?: PannerNode }>();
   private ambT = { crow: 12, bell: 40 };
   private areaT = 0;
@@ -232,6 +234,10 @@ export class AudioEngine {
   sfx(kind: SfxKind, pos: P3, gain = 1, opts: { rate?: number; send?: number; delay?: number; hrtf?: boolean } = {}) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.sfxCount >= this.maxSfx || gain < 0.02) return;
+    // longe demais para ouvir (abaixo de ~-44 dB, sob o vento que sempre toca): não cria fonte, ganho e panner
+    // (num BR de 16 a maioria dos passos vem de >100 m) e não ocupa a vaga de um som perto
+    const lp = this.listenerPos, d = Math.min(120, Math.hypot(pos.x - lp.x, pos.y - lp.y, pos.z - lp.z));
+    if (d > 1.6 && gain * (1.6 / (1.6 + 1.1 * (d - 1.6))) < 0.006) return;
     const buf = this.sfxBuffer(kind);
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -336,6 +342,7 @@ export class AudioEngine {
     if (!ctx || ctx.state !== 'running') return;
     const L = ctx.listener;
     const p = cam.position, f = cam.forward, u = cam.up;
+    this.listenerPos.x = p.x; this.listenerPos.y = p.y; this.listenerPos.z = p.z;
     if (L.positionX) {
       L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z;
       L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z;

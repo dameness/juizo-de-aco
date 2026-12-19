@@ -353,7 +353,7 @@ async function boot() {
       tp.colliders = [views.wv.group];
       tp.groundAt = views.ground;
       if (!audio) {
-        audio = new AudioEngine(w, gfx.preset.name === 'baixo' ? 'low' : 'high');
+        audio = new AudioEngine(w, gfx.preset.name === 'baixo' || gfx.preset.name === 'minimo' ? 'low' : 'high');
         applySettings(menu.settings);
         if (navigator.webdriver || params.has('audio')) audio.start();
       } else audio.setWorld(w);
