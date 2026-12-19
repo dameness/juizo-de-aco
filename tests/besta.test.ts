@@ -171,3 +171,26 @@ describe('besteiro (IA)', () => {
     sim.dispose();
   });
 });
+
+describe('besta montada', () => {
+  it('a galope a recarga para; ao desacelerar, termina', async () => {
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: flatWorld() });
+    const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'crossbowman', 'A');
+    sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const ik = neutralInput(0);
+    for (let i = 0; i < 30; i++) sim.step([ik]);
+    for (let i = 0; i < 60; i++) { ik.buttons = i < 2 ? BTN.INTERACT : 0; sim.step([ik]); }
+    expect(k.mount).toBeGreaterThanOrEqual(0);
+    k.eq.weapon!.loaded = false;
+    // galopa e clica para recarregar
+    for (let i = 0; i < 90; i++) { ik.moveZ = 1; ik.buttons = BTN.SPRINT; sim.step([ik]); }
+    for (let i = 0; i < Math.round((BOLT.reloadSec + 1) * 60); i++) { ik.moveZ = 1; ik.buttons = BTN.SPRINT | (i < 3 ? BTN.ATTACK : 0); sim.step([ik]); }
+    expect(k.combat.act).toBe('reload');
+    expect(k.combat.gallopNow()).toBe(true);
+    expect(k.eq.weapon!.loaded).toBe(false);
+    // para o cavalo: a recarga continua de onde parou
+    for (let i = 0; i < Math.round((BOLT.reloadSec + 2) * 60); i++) { ik.moveZ = 0; ik.buttons = 0; sim.step([ik]); }
+    expect(k.eq.weapon!.loaded).toBe(true);
+    sim.dispose();
+  });
+});

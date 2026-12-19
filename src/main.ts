@@ -1722,7 +1722,7 @@ boot().catch((e) => {
 function rangedLabel(p: Knight, dr: number, where: string): string {
   const c = p.combat, sep = (a: string) => (a && where ? `${a} · ${where}` : a || where);
   if (c.xbow) {
-    if (c.act === 'reload') return sep(`recarregando ${Math.round(Math.min(1, c.t / Math.max(1e-3, c.dur)) * 100)}%`);
+    if (c.act === 'reload') return sep(`recarregando ${Math.round(Math.min(1, c.t / Math.max(1e-3, c.dur)) * 100)}%${c.gallopNow() ? ' (parado: a galope)' : ''}`);
     if (dr >= 0) return sep(dr >= 1 ? 'pronta: solte para disparar' : 'erguendo');
     if (c.loaded) return where;
     return p.eq.bolts > 0 ? sep('descarregada: clique para recarregar') : 'sem virotes';

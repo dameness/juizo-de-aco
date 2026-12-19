@@ -3,6 +3,7 @@
 // parry no começo da guarda (perfeito se apertada em cima do golpe) e contra-golpe que sai do aparo; finta (guarda
 // durante o armado); carga segurando o botão. Agarrão (mão esquerda): trava os dois; quem segura escolhe a técnica,
 // quem é seguro luta para se soltar (grapple.ts decide o desfecho).
+import { HORSE } from '../horse.ts';
 import { DT } from '../constants.ts';
 import { BTN, stanceOf, type InputFrame } from '../input.ts';
 import { clamp, DEG, lerp, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from '../math.ts';
@@ -216,6 +217,14 @@ export class Combat {
   /** Com o arco na mão. */
   get bow() { const w = this.k.eq.weapon; return !!w && WEAPONS[w.type].head === 'bow'; }
   /** Com a besta na mão. */
+  /** Montado num cavalo a galope (acima do trote). */
+  gallopNow(): boolean {
+    const k = this.k;
+    if (k.mount < 0) return false;
+    const h = k.host.horses?.[k.mount];
+    return !!h && Math.abs(h.speed) > HORSE.trot + 0.4;
+  }
+
   get xbow() { const w = this.k.eq.weapon; return !!w && WEAPONS[w.type].head === 'crossbow'; }
   /** Com o cajado na mão. */
   get staff() { const w = this.k.eq.weapon; return !!w && WEAPONS[w.type].head === 'staff'; }
@@ -444,6 +453,8 @@ export class Combat {
       if (this.phase === 'wind' && this.t >= this.dur && holdBtn && input.buttons & holdBtn && this.charge < DMG.charge.maxSec && !this.rip) {
         this.charge += DT;
         if (this.charge >= DMG.charge.maxSec) k.staminaDelay = Math.max(k.staminaDelay, 0.3);
+      } else if (this.act === 'reload' && this.gallopNow()) {
+        // a galope não dá para girar a manivela: a recarga para e continua quando o cavalo desacelera
       } else this.t += DT;
     }
     // técnica do agarrão: o desfecho no meio do movimento

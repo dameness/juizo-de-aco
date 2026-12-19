@@ -95,7 +95,7 @@ export function keyRows(c: HintCtx): Row[] {
     const ranged = head === 'bow' || head === 'crossbow' || head === 'staff';
     add('Esq', !armed ? 'sem arma'
       : head === 'bow' ? (me.eq.arrows > 0 ? `segurar: tensionar (${me.eq.arrows} flechas)` : 'sem flechas: pancada com o arco')
-      : head === 'crossbow' ? (me.eq.weapon!.loaded ? 'segurar: mirar, soltar: disparar' : me.eq.bolts > 0 ? 'recarregar (devagar)' : 'sem virotes: pancada com a besta')
+      : head === 'crossbow' ? (me.eq.weapon!.loaded ? 'segurar: mirar, soltar: disparar' : me.eq.bolts > 0 ? (r.gallop ? 'recarregar (só fora do galope)' : 'recarregar (devagar)') : 'sem virotes: pancada com a besta')
       : head === 'staff' ? (me.eq.essence >= SPELL.ember.cost ? 'segurar: brasa' : 'sem essência: bordão')
       : r.gallop ? 'golpe a galope (mais forte)' : head === 'spear' ? 'estocar do cavalo' : 'golpe montado', armed, !ranged && r.gallop && fd < 8);
     if (armed && grip !== 'mordschlag') add('R', head === 'staff' ? (me.eq.essence >= SPELL.wave.cost ? 'repulsão' : 'estocada com o cajado') : head === 'spear' ? 'varrer com a ponta' : 'estocada');
