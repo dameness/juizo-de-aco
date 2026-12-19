@@ -21,6 +21,8 @@ export interface WeaponType {
   name: string; hands: number; bladeLength: number; bladeWidth: number; gripLength: number; guardWidth: number; mass: number;
   speed: number; cut: number; thrust: number; blunt: number; decap: boolean; stamina: number; durability: number; tier: number;
   head?: WeaponHead; headFrom?: number;
+  /** quanto o passo para dentro soma ao alcance do golpe principal na mira dourada (m); padrão STEP_IN.extra */
+  stepIn?: number;
 }
 export interface Quality { name: string; sharp: number; durability: number; speed: number; weight: number }
 export interface Layer { name: string; cut: number; thrust: number; blunt: number; deflectCut: number; spark: boolean; severMul: number }

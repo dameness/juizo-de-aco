@@ -18,7 +18,7 @@
       "head": "mace", "headFrom": 0.68 },
     "spear": { "name": "Lança", "hands": 2, "bladeLength": 1.55, "reach": 2.3, "bladeWidth": 0.045, "gripLength": 0.45, "guardWidth": 0.04, "mass": 2.1,
       "speed": 0.96, "cut": 0.6, "thrust": 1.38, "blunt": 0.45, "decap": false, "stamina": 1.05, "durability": 110, "tier": 3,
-      "head": "spear", "headFrom": 0.84 },
+      "head": "spear", "headFrom": 0.84, "stepIn": 0.55 },
     "bow": { "name": "Arco longo", "hands": 2, "bladeLength": 0.82, "reach": 1.2, "bladeWidth": 0.035, "gripLength": 0.12, "guardWidth": 0.04, "mass": 0.8,
       "speed": 1.0, "cut": 0, "thrust": 0.2, "blunt": 0.3, "decap": false, "stamina": 0.7, "durability": 90, "tier": 2,
       "head": "bow", "headFrom": 0 },

@@ -54,7 +54,8 @@ export const STEP_IN = { extra: 0.8, speed: 4.2, cone: 0.6, keep: 0.1 };
  * máximo medido no teste, para o dourado nunca prometer um golpe que não chega.
  */
 export function strikeReach(type: WeaponTypeId | undefined): number {
-  return type ? WEAPONS[type].reach + STEP_IN.extra - 0.2 : 1.4;
+  // lança: o clique estoca, e o passo não chega a fechar tudo durante o armado curto (a varrida do R alcança mais)
+  return type ? WEAPONS[type].reach + (WEAPONS[type].stepIn ?? STEP_IN.extra) - 0.2 : 1.4;
 }
 /** Golpe final do combo de cada arma de haste (multiplica a força). */
 export const COMBO_FINISH = { axe: 1.3, mace: 1.2, spear: 1.35 };
