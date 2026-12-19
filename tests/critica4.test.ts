@@ -130,5 +130,22 @@ describe('crítica 4', () => {
     // antes: o bot perdia ~7 de 10
     expect(botWins).toBeGreaterThanOrEqual(4);
   }, 120_000);
+
+  it('morte pisoteada pelo cavalo diz isso (antes: "chute no peito")', async () => {
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: flatWorld() });
+    const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'R');
+    sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const foe = sim.addKnight({ x: 1.4, y: 0, z: 26 }, Math.PI, 'gambeson', 'Alvo');
+    const ik = neutralInput(0), ins = [ik, neutralInput(Math.PI)];
+    const ev: SimEvent[] = [];
+    for (let i = 0; i < 75; i++) { ik.buttons = i >= 30 && i < 32 ? BTN.INTERACT : 0; sim.step(ins); }
+    foe.hp = 2;
+    ik.moveZ = 1;
+    for (let i = 0; i < 260; i++) { ik.buttons = BTN.JOG | BTN.SPRINT; sim.step(ins); ev.push(...sim.events); }
+    const d = ev.find((e): e is Extract<SimEvent, { type: 'death' }> => e.type === 'death');
+    expect(d?.cause).toBe('horse');
+    expect(deathText(d!.cause, d!.region)).toBe('pisoteado pelo cavalo');
+    sim.dispose();
+  });
 });
 

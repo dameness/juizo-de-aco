@@ -532,6 +532,7 @@ export function deathText(cause: string, region: string): string {
   if (cause === 'decap') return 'decapitado';
   if (cause === 'execution') return 'executado no chão';
   if (cause === 'bleed') return 'sangrou até a morte';
+  if (cause === 'horse') return 'pisoteado pelo cavalo';
   const where: Record<string, string> = {
     head: 'na cabeça', neck: 'na garganta', torso: 'no peito', groin: 'na virilha', armR: 'no braço', armL: 'no braço',
     forearmR: 'no antebraço', forearmL: 'no antebraço', handR: 'na mão', handL: 'na mão', thighR: 'na coxa', thighL: 'na coxa',

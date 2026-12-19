@@ -464,9 +464,9 @@ function dirTo(o: V3, v: Knight, a: Knight): V3 {
 const _src = v3(), _imp = v3();
 
 /** Aplica o resultado do golpe na vítima e no atacante, e emite os eventos. */
-/** cause: projétil ou feitiço que matou (a frase da morte diz flechada/virote/brasa, não estocada/pancada) */
+/** cause: projétil, feitiço ou cavalo que matou (a frase da morte diz flechada/virote/brasa/atropelado, não estocada/pancada/chute) */
 export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, region: Region, pos: V3, dir: V3, normal: V3,
-  speed: number, kind: StrikeKind, res: StrikeResult, ranged = false, cause?: 'arrow' | 'bolt' | 'ember' | 'wave') {
+  speed: number, kind: StrikeKind, res: StrikeResult, ranged = false, cause?: 'arrow' | 'bolt' | 'ember' | 'wave' | 'horse') {
   const emit = (e: SimEvent) => host.emit(e);
   dirTo(_src, v, a);
   // armadura: integridade e amassado
