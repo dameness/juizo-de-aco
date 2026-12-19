@@ -367,6 +367,7 @@ async function boot() {
       env.bakeEnvMap(); bakedNight = sw.night;
       tp.colliders = [views.wv.group];
       tp.groundAt = views.ground;
+      tp.trees = w.trees ?? [];
       if (!audio) {
         audio = new AudioEngine(w, gfx.preset.name === 'baixo' || gfx.preset.name === 'minimo' ? 'low' : 'high');
         applySettings(menu.settings);

@@ -1,5 +1,6 @@
 // Câmera em terceira pessoa sobre o ombro direito, com trava de alvo e colisão contra o cenário.
 import * as THREE from 'three/webgpu';
+import type { TreeDef } from '../sim/world/types.ts';
 
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _want = new THREE.Vector3(), _dir = new THREE.Vector3();
 
@@ -31,6 +32,8 @@ export class ThirdPersonCam {
   private primed = false;
   private readonly ray = new THREE.Raycaster();
   colliders: THREE.Object3D[] = [];
+  /** árvores do mapa: a câmera não entra na copa (puxa para perto do jogador) */
+  trees: readonly TreeDef[] = [];
   /** altura do chão (terreno) para a câmera não entrar nele */
   groundAt: (x: number, z: number) => number = () => 0;
   /** Tremor (0..1) somado por eventos. */
@@ -113,10 +116,12 @@ export class ThirdPersonCam {
     const C = this.combatK, S = this.sprintK, M = this.mountK, Bw = this.bowK * (1 - M);
     this.sideK += (this.side - this.sideK) * (1 - Math.exp(-dt * 9));
     // luta perto: só afasta (o deslocamento de ombro fica, senão o próprio corpo tapa o adversário); correndo: centraliza metade
-    const baseSh = (this.shoulder * (1 - 0.5 * S) + 0.85 * Bw) * this.sideK, baseD = this.dist + 0.4 * C * (1 - Bw) + 0.2 * S + 1.6 * M + 0.7 * Bw;
+    // luta perto: o ombro abre e a câmera sobe um pouco, para olhar o adversário por cima do próprio ombro (o corpo e o
+    // braço da arma não ficam na frente dele no meio da tela)
+    const baseSh = (this.shoulder * (1 - 0.5 * S) + 0.22 * C * (1 - Bw) + 0.85 * Bw) * this.sideK, baseD = this.dist + 0.4 * C * (1 - Bw) + 0.2 * S + 1.6 * M + 0.7 * Bw;
     const shoulder = downed ? 0 : baseSh + (1.2 * Math.sign(this.sideK || 1) - baseSh) * L;
     const dist = downed ? baseD + 0.4 : baseD + (Math.min(baseD, 1.75) - baseD) * L;
-    _want.copy(this.pivot).addScaledVector(_r, shoulder).add(new THREE.Vector3(0, this.height + 0.3 * L + 0.35 * M + 0.28 * Bw, 0));
+    _want.copy(this.pivot).addScaledVector(_r, shoulder).add(new THREE.Vector3(0, this.height + 0.25 * C * (1 - L) * (1 - Bw) + 0.3 * L + 0.35 * M + 0.28 * Bw, 0));
     const start = _want.clone();
     _want.addScaledVector(_f, -dist);
     // colisão com o cenário
@@ -129,6 +134,8 @@ export class ThirdPersonCam {
       const hit = this.ray.intersectObjects(this.colliders, true)[0];
       if (hit) _want.copy(start).addScaledVector(_dir, Math.max(0.3, hit.distance - 0.2));
     }
+    // copa dos pinheiros: o primeiro ponto da linha ombro→câmera dentro de uma copa segura a câmera antes dele
+    if (this.trees.length) this.clearCanopy(start, _want);
     _want.y = Math.max(_want.y, this.groundAt(_want.x, _want.z) + 0.3);
     this.pos.copy(_want);
     this.cam.position.copy(this.pos);
@@ -148,6 +155,41 @@ export class ThirdPersonCam {
       _f.lerp(_dir, L).normalize();
     }
     this.cam.lookAt(this.cam.position.x + _f.x, this.cam.position.y + _f.y, this.cam.position.z + _f.z);
+  }
+
+  /** true se (x, y, z) está dentro da copa de algum pinheiro de `near` (cone: base larga embaixo, ponta no alto). */
+  private inCanopy(near: readonly TreeDef[], x: number, y: number, z: number): boolean {
+    for (const t of near) {
+      const hy = (y - t.y) / t.s;
+      const H = t.kind === 0 ? 11 : 13.5, y0 = t.kind === 0 ? 1.9 : 0.9, R0 = t.kind === 0 ? 2.75 : 2.35;
+      if (hy < y0 || hy > H) continue;
+      const r = (R0 + (0.3 - R0) * (hy - y0) / (H - y0)) * t.s * 0.95;
+      const dx = x - t.x, dz = z - t.z;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
+
+  private readonly nearTrees: TreeDef[] = [];
+  private clearCanopy(start: THREE.Vector3, want: THREE.Vector3) {
+    const near = this.nearTrees;
+    near.length = 0;
+    for (const t of this.trees) {
+      if (t.kind > 1) continue; // árvore morta: só galhos
+      const dx = t.x - start.x, dz = t.z - start.z, r = 3 * t.s + 5;
+      if (dx * dx + dz * dz < r * r) near.push(t);
+    }
+    if (!near.length) return;
+    _dir.subVectors(want, start);
+    const len = _dir.length();
+    if (len < 0.5) return;
+    _dir.multiplyScalar(1 / len);
+    for (let d = 0.4; d <= len; d += 0.15) {
+      if (this.inCanopy(near, start.x + _dir.x * d, start.y + _dir.y * d, start.z + _dir.z * d)) {
+        want.copy(start).addScaledVector(_dir, Math.max(0.5, d - 0.25));
+        return;
+      }
+    }
   }
 
   zoomBy(steps: number) { this.dist = Math.max(1.6, Math.min(4.5, this.dist * (1 + steps * 0.1))); }

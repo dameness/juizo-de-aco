@@ -305,9 +305,13 @@ export class Match {
       }
     } else if (cfg.mode === 'duel' || cfg.mode === 'sandbox' || cfg.mode === 'explore') {
       const p = this.player;
-      if (!p || cfg.near) return;
-      // à esquerda do jogador, 2 m (no alcance de E), virado para o mesmo lado
-      const x = p.pos.x + DM.cos(p.yaw) * 2, z = p.pos.z - DM.sin(p.yaw) * 2;
+      // torneio: luta a pé contra o campeão, sem cavalo no pátio
+      if (!p || cfg.near || cfg.champion) return;
+      // duelo: atrás e à esquerda do jogador, fora do caminho da luta e da câmera (antes ficava a 2 m, no meio da cena);
+      // treino: ao lado, no alcance de E
+      const duel = cfg.mode === 'duel';
+      const side = duel ? 4.5 : 2, back = duel ? 3.5 : 0;
+      const x = p.pos.x + DM.cos(p.yaw) * side - DM.sin(p.yaw) * back, z = p.pos.z - DM.sin(p.yaw) * side - DM.cos(p.yaw) * back;
       put(x, z, p.yaw, p.pos.y);
     }
   }

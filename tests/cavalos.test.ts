@@ -270,14 +270,25 @@ describe('cavalos', () => {
 });
 
 describe('cavalos na partida', () => {
-  it('duelo com cavalos: um ao lado do jogador, ao alcance de E; sem a opção, nenhum', async () => {
+  it('duelo com cavalos: um atrás e à esquerda, fora da luta; treino ao alcance de E; torneio e sem a opção, nenhum', async () => {
     const { Match } = await import('../src/game/match.ts');
     const cfg = { mode: 'duel' as const, seed: 3, loadout: 'duelist', foe: 'duelist', difficulty: 'cavaleiro' as const, ai: 'bot' as const };
     const m = await Match.create({ ...cfg, horses: true });
     expect(m.sim.horses.length).toBe(1);
     for (let i = 0; i < 20; i++) m.step(neutralInput(m.player!.yaw));
-    expect(m.sim.nearHorse(m.player!)?.id ?? -1).toBe(0);
+    const p = m.player!, h = m.sim.horses[0];
+    expect(Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z)).toBeGreaterThan(4);
+    // atrás do jogador (não entre ele e o adversário)
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+    expect((h.pos.x - p.pos.x) * fx + (h.pos.z - p.pos.z) * fz).toBeLessThan(-1);
     m.dispose();
+    const mt = await Match.create({ ...cfg, mode: 'sandbox', ai: 'idle', horses: true });
+    for (let i = 0; i < 20; i++) mt.step(neutralInput(mt.player!.yaw));
+    expect(mt.sim.nearHorse(mt.player!)?.id ?? -1).toBe(0);
+    mt.dispose();
+    const m3 = await Match.create({ ...cfg, champion: 'x', horses: true });
+    expect(m3.sim.horses.length).toBe(0);
+    m3.dispose();
     const m2 = await Match.create(cfg);
     expect(m2.sim.horses.length).toBe(0);
     m2.dispose();
