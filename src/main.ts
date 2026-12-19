@@ -343,7 +343,7 @@ async function boot() {
       if (match.sim.br) { brhud.setWorld(w); brOverAt = -1; brWatching = false; brFinal = false; }
       teamHud.show(match.cfg.mode === 'team');
       cine.active = false; slowT = 0; slowScale = 1; redFlash = 0; punch = 0; glow = 0; endAt = -1; cineEndT = -1; restartAt = -1;
-      fxFrozen = false; bolts.length = 0; bowTrack = -1;
+      fxFrozen = false; bolts.length = 0; bowTrack = -1; turnLeft = 0; softId = -1;
       window.__juizo.sim = match.sim;
       window.__juizo.match = match;
       const p = match.player;
@@ -1261,7 +1261,7 @@ async function boot() {
     // treino: boneco (ou você) morto volta em alguns segundos
     if (scene === 'sandbox' && !shot && !demo) {
       if (sim.knights.some((k) => k.dead)) { if (restartAt < 0) restartAt = t + 4; }
-      if (restartAt > 0 && t > restartAt) { seed++; void load(sandboxCfg()).then(() => hud.toast('Outro boneco')); return; }
+      if (restartAt > 0 && t > restartAt) { seed++; void load(sandboxCfg(!!m.cfg.mounted)).then(() => hud.toast('Outro boneco')); return; }
     }
 
     env.update(t, gfx.camera.position, gfx.camera);
