@@ -523,10 +523,11 @@ async function boot() {
       if (net !== c) return;
       // na partida a conexão fechada fica: a luta para onde estava e a etiqueta avisa (antes virava uma partida local
       // muda, com os outros humanos parados, e o aviso sumia junto com a etiqueta)
-      if (scene !== 'menu' && match?.cfg.seats) return;
+      // (vale também caindo enquanto a partida online ainda carrega; fora do menu, toMenu fecha e solta a conexão)
+      if (scene !== 'menu') return;
       net = null;
       const addr = s.server.trim();
-      if (scene === 'menu') menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
+      menu.setLobby(null, c.connected ? 'A conexão com o servidor caiu.' : addr
         ? `Não consegui falar com o servidor ${addr}. Confira o endereço e se o npm run server está rodando lá.`
         : 'Não tem servidor neste endereço. Preencha o campo Servidor (ex.: 192.168.0.10:8787) ou abra o jogo pelo endereço que o npm run server mostra.');
     };
