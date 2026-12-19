@@ -616,3 +616,16 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   maior, igreja e cercas de longe, caixotes do Campo livre caindo do céu.
 - Pendentes: montante a 1,25 m pega nas pernas; seu próprio cavaleiro tapa o inimigo no corpo a corpo (câmera sobre o ombro);
   cavalo solto no duelo/torneio; câmera atravessa a copa das árvores; sem áudio e sensação de mouse testados (headless).
+
+## 19/12: movimentos do corpo mais naturais
+- Repouso por arma: adaga um palmo e meio à frente da barriga com a ponta para a frente e para cima (antes colada no
+  corpo, com a guarda de duas mãos); espada de uma mão e maça com o antebraço caído para a frente e a lâmina/cabeça para
+  cima; a mão livre fica erguida ao lado do quadril (fora da linha da estocada de quem está à frente).
+- Marcha: o braço solto balança ao contrário da perna do mesmo lado, na fase do pé (antes meio passo atrasado); andando o
+  cotovelo quase reto, correndo a ~90° com a mão indo do quadril ao peito. Quadril gira com o pé da frente e os ombros ao
+  contrário (a cabeça fica parada). A mão da arma acompanha o passo em repouso (`Combat.sway` some ao golpear ou guardar).
+- Correndo: arma de uma mão vai com o braço, lâmina em pé; arma de duas mãos carregada em pé junto ao quadril (antes
+  apontada para a frente feito lança); arco baixo na esquerda.
+- Troca de arma (1/2/3): a mão busca a arma nova no cinto (adaga, uma mão) ou no ombro (duas mãos) e sobe para a guarda.
+- A adaga mais para fora do corpo aparava sem querer o fim do corte de quem está à frente (teste do combo): fica a 15 cm
+  do centro. 294 testes.

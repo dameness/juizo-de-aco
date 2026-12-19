@@ -24,7 +24,29 @@ export type Phase = 'wind' | 'strike' | 'recover';
 
 /** Repouso: ponta para a frente e para baixo, fora da linha central (só a guarda ativa cobre o corpo). */
 export const GUARD_IDLE: SwordPose = swordPose(v3(-0.12, -0.26, 0.22), v3(-0.42, -0.55, 0.72), v3(0.2, -0.75, -0.45));
-const RUN_POSE: SwordPose = swordPose(v3(-0.22, -0.32, 0.1), v3(-0.05, 0.3, 1), v3(0, -1, 0.3));
+/**
+ * Repouso das armas de uma mão: antebraço caído para a frente, a mão ao lado do corpo e um palmo à frente, a lâmina
+ * saindo do punho para a frente e para cima (o gume segue o antebraço: pulso quase reto). Com a guarda de duas mãos
+ * (mãos na barriga) a adaga ficava colada no corpo.
+ */
+const IDLE_1H: SwordPose = swordPose(v3(-0.23, -0.34, 0.28), v3(-0.06, 0.5, 0.86), v3(0.01, -0.86, 0.51));
+/** Maça: o mesmo, com a cabeça para cima. */
+const IDLE_MACE: SwordPose = swordPose(v3(-0.23, -0.34, 0.28), v3(-0.05, 0.8, 0.6), v3(-0.01, -0.6, 0.8));
+/** Adaga: mão um palmo e meio à frente da barriga, a ponta para a frente e para cima (pronta para estocar). Mais para
+ *  fora do corpo ela ficava no fim do corte de quem está à frente e aparava sem querer. */
+const IDLE_DAGGER: SwordPose = swordPose(v3(-0.15, -0.24, 0.36), v3(0.12, 0.62, 0.78), v3(-0.06, -0.78, 0.62));
+/** Correndo com arma de uma mão: a mão vai junto do braço (o balanço vem do animador), a lâmina para cima e à frente. */
+const RUN_1H: SwordPose = swordPose(v3(-0.24, -0.3, 0.16), v3(-0.08, 0.62, 0.78), v3(0.01, -0.78, 0.62));
+const RUN_DAGGER: SwordPose = swordPose(v3(-0.23, -0.28, 0.2), v3(0.06, 0.45, 0.89), v3(-0.02, -0.89, 0.45));
+/** Correndo com arma de duas mãos: as duas mãos no cabo junto ao quadril direito, a lâmina em pé e um pouco à frente
+ *  (como quem carrega a arma), em vez de apontada para a frente feito lança. */
+const RUN_2H: SwordPose = swordPose(v3(-0.16, -0.3, 0.24), v3(-0.06, 0.78, 0.62), v3(0, -0.62, 0.78));
+/** Arco correndo: na mão esquerda, baixo, ao lado do corpo. */
+const RUN_BOW: SwordPose = swordPose(v3(-0.22, -0.34, 0.1), v3(-0.12, 0.7, 0.7), v3(0, -1, 0));
+/** Saque na troca de arma: de onde a mão traz a arma nova (cinto do lado direito; as de duas mãos, do ombro). */
+const DRAW_DAGGER: SwordPose = swordPose(v3(-0.25, -0.42, 0.06), v3(0.02, -0.99, 0.12), v3(0, 0.12, 0.99));
+const DRAW_1H: SwordPose = swordPose(v3(-0.2, -0.4, 0.08), v3(0.15, -0.85, -0.5), v3(0.1, -0.5, 0.86));
+const DRAW_2H: SwordPose = swordPose(v3(-0.2, 0.04, 0.18), v3(-0.25, 0.9, 0.35), v3(0, -0.36, 0.93));
 const PARRIED_POSE: SwordPose = swordPose(v3(-0.32, 0.18, 0.12), v3(-0.85, 0.5, 0.1), v3(0, 0, 1));
 const HALF_GUARD: SwordPose = swordPose(v3(-0.06, -0.06, 0.26), v3(0.05, 0.2, 1), v3(0, -1, 0.2));
 const MORD_GUARD: SwordPose = swordPose(v3(-0.1, 0.1, 0.22), v3(0.1, 0.85, 0.4), v3(0, 0.2, -1));
@@ -63,6 +85,9 @@ export function strikeReach(type: WeaponTypeId | undefined): number {
 export const COMBO_FINISH = { axe: 1.3, mace: 1.2, spear: 1.35 };
 
 const _tmp = newSwordPose();
+
+/** Troca de arma: tempo indo buscar a arma nova (s) e rapidez com que a mão vai até lá. */
+export const SWAP = { fetch: 0.16, rate: 20 };
 
 /** Arco em repouso: na mão, de lado, a ponta de cima para a frente; nós dos dedos para baixo, corda para cima. */
 const BOW_IDLE: SwordPose = swordPose(v3(-0.2, -0.3, 0.16), v3(-0.15, 0.6, 0.78), v3(0, -1, 0));
@@ -203,6 +228,11 @@ export class Combat {
   lootStand: V3 | null = null;
   private readonly lootAtV = v3();
   private readonly lootStandV = v3();
+  /** troca de arma: tempo desde a troca e a pose de onde a mão traz a arma nova (null = direto para a guarda) */
+  swapT = 9;
+  swapFrom: SwordPose | null = null;
+  /** 0..1: quanto a mão da arma acompanha o passo (só em repouso; golpe, guarda e ações seguram a arma onde ela vai) */
+  sway = 1;
   /** arco: tensão da corda (0..1) e há quanto tempo está tensionado no máximo */
   draw = 0;
   drawHold = 0;
@@ -388,7 +418,7 @@ export class Combat {
     // execução; sem vítima, saque (battle royale)
     if (pressed & BTN.INTERACT && (this.act === 'none' || (this.act === 'hold' && this.grapDone)) && !this.tryExecute() && this.act === 'none') k.host.interact?.(k);
     // troca de arma (1/2/3) e largar a da mão (G)
-    if (input.slot >= 0 && this.act === 'none' && input.slot !== k.eq.active) k.selectWeapon(input.slot);
+    if (input.slot >= 0 && this.act === 'none' && input.slot !== k.eq.active && k.selectWeapon(input.slot)) this.drawFrom();
     if (pressed & BTN.DROP && this.act === 'none') k.dropActive();
     // a arma pode ter mudado aqui (troca, largou, saque): o golpe que sai abaixo é o da arma que está na mão agora
     w = k.eq.weapon; wt = w ? WEAPONS[w.type] : null;
@@ -1034,16 +1064,28 @@ export class Combat {
 
   /** Pose de repouso: guarda (orientada pela ameaça) ou empunhadura parada. */
   private restPose(input: InputFrame) {
-    lerpSword(this.target, this.baseGuard(input), this.baseGuard(input), 0);
-    lerpSword(this.out, this.out, this.target, 1 - DM.exp(-DT * (this.guard ? 24 : 10)));
+    const base = this.baseGuard(input);
+    // trocou de arma: a mão vai primeiro aonde a arma nova estava (cinto, ombro) e de lá sobe para a guarda
+    const fetch = this.swapT < SWAP.fetch && this.swapFrom;
+    this.swapT += DT;
+    lerpSword(this.target, fetch ? this.swapFrom! : base, fetch ? this.swapFrom! : base, 0);
+    lerpSword(this.out, this.out, this.target, 1 - DM.exp(-DT * (fetch ? SWAP.rate : this.guard ? 24 : 10)));
+  }
+
+  /** Trocou de arma (1/2/3): de onde a mão saca a nova. Arco, besta e cajado vêm direto. */
+  private drawFrom() {
+    const w = this.k.eq.weapon;
+    this.swapT = 0;
+    this.swapFrom = !w || this.ranged ? null : w.type === 'dagger' ? DRAW_DAGGER : this.k.twoHanded() ? DRAW_2H : DRAW_1H;
   }
 
   private baseGuard(input: InputFrame): SwordPose {
     const k = this.k;
     if (this.grip === 'half') return HALF_GUARD;
     if (this.grip === 'mordschlag') return MORD_GUARD;
-    if (k.anim.sprint) return RUN_POSE;
-    if (!this.guard) return this.bow ? BOW_IDLE : this.xbow ? XBOW_IDLE : this.staff ? STAFF_IDLE : GUARD_IDLE;
+    const ty = k.eq.weapon?.type;
+    if (k.anim.sprint) return this.bow ? RUN_BOW : this.xbow ? XBOW_IDLE : this.staff ? STAFF_IDLE : ty === 'dagger' ? RUN_DAGGER : k.twoHanded() ? RUN_2H : RUN_1H;
+    if (!this.guard) return this.bow ? BOW_IDLE : this.xbow ? XBOW_IDLE : this.staff ? STAFF_IDLE : ty === 'dagger' ? IDLE_DAGGER : ty === 'mace' ? IDLE_MACE : k.twoHanded() ? GUARD_IDLE : IDLE_1H;
     let h: 'high' | 'mid' | 'low' = input.pitch > 0.3 ? 'high' : input.pitch < -0.3 ? 'low' : 'mid';
     let side = h === 'high' ? 0 : -1;
     let thrust = false;
@@ -1165,6 +1207,10 @@ export class Combat {
 
   private applyAnim() {
     const a = this.k.anim;
+    // a mão da arma balança com o passo só parada na guarda de repouso; some depressa ao golpear ou guardar
+    const free = this.act === 'none' && !this.guard && this.grip === 'normal' && !this.swordInYaw && this.k.state === 'stand' && this.k.mount < 0;
+    this.sway += ((free ? 1 : 0) - this.sway) * (1 - DM.exp(-DT * (free ? 6 : 18)));
+    a.sway = this.sway;
     a.crouch = this.crouch;
     a.swordInYaw = this.swordInYaw;
     a.sword = this.k.eq.weapon ? this.out : null;

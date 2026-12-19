@@ -83,6 +83,8 @@ export interface AnimInput {
   bowString: boolean;
   /** montado: 0 = a pé, 1 = na sela; yaw do cavalo relativo ao corpo, empinar 0..1, inclinação na curva, andamento e fase */
   mount: number; mountYaw: number; mountRear: number; mountBank: number; mountGait: number; mountPhase: number;
+  /** 0..1: a mão da arma acompanha o passo (repouso) */
+  sway: number;
   /** cabeça/ombros cortados etc. não afetam o fantasma */
 }
 
@@ -91,7 +93,7 @@ export function newAnimInput(): AnimInput {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
     sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
-    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0,
+    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1,
   };
 }
 
@@ -107,6 +109,18 @@ const _footR: FootTarget = { pos: v3(), yaw: 0, pitch: 0 };
 const _footL: FootTarget = { pos: v3(), yaw: 0, pitch: 0 };
 /** montado: quanto o joelho abre para fora (o polo da IK da perna vai para o lado e contorna a barriga do cavalo) */
 let _kneeOut = 0;
+/**
+ * Marcha do quadro: quanto cada pé está à frente (-1 atrás .. 1 à frente, no rumo do corpo, já vezes `moving`) e o
+ * quanto o passo é corrida (0..1). Os braços balançam ao contrário da perna do mesmo lado; o quadril gira com o pé
+ * da frente e os ombros ao contrário.
+ */
+let _footFwdR = 0, _footFwdL = 0, _run = 0, _moving = 0, _pelvisOsc = 0;
+/** Pé à frente (+1) ou atrás (-1) ao longo do passo: cosseno com as pontas onde o pé pousa (u = 0) e onde sai
+ *  (u = fim do apoio); o apoio é mais longo que o voo, então o meio de cada metade cai no lugar certo. */
+function footFwd(u: number, stanceFrac: number): number {
+  const th = u < stanceFrac ? Math.PI * (u / stanceFrac) : Math.PI * (1 + (u - stanceFrac) / (1 - stanceFrac));
+  return DM.cos(th);
+}
 
 /** Pelve + pés: postura de guarda misturada com a marcha. */
 function lowerBody(a: AnimInput, pose: Pose) {
@@ -125,6 +139,7 @@ function lowerBody(a: AnimInput, pose: Pose) {
   const limpDip = limp * moving * 0.05 * Math.max(0, DM.sin(a.gaitPhase + (a.limpR > a.limpL ? 0 : Math.PI)));
   vSet(pose.pelvis, 0, 0.95 - 0.04 * (1 - moving) - run * 0.04 - bob - limpDip - a.crouch, 0);
   eul(pose.rot[B.Pelvis], lean, stanceYaw + a.torsoYaw * 0.35, -dirx * 4 * moving + a.torsoRoll * 0.3);
+  _pelvisOsc = 0;
 
   // pés: guarda (pé esq. à frente) misturada com marcha
   const stride = lerp(1.2, 2.3, run) * clamp(speed / lerp(1.6, 4.2, run), 0.4, 1.3);
@@ -135,8 +150,11 @@ function lowerBody(a: AnimInput, pose: Pose) {
     [_footR, -0.12, 0, -0.17, -0.17 - a.lunge * 0.2],
     [_footL, 0.12, Math.PI, 0.13, 0.16 + a.lunge],
   ];
+  _run = run; _moving = moving;
   for (const [ft, sx, off, gx, gz] of feet) {
     const u = (((a.gaitPhase + off) / (Math.PI * 2)) % 1 + 1) % 1;
+    const fw = footFwd(u, stanceFrac) * dirz * moving;
+    if (sx < 0) _footFwdR = fw; else _footFwdL = fw;
     let o: number, h: number;
     if (u < stanceFrac) { o = lerp(0.5, -0.5, u / stanceFrac); h = 0; }
     else { const s = (u - stanceFrac) / (1 - stanceFrac); o = lerp(-0.5, 0.5, smoothstep(0, 1, s)); h = DM.sin(Math.PI * s); }
@@ -147,6 +165,9 @@ function lowerBody(a: AnimInput, pose: Pose) {
     ft.yaw = lerp(sx < 0 ? -32 : -4, sx < 0 ? -8 : 8, moving) * DEG;
     ft.pitch = (u >= stanceFrac ? -12 * DM.sin(Math.PI * ((u - stanceFrac) / (1 - stanceFrac))) : 0) * moving * DEG;
   }
+  // o quadril gira com o pé da frente (pé direito à frente leva o quadril direito junto: +yaw)
+  _pelvisOsc = lerp(5, 8, run) * (_footFwdR - _footFwdL) * 0.5;
+  qMul(pose.rot[B.Pelvis], pose.rot[B.Pelvis], eul(_q, 0, _pelvisOsc, 0));
   // chute com a perna direita
   if (a.kick > 0) {
     const k = a.kick;
@@ -171,6 +192,8 @@ function lowerBody(a: AnimInput, pose: Pose) {
 
 function mountedLegs(a: AnimInput, pose: Pose) {
   const m = a.mount;
+  // na sela não há passo: braços e ombros param de balançar
+  _footFwdR *= 1 - m; _footFwdL *= 1 - m; _pelvisOsc *= 1 - m; _moving *= 1 - m;
   const th = a.mountYaw, c = DM.cos(th), sn = DM.sin(th);
   // galope: o cavaleiro se levanta um pouco nos estribos e se curva; empinando, deita no pescoço
   const gal = a.mountGait >= 3 ? 1 : a.mountGait === 2 ? 0.4 : 0;
@@ -219,11 +242,15 @@ function upperBody(a: AnimInput, pose: Pose) {
   const ty = a.torsoYaw, tp = a.torsoPitch, tr = a.torsoRoll;
   // montado: o quadril segue o cavalo; barriga e peito desfazem essa volta para o peito olhar a mira
   const back = a.mount > 0 ? (-a.mountYaw / DEG) * a.mount * 0.5 : 0;
-  eul(pose.rot[B.Abdomen], 4 + tp * 0.45, 9 * (1 - run) + ty * 0.35 + back, tr * 0.35);
-  eul(pose.rot[B.Chest], 3 + tp * 0.4, 10 * (1 - run) + ty * 0.3 + back, tr * 0.35);
+  // os ombros giram ao contrário do quadril (braço direito à frente com o pé esquerdo); a barriga e o peito desfazem o
+  // giro do quadril e somam o dos ombros, a cabeça desfaz o dos ombros e fica olhando para a frente
+  const shoulderOsc = -lerp(3, 6, _run) * (_footFwdR - _footFwdL) * 0.5 * a.sway;
+  const twist = (shoulderOsc - _pelvisOsc) * 0.5;
+  eul(pose.rot[B.Abdomen], 4 + tp * 0.45, 9 * (1 - run) + ty * 0.35 + back + twist, tr * 0.35);
+  eul(pose.rot[B.Chest], 3 + tp * 0.4, 10 * (1 - run) + ty * 0.3 + back + twist, tr * 0.35);
   const look = clamp(-a.pitch / DEG, -50, 50);
-  eul(pose.rot[B.Neck], look * 0.35 - tp * 0.2, -ty * 0.25, -tr * 0.3);
-  eul(pose.rot[B.Head], look * 0.45 - tp * 0.25, 3 - ty * 0.3, -tr * 0.3);
+  eul(pose.rot[B.Neck], look * 0.35 - tp * 0.2, -ty * 0.25 - shoulderOsc * 0.5, -tr * 0.3);
+  eul(pose.rot[B.Head], look * 0.45 - tp * 0.25, 3 - ty * 0.3 - shoulderOsc * 0.5, -tr * 0.3);
   if (a.hitReactAmt > 0) {
     const h = a.hitReactAmt;
     qMul(pose.rot[B.Chest], pose.rot[B.Chest], eul(_q, -a.hitReact.z * 18 * h, 0, a.hitReact.x * 14 * h));
@@ -235,14 +262,15 @@ function upperBody(a: AnimInput, pose: Pose) {
 function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
   const chestP = wp.pos[B.Chest], chestR = wp.rot[B.Chest];
   if (!a.sword) { freeArm(pose, 'R', a); if (!grabArm(a, pose, wp, null)) freeArm(pose, 'L', a); return; }
+  const sw = swaySword(a);
   // ponto e direções no referencial de yaw
   const mx = a.bowLeft ? -1 : 1;
-  if (a.swordInYaw) { vSet(_p, a.sword.p.x * mx, a.sword.p.y, a.sword.p.z); vSet(_d, a.sword.d.x * mx, a.sword.d.y, a.sword.d.z); vSet(_e, a.sword.e.x * mx, a.sword.e.y, a.sword.e.z); }
+  if (a.swordInYaw) { vSet(_p, sw.p.x * mx, sw.p.y, sw.p.z); vSet(_d, sw.d.x * mx, sw.d.y, sw.d.z); vSet(_e, sw.e.x * mx, sw.e.y, sw.e.z); }
   else {
     const cr = a.swordTwistYaw || a.swordTwistPitch ? qMul(_qc, chestR, eul(_qc2, a.swordTwistPitch, a.swordTwistYaw, 0)) : chestR;
-    qRot(_p, cr, vSet(_w, a.sword.p.x * mx, a.sword.p.y, a.sword.p.z)); vAdd(_p, _p, chestP);
-    qRot(_d, cr, vSet(_w, a.sword.d.x * mx, a.sword.d.y, a.sword.d.z));
-    qRot(_e, cr, vSet(_w, a.sword.e.x * mx, a.sword.e.y, a.sword.e.z));
+    qRot(_p, cr, vSet(_w, sw.p.x * mx, sw.p.y, sw.p.z)); vAdd(_p, _p, chestP);
+    qRot(_d, cr, vSet(_w, sw.d.x * mx, sw.d.y, sw.d.z));
+    qRot(_e, cr, vSet(_w, sw.e.x * mx, sw.e.y, sw.e.z));
   }
   if (a.grip !== 'mordschlag') keepTipOffGround(_p, _d, _e, a.bladeReach);
   if (a.bowLeft) {
@@ -271,7 +299,35 @@ function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
     qCopy(_handL, _hand);
     // cajado: o pulso esquerdo também dentro do que a junta deixa (o corpo refaz este braço assim; ver leftArmToHilt)
     solveArm(a, pose, wp, 'L', _w, _handL, undefined, a.tightWrist ? COS_WRIST_L : COS_WRIST);
-  } else freeArm(pose, 'L', a);
+  } else freeArm(pose, 'L', a, 1);
+}
+
+const _sw: SwordPose = { p: v3(), d: v3(), e: v3() };
+/**
+ * A mão da arma acompanha o passo (só em repouso, `a.sway`): com uma mão o braço balança para a frente e para trás
+ * como o braço solto (menos) e a lâmina inclina com o antebraço; com as duas, as mãos só sobem e descem com o passo e
+ * vão um pouco com o ombro. Parada, nada muda.
+ */
+function swaySword(a: AnimInput): SwordPose {
+  const src = a.sword!;
+  const k = a.sway * _moving;
+  if (k <= 1e-4) return src;
+  vCopy(_sw.p, src.p); vCopy(_sw.d, src.d); vCopy(_sw.e, src.e);
+  const run = _run;
+  const fw = -(a.bowLeft ? _footFwdL : _footFwdR);
+  const bob = DM.cos(a.gaitPhase * 2);
+  if (a.twoHanded && !a.freeLeftArm && !a.bowLeft) {
+    _sw.p.z += fw * lerp(0.012, 0.03, run) * k;
+    _sw.p.y += bob * lerp(0.006, 0.016, run) * k;
+    return _sw;
+  }
+  // uma mão: a mão desenha um arco (à frente sobe, atrás desce) e a lâmina gira com o antebraço
+  _sw.p.z += fw * lerp(0.07, 0.13, run) * k;
+  _sw.p.y += (fw * lerp(0.025, 0.06, run) + bob * 0.01 * run) * k;
+  _sw.p.x += Math.max(0, fw) * lerp(0.01, 0.04, run) * k;
+  const ang = -fw * lerp(10, 22, run) * DEG * k, c = DM.cos(ang), sn = DM.sin(ang);
+  for (const v of [_sw.d, _sw.e]) { const y = v.y, z = v.z; v.y = y * c - z * sn; v.z = y * sn + z * c; }
+  return _sw;
 }
 
 /** altura mínima da ponta (referencial de yaw: o chão está em y = 0) */
@@ -411,14 +467,27 @@ function fitWrist(handRot: Q4, lower: Q4, cosWrist = COS_WRIST): boolean {
   return true;
 }
 
-function freeArm(pose: Pose, side: 'R' | 'L', a: AnimInput) {
+/**
+ * Braço sem arma. Andando, balança ao contrário da perna do mesmo lado (na fase do pé, não meio passo atrasado), mais
+ * para a frente que para trás e com o cotovelo dobrando quando vai à frente; correndo, cotovelo a ~90° e a mão cruza
+ * um pouco para a linha do corpo. `ready` (arma de uma mão na outra): a mão fica erguida à frente da cintura.
+ */
+function freeArm(pose: Pose, side: 'R' | 'L', a: AnimInput, ready = 0) {
   const s = side === 'R' ? -1 : 1;
-  const swing = DM.sin(a.gaitPhase + (side === 'R' ? Math.PI : 0)) * clamp(DM.hypot(a.localVel.x, a.localVel.z) / 4, 0, 1);
   const ua = side === 'R' ? B.UpperArmR : B.UpperArmL, fa = side === 'R' ? B.ForearmR : B.ForearmL, ha = side === 'R' ? B.HandR : B.HandL;
   vSet(side === 'R' ? a.elbowR : a.elbowL, 0, 0, 0); (side === 'R' ? a.twistR : a.twistL).tw = NaN;
-  eul(pose.rot[ua], -18 - swing * 35, 0, s * 14);
-  eul(pose.rot[fa], -35 - Math.max(0, swing) * 30, s * -10, 0);
-  eul(pose.rot[ha], 0, 0, 0);
+  const run = _run, rd = ready * (1 - run);
+  // à frente (+1) quando o pé do outro lado está à frente
+  const fw = -(side === 'R' ? _footFwdR : _footFwdL) * (1 - rd * 0.55);
+  const fwd = Math.max(0, fw), back = Math.max(0, -fw);
+  const shoulder = lerp(-9, -4, run) - fwd * lerp(24, 36, run) + back * lerp(14, 30, run);
+  const elbow = lerp(16, 82, run) + fwd * lerp(16, 6, run) - back * lerp(6, 14, run);
+  // pronta: braço aberto para o lado, antebraço meio erguido à frente do quadril, palma para dentro (fora da linha do
+  // corpo: no meio, a mão solta ficava na frente da estocada de quem está à frente)
+  eul(pose.rot[ua], lerp(shoulder, -12 + shoulder * 0.3, rd), 0, s * lerp(12 - fwd * 6 * run, 22, rd));
+  eul(pose.rot[fa], -lerp(elbow, 58, rd), s * lerp(-10 - 18 * run, -24, rd), 0);
+  // pulso: solto andando, firme (um pouco dobrado) correndo
+  eul(pose.rot[ha], lerp(-6, -14, Math.max(run, rd)), 0, s * 4 * run);
 }
 
 // ---------------- estados especiais ----------------
@@ -510,6 +579,7 @@ function crawlPose(a: AnimInput, pose: Pose) {
 /** Calcula a pose local completa. Retorna também a pose de mundo no referencial de yaw (`_local`). */
 export function animate(a: AnimInput, pose: Pose): WorldPose {
   pose.reset();
+  _footFwdR = _footFwdL = _run = _moving = _pelvisOsc = 0;
   const root = { x: 0, y: 0, z: 0 }, rootRot = q4();
   switch (a.state) {
     case 'roll':
