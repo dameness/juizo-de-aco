@@ -150,7 +150,7 @@ export function planTake(k: Knight, items: Item[]): TakePlan {
     } else if (bowAt[worst] && have[1 - worst] > 0 && rangedLoaded(e, e.swords[worst])) worst = 1 - worst;
     if ((weaponScore(w) > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { plan.items.push(w); plan.weapons++; have[worst] = weaponScore(w); bowAt[worst] = isBow; }
   }
-  if (!e.dagger) {
+  if (!e.dagger && !k.severed[B.HandR]) {
     const d = items.find((it): it is WeaponItem => it.kind === 'weapon' && it.type === 'dagger');
     if (d) { plan.items.push(d); plan.weapons++; }
   }

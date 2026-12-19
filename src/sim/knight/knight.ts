@@ -177,8 +177,8 @@ export class Knight {
     qFromYaw(this.yawQ, yaw);
     const J = host.phys.J;
     this.updSettings = new J.ExtendedUpdateSettings();
-    this.updSettings.mStickToFloorStepDown = new J.Vec3(0, -0.45, 0);
-    this.updSettings.mWalkStairsStepUp = new J.Vec3(0, 0.38, 0);
+    this.updSettings.mStickToFloorStepDown = host.phys.vec(0, -0.45, 0);
+    this.updSettings.mWalkStairsStepUp = host.phys.vec(0, 0.38, 0);
     this.gravity = new J.Vec3(0, GRAVITY, 0);
     this.tmpVec = new J.Vec3();
     this.createCapsule();
@@ -199,14 +199,17 @@ export class Knight {
     s.mMass = 90;
     s.mMaxSlopeAngle = 50 * DEG;
     s.mMaxStrength = 300;
-    s.mShape = new J.RotatedTranslatedShapeSettings(new J.Vec3(0, 0.9, 0), new J.Quat(0, 0, 0, 1), new J.CapsuleShapeSettings(0.6, 0.3)).Create().Get();
+    const ph = this.host.phys;
+    const ss = new J.RotatedTranslatedShapeSettings(ph.vec(0, 0.9, 0), ph.quat(q4()), new J.CapsuleShapeSettings(0.6, 0.3));
+    s.mShape = ss.Create().Get();
     s.mBackFaceMode = J.EBackFaceMode_CollideWithBackFaces;
     s.mCharacterPadding = 0.02;
     s.mPenetrationRecoverySpeed = 1;
     s.mPredictiveContactDistance = 0.1;
-    s.mSupportingVolume = new J.Plane(new J.Vec3(0, 1, 0), -0.3);
-    this.char = new J.CharacterVirtual(s, new J.RVec3(this.pos.x, this.pos.y, this.pos.z), new J.Quat(0, 0, 0, 1), this.host.phys.system);
-    J.destroy(s);
+    const plane = new J.Plane(ph.vec(0, 1, 0), -0.3);
+    s.mSupportingVolume = plane;
+    this.char = new J.CharacterVirtual(s, ph.rvec(this.pos.x, this.pos.y, this.pos.z), ph.quat(q4()), ph.system);
+    J.destroy(s); J.destroy(ss); J.destroy(plane);
     this.host.charVsChar.Add(this.char);
     this.char.SetCharacterVsCharacterCollision(this.host.charVsChar);
   }
@@ -537,8 +540,10 @@ export class Knight {
     const hl = DM.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
     this.yaw = prone ? DM.atan2(hx, hz) : DM.atan2(-hx, -hz);
     qFromYaw(this.yawQ, this.yaw);
-    // cápsula vai para a pelve
-    this.teleportCapsule(pel.x, this.pos.y, pel.z);
+    // cápsula vai para a pelve. Se o corpo ficou mais alto que a cápsula (ela escorregou encosta abaixo, ou foi
+    // expulsa de um muro), sobe até o chão de lá: ficando abaixo do terreno, ela caía para sempre por baixo do mapa
+    const gy = this.host.phys.groundHeight(pel.x, pel.z, pel.y + 0.6, -Infinity);
+    this.teleportCapsule(pel.x, gy > this.pos.y + 0.25 ? gy + 0.02 : this.pos.y, pel.z);
     // captura a pose real como pose local relativa ao novo yaw
     this.captureLocal(this.captured);
     this.anim.prone = prone;
@@ -696,8 +701,12 @@ export class Knight {
     k.char.ExtendedUpdate(DT, k.gravity, k.updSettings, k.host.phys.bpFilterChar, k.host.phys.objFilterChar, k.host.phys.bodyFilter, k.host.phys.shapeFilter, k.host.phys.iface.GetTempAllocator());
     const p = k.char.GetPosition();
     const nx = p.GetX(), ny = p.GetY(), nz = p.GetZ();
-    // velocidade real (após colisão)
+    // velocidade real (após colisão). Não passa da pedida: a cápsula expulsa de um muro (levantando colado nele,
+    // descendo do cavalo) andava ~10 m/s nesse passo, e essa velocidade ficava, escorregando o cavaleiro metros para longe
+    const want = DM.hypot(k.vel.x, k.vel.z) + 0.5;
     k.vel.x = (nx - k.pos.x) / DT; k.vel.z = (nz - k.pos.z) / DT;
+    const got = DM.hypot(k.vel.x, k.vel.z);
+    if (got > want) { k.vel.x *= want / got; k.vel.z *= want / got; }
     vSet(k.pos, nx, ny, nz);
     k.onGround = k.char.GetGroundState() === J.EGroundState_OnGround;
     if (k.onGround && k.vel.y < 0) k.vel.y = 0;
@@ -955,7 +964,8 @@ export class Knight {
   dispose() {
     this.destroyRagdoll();
     this.host.charVsChar.Remove(this.char);
-    this.host.phys.J.destroy(this.char);
+    const J = this.host.phys.J;
+    J.destroy(this.char); J.destroy(this.updSettings); J.destroy(this.gravity); J.destroy(this.tmpVec);
   }
 
   distanceTo(o: Knight): number { return vDistXZ(this.pos, o.pos); }

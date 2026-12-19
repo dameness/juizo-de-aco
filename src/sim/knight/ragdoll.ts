@@ -15,6 +15,13 @@ export interface SwordShapeDef {
 
 const _a = v3(), _b = v3(), _q = q4(), _q2 = q4(), _rv = v3(), _rv2 = v3();
 
+// Temporários do Jolt para argumentos que ele copia (posição, giro, eixos): um `new` por chamada ficava para sempre no
+// heap WASM, que tem tamanho fixo (refazer ragdolls e trocar de arma acabava em "Aborted(OOM)" numa sessão longa).
+let _jv: JoltNS.Vec3 | null = null, _jq: JoltNS.Quat | null = null, _jr: JoltNS.RVec3 | null = null;
+const jv = (J: any, x: number, y: number, z: number): JoltNS.Vec3 => { (_jv ??= new J.Vec3()).Set(x, y, z); return _jv!; };
+const jq = (J: any, x: number, y: number, z: number, w: number): JoltNS.Quat => { (_jq ??= new J.Quat()).Set(x, y, z, w); return _jq!; };
+const jr = (J: any, x: number, y: number, z: number): JoltNS.RVec3 => { (_jr ??= new J.RVec3()).Set(x, y, z); return _jr!; };
+
 /** Cria a forma de uma cápsula entre a e b (referencial do osso). */
 function capsuleShape(J: any, a: V3, b: V3, r: number): JoltNS.ShapeSettings {
   const d = vSub(v3(), b, a);
@@ -22,7 +29,7 @@ function capsuleShape(J: any, a: V3, b: V3, r: number): JoltNS.ShapeSettings {
   const mid = v3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
   const rot = qFromTo(q4(), v3(0, 1, 0), vNorm(v3(), d));
   const inner = new J.CapsuleShapeSettings(Math.max(0.005, len / 2), r);
-  return new J.RotatedTranslatedShapeSettings(new J.Vec3(mid.x, mid.y, mid.z), new J.Quat(rot.x, rot.y, rot.z, rot.w), inner);
+  return new J.RotatedTranslatedShapeSettings(jv(J, mid.x, mid.y, mid.z), jq(J, rot.x, rot.y, rot.z, rot.w), inner);
 }
 
 /** Forma da mão com a espada: punho fechado + lâmina + guarda + pomo, no referencial da mão (lâmina em +Z a partir do punho). */
@@ -32,25 +39,25 @@ export function handSwordShape(J: any, sword: SwordShapeDef | null, reversed = f
   if (!sword) return hand;
   const cs = new J.StaticCompoundShapeSettings();
   const g = GRIP_LOCAL;
-  if (withHand) cs.AddShape(new J.Vec3(0, 0, 0), new J.Quat(0, 0, 0, 1), hand, 0);
+  if (withHand) cs.AddShape(jv(J, 0, 0, 0), jq(J, 0, 0, 0, 1), hand, 0);
   else {
     J.destroy(hand);
     // empunhadura (cabo) para a arma solta
-    cs.AddShape(new J.Vec3(g.x, g.y, g.z + (0.07 - sword.gripLength) / 2), new J.Quat(0, 0, 0, 1),
-      new J.BoxShapeSettings(new J.Vec3(0.014, 0.014, Math.max(0.03, (sword.gripLength + 0.07) / 2 - 0.02)), 0.005), 0);
+    const grip = new J.BoxShapeSettings(jv(J, 0.014, 0.014, Math.max(0.03, (sword.gripLength + 0.07) / 2 - 0.02)), 0.005);
+    cs.AddShape(jv(J, g.x, g.y, g.z + (0.07 - sword.gripLength) / 2), jq(J, 0, 0, 0, 1), grip, 0);
   }
   const bl = sword.bladeLength;
   // posições ao longo de Z no modo normal; invertido (mordschlag) espelha: z' = S - z, mão a 0,2 m da ponta
   const S = bl - 0.13;
   const Z = (z: number) => (reversed ? S - z : z);
   // lâmina: caixa fina; meio a partir da guarda
-  cs.AddShape(new J.Vec3(g.x, g.y, g.z + Z(BLADE_START + bl / 2)), new J.Quat(0, 0, 0, 1),
-    new J.BoxShapeSettings(new J.Vec3(0.008, sword.bladeWidth / 2, bl / 2), 0.003), 0);
+  const blade = new J.BoxShapeSettings(jv(J, 0.008, sword.bladeWidth / 2, bl / 2), 0.003);
+  cs.AddShape(jv(J, g.x, g.y, g.z + Z(BLADE_START + bl / 2)), jq(J, 0, 0, 0, 1), blade, 0);
   // guarda (cruz)
-  cs.AddShape(new J.Vec3(g.x, g.y, g.z + Z(GUARD_Z)), new J.Quat(0, 0, 0, 1),
-    new J.BoxShapeSettings(new J.Vec3(0.012, sword.guardWidth / 2, 0.012), 0.004), 0);
+  const guard = new J.BoxShapeSettings(jv(J, 0.012, sword.guardWidth / 2, 0.012), 0.004);
+  cs.AddShape(jv(J, g.x, g.y, g.z + Z(GUARD_Z)), jq(J, 0, 0, 0, 1), guard, 0);
   // pomo
-  cs.AddShape(new J.Vec3(g.x, g.y, g.z + Z(-sword.gripLength + 0.02)), new J.Quat(0, 0, 0, 1), new J.SphereShapeSettings(0.028), 0);
+  cs.AddShape(jv(J, g.x, g.y, g.z + Z(-sword.gripLength + 0.02)), jq(J, 0, 0, 0, 1), new J.SphereShapeSettings(0.028), 0);
   return cs;
 }
 
@@ -99,7 +106,7 @@ export class Ragdoll {
       restPos.push(p);
       const shapeSettings = i === B.HandR ? handSwordShape(J, opts.sword) : capsuleShape(J, bd.capA, bd.capB, bd.radius);
       const shape = shapeSettings.Create().Get();
-      const cs = new J.BodyCreationSettings(shape, new J.RVec3(p.x, p.y, p.z), new J.Quat(0, 0, 0, 1), J.EMotionType_Dynamic, L_BODY);
+      const cs = new J.BodyCreationSettings(shape, jr(J, p.x, p.y, p.z), jq(J, 0, 0, 0, 1), J.EMotionType_Dynamic, L_BODY);
       const m = bd.mass + (opts.extraMass[i] ?? 0) + (i === B.HandR && opts.sword ? opts.sword.mass : 0);
       this.mass.push(m);
       cs.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
@@ -112,9 +119,13 @@ export class Ragdoll {
       cs.mMaxLinearVelocity = 60;
       cs.mAllowSleeping = false; // cavaleiro vivo nunca dorme (dormir e acordar dá solavanco)
       cs.mMotionQuality = i === B.HandR ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
-      cs.mCollisionGroup = new J.CollisionGroup(phys.groupFilter, opts.groupId, i);
+      const cg = new J.CollisionGroup(phys.groupFilter, opts.groupId, i);
+      cs.mCollisionGroup = cg;
+      J.destroy(cg);
       const body = phys.bi.CreateBody(cs);
       J.destroy(cs);
+      // o corpo já segura a forma: as configurações (que guardavam uma referência a ela) podem ir
+      J.destroy(shapeSettings);
       phys.bi.AddBody(body.GetID(), J.EActivation_Activate);
       phys.owners.set(body.GetID().GetIndexAndSequenceNumber(), { kind: 'knight', id: opts.groupId, part: i });
       this.bodies.push(body);
@@ -127,8 +138,8 @@ export class Ragdoll {
       const s = new J.SwingTwistConstraintSettings();
       s.mSpace = J.EConstraintSpace_WorldSpace;
       const jp = restPos[i];
-      s.mPosition1 = new J.RVec3(jp.x, jp.y, jp.z);
-      s.mPosition2 = new J.RVec3(jp.x, jp.y, jp.z);
+      s.mPosition1 = jr(J, jp.x, jp.y, jp.z);
+      s.mPosition2 = jr(J, jp.x, jp.y, jp.z);
       const normalAxis = v3(
         jd.twistAxis.y * jd.planeAxis.z - jd.twistAxis.z * jd.planeAxis.y,
         jd.twistAxis.z * jd.planeAxis.x - jd.twistAxis.x * jd.planeAxis.z,
@@ -138,10 +149,10 @@ export class Ragdoll {
         qFromAxisAngle(q4(), normalAxis.x, normalAxis.y, normalAxis.z, ((jd.centerNormalDeg ?? 0) * Math.PI) / 180),
         qFromAxisAngle(q4(), jd.planeAxis.x, jd.planeAxis.y, jd.planeAxis.z, (jd.centerDeg * Math.PI) / 180));
       const t1 = qRot(v3(), rc, jd.twistAxis), p1 = qRot(v3(), rc, jd.planeAxis);
-      s.mTwistAxis1 = new J.Vec3(t1.x, t1.y, t1.z);
-      s.mPlaneAxis1 = new J.Vec3(p1.x, p1.y, p1.z);
-      s.mTwistAxis2 = new J.Vec3(jd.twistAxis.x, jd.twistAxis.y, jd.twistAxis.z);
-      s.mPlaneAxis2 = new J.Vec3(jd.planeAxis.x, jd.planeAxis.y, jd.planeAxis.z);
+      s.mTwistAxis1 = jv(J, t1.x, t1.y, t1.z);
+      s.mPlaneAxis1 = jv(J, p1.x, p1.y, p1.z);
+      s.mTwistAxis2 = jv(J, jd.twistAxis.x, jd.twistAxis.y, jd.twistAxis.z);
+      s.mPlaneAxis2 = jv(J, jd.planeAxis.x, jd.planeAxis.y, jd.planeAxis.z);
       // No Jolt, NormalHalfCone limita a rotação EM TORNO do eixo do plano (o twist gira no plano twist×normal)
       // e PlaneHalfCone limita a rotação em torno do eixo normal. Aqui planeConeDeg = rotação em torno de planeAxis.
       s.mNormalHalfConeAngle = (jd.planeConeDeg * Math.PI) / 180;
@@ -334,6 +345,7 @@ export class Ragdoll {
     for (const c of this.constraints) if (c) this.phys.system.RemoveConstraint(c);
     for (const b of this.bodies) this.phys.removeBody(b);
     this.bodies.length = 0;
+    this.J.destroy(this.tq); this.J.destroy(this.tv); this.J.destroy(this.tv2);
   }
 
   /**
@@ -371,6 +383,7 @@ export class Ragdoll {
     mp.ScaleToMass(m);
     this.bodies[B.HandR].GetMotionProperties().SetMassProperties(J.EAllowedDOFs_All, mp);
     J.destroy(mp);
+    J.destroy(ss); // o corpo segura a forma nova
     this.mass[B.HandR] = m;
     this.opts.sword = sword;
   }
