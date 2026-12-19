@@ -344,6 +344,8 @@ export class KnightsView {
   private readonly views = new Map<number, KnightVisual>();
   /** rastro da lâmina nos cortes */
   private readonly trails: Trails;
+  /** replay da morte: as poses vêm do buffer, então o rastro da lâmina (pose ao vivo) não é desenhado */
+  noTrails = false;
   constructor(scene: THREE.Scene) { scene.add(this.group); this.trails = new Trails(scene); }
 
   sync(sim: Sim, alpha: number) {
@@ -375,7 +377,7 @@ export class KnightsView {
       }
       if (v.swordInner && !v.bow && !v.xbow) {
         const c = k.combat;
-        const on = (c.act === 'cut' || c.act === 'mord') && c.phase === 'strike' && !k.dead && !k.severed[B.HandR];
+        const on = (c.act === 'cut' || c.act === 'mord') && c.phase === 'strike' && !k.dead && !k.severed[B.HandR] && !this.noTrails;
         if (on) v.swordInner.updateWorldMatrix(true, false);
         this.trails.sample(k.id, v.swordInner, v.bladeLength * 0.3, v.bladeLength, on, now);
       }

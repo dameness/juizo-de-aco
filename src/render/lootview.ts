@@ -6,6 +6,7 @@ import type { Container } from '../sim/br/loot.ts';
 import type { WeaponItem } from '../sim/knight/equipment.ts';
 import { surfaceMaterial, worldBoxGeometry } from './materials.ts';
 import { buildSwordObject } from './knight/view.ts';
+import { WEAPONS } from '../sim/data.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const CHEST_KINDS = new Set(['chest', 'keep', 'house', 'camp']);
@@ -121,7 +122,8 @@ export class LootView {
       // cabo para cima, ponta no chão: +Z da mão vira -Y; encostada na travessa
       o.rotation.set(Math.PI / 2, 0, 0.1 * (i % 2 ? 1 : -1));
       const x = ws.length === 1 ? 0 : -0.48 + (0.96 * i) / (ws.length - 1);
-      o.position.set(x, 1.42, 0.075 + 0.075);
+      // lança (1,55 m de lâmina+haste à frente da mão) subiria pelo chão: apoia a ponta no piso
+      o.position.set(x, Math.max(1.42, 0.07 + (WEAPONS[w.type]?.bladeLength ?? 0) + 0.02), 0.075 + 0.075);
       s.add(o);
     });
     e.root.add(s);
