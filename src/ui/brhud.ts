@@ -24,6 +24,7 @@ export function killLine(sim: Sim, e: { knight: number; killer: number; cause: s
     case 'execution': return k ? `${k} executou ${v}` : `${v} foi executado`;
     case 'fire': return k ? `${k} jogou ${v} no fogo` : `${v} queimou na muralha`;
     case 'bleed': return k ? `${v} sangrou até a morte (${k})` : `${v} sangrou até a morte`;
+    case 'horse': return k ? `${k} passou o cavalo por cima de ${v}` : `${v} morreu pisoteado`;
     default: return k ? `${k} matou ${v} · ${deathText(e.cause, e.region)}` : `${v} morreu`;
   }
 }

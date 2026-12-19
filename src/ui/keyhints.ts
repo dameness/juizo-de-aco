@@ -87,7 +87,8 @@ export function keyRows(c: HintCtx): Row[] {
     if (exec) add('E', 'executar', true, true);
     else if (c.loot) add('E', c.loot.label, true, c.loot.useful);
     else if (c.horseNear) add('E', 'montar no cavalo', true, fd > 12);
-    else add('E', 'executar / saquear / montar', false);
+    // fora do battle royale não há o que saquear
+    else add('E', c.inv ? 'executar / saquear / montar' : 'executar / montar', false);
     if (c.inv) add('I', 'inventário e bolsa');
   };
   // de perto, com arma de tiro na mão: chute e agarrão valem igual

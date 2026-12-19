@@ -22,7 +22,7 @@ export function emberStrike(host: HitHost, att: Knight, v: Knight, bone: number,
     stun: E.stun, ring: head && layer === 'plate' ? 0.4 : 0, balance: E.balance, stagger: false, impulse: E.impulse, pieces: [],
     disarm: false, limp: 0, critical: false,
   };
-  applyStrike(host, att, v, bone, region, vCopy(v3(), pos), vCopy(v3(), dir), vCopy(v3(), normal), E.speed, 'blunt', res, true);
+  applyStrike(host, att, v, bone, region, vCopy(v3(), pos), vCopy(v3(), dir), vCopy(v3(), normal), E.speed, 'blunt', res, true, 'ember');
   return res;
 }
 
@@ -57,7 +57,7 @@ export function castWave(host: HitHost & { phys: { rayStatic(from: V3, dir: V3):
       dent: 0, bleed: 0, sever: false, stun: 0, ring: 0, balance: v.mount >= 0 ? 0 : W.balance * f, stagger: false, impulse: 0,
       pieces: [], disarm: false, limp: 0, critical: false,
     };
-    applyStrike(host, k, v, B.Chest, 'torso', vCopy(v3(), vc), vSet(v3(), ux, 0, uz), vSet(v3(), -ux, 0, -uz), 6, 'blunt', res, true);
+    applyStrike(host, k, v, B.Chest, 'torso', vCopy(v3(), vc), vSet(v3(), ux, 0, uz), vSet(v3(), -ux, 0, -uz), 6, 'blunt', res, true, 'wave');
     if (v.dead || v.mount >= 0) continue;
     // empurrão para longe de quem conjurou e o cambaleio (corta o golpe armado)
     vSet(_src, -ux, 0, -uz);

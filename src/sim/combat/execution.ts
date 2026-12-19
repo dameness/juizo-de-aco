@@ -31,6 +31,8 @@ export const EXEC = {
   range: 1.9,
   dagger: { dur: 1.5, climax: 0.6 },
   decap: { dur: 1.75, climax: 0.58 },
+  /** em pé, só com atordoamento de verdade restando (s): antes 0,15 deixava executar no fim de um tranco curto */
+  standStun: 0.3,
 };
 
 /** A vítima pode ser executada? (no chão, rastejando ou atordoada; viva e não sendo executada) */
@@ -38,7 +40,7 @@ export function executable(v: Knight): boolean {
   if (v.dead || v.execBy >= 0 || v.spar) return false;
   if (v.state === 'down' || v.state === 'crawl') return true;
   // atordoado em pé (na sela não: do chão não se alcança)
-  return v.state === 'stand' && v.stun > 0.15 && v.mount < 0;
+  return v.state === 'stand' && v.stun > EXEC.standStun && v.mount < 0;
 }
 
 /** Melhor vítima à frente e ao alcance. */

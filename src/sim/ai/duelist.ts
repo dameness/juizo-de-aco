@@ -113,6 +113,10 @@ export class DuelBot {
   private circleUntil = 0;
   private wobble = 0;
   private gripCd = 0;
+  /** ticks em que o inimigo começou golpes (janela de ~3 s): golpe atrás de golpe vira leitura */
+  private readonly spamTicks: number[] = [];
+  /** a pé contra montado: próximo golpe a partir deste tick */
+  private mountedAt = 0;
   private interactCd = 0;
   /** agarrão: quando escolher a técnica (segurando), próximo aperto de luta (preso), esquiva do agarrão visto */
   private holdAt = -1;
@@ -254,10 +258,30 @@ export class DuelBot {
     const kickThreat = s.act === 'kick' && dist < 1.7;
     if (threat || kickThreat) {
       const key = s.id * 100000 + s.swingId * 10 + (s.act === 'cut' ? 1 : s.act === 'thrust' ? 2 : s.act === 'mord' ? 3 : 4);
-      if (key !== this.threatKey) { this.threatKey = key; this.chooseDefense(s, dist, theirReach, kickThreat, c.act !== 'none'); }
+      if (key !== this.threatKey) {
+        this.threatKey = key;
+        // ritmo: quando o outro começou cada golpe (janela de ~3 s)
+        if (!kickThreat) { this.spamTicks.push(this.tick); while (this.spamTicks.length && this.tick - this.spamTicks[0] > 180) this.spamTicks.shift(); }
+        this.chooseDefense(s, dist, theirReach, kickThreat, c.act !== 'none');
+      }
       if (this.defend(out, s, dist, theirReach, yawTo)) return out;
     } else if (this.defense !== 'none') {
       this.defense = 'none'; this.pressTick = -1;
+    }
+
+    // ---------------- a pé contra quem está montado
+    // as técnicas (calibradas a 1,2–1,8 m de quem está a pé) nunca cabiam com o cavalo no meio: o bot rodeava um cavalo
+    // andando devagar sem golpear nunca. Chega colado ao flanco e golpeia alto (cavaleiro ou cavalo, o que vier na frente).
+    if (target.mount >= 0 && k.mount < 0 && !c.ranged) {
+      out.pitch = 0.35;
+      const w = k.eq.weapon;
+      const myReach = w ? 0.75 + WEAPONS[w.type].bladeLength * 0.95 : 1.1;
+      if (c.act === 'none' && dist < myReach + 0.8 && k.stamina > 14 && this.tick >= this.mountedAt) {
+        out.buttons |= BTN.ATTACK;
+        this.mountedAt = this.tick + Math.round(this.rng.range(0.45, 1.1) * (0.7 + this.diff.error) * (this.diff.pace ?? 1) / DT);
+      }
+      this.move(out, dist, 1.2, yawTo, 0.1);
+      return out;
     }
 
     // ---------------- ataque
@@ -344,6 +368,11 @@ export class DuelBot {
       this.guardDecideAt = this.tick + Math.round(this.rng.range(0.4, 1.4) / DT);
     }
     if (this.idleGuard && this.mode === 'watch' && c.act === 'none' && !(out.buttons & ~(BTN.SPRINT | BTN.GUARD)) && dist < theirReach + 0.5) out.buttons |= BTN.GUARD;
+    // golpe atrás de golpe (3+ em ~3 s; quem só aperta R): entra de guarda erguida e só larga para golpear. Antes o bot
+    // ia para o ataque de guarda baixa e levava a ponta no braço a cada passo (apertar R sem parar vencia o Campeão)
+    while (this.spamTicks.length && this.tick - this.spamTicks[0] > 180) this.spamTicks.shift();
+    if (this.spamTicks.length >= 3 && c.act === 'none' && !(out.buttons & ~(BTN.SPRINT | BTN.GUARD | BTN.JOG)) && dist < theirReach + 0.6
+      && s.phase !== 'recover' && this.diff.error < 0.5) out.buttons |= BTN.GUARD;
     return out;
   }
 
@@ -468,6 +497,9 @@ export class DuelBot {
     const x = r.next();
     if (x < roll) this.defense = 'roll';
     else if (x < roll + step) this.defense = 'step';
+    // estocada encadeada (sem armado) chega antes da conta do aparo: o bot soltava a guarda para apertar no tempo e
+    // levava a ponta no braço parado. Contra estocada que já está saindo, segura a guarda (bloqueio).
+    else if (s.act === 'thrust' && s.phase !== 'wind') this.defense = 'block';
     else if (r.chance(parry)) {
       this.defense = 'parry';
       // quando o golpe chega (tempo real): impacto ≈ fim do armado + parte do golpe
@@ -549,7 +581,9 @@ export class DuelBot {
     for (const tech of TECHS) {
       if (w.type === 'dagger' && tech.kind !== 'thrust' && tech.kind !== 'kick' && tech.kind !== 'grab') continue;
       if (tech.kind === 'grab' && (riposte || k.severed[B.HandL])) continue;
-      if (tech.kind === 'mord' && (w.type === 'dagger' || riposte)) continue;
+      // mordschlag é só de espada: com maça, machado, lança ou cajado o F não troca a pegada e o bot ficava apertando F
+      // sem golpear até o plano vencer
+      if (tech.kind === 'mord' && (w.type === 'dagger' || wt.head || riposte)) continue;
       if (tech.gap && !t.eq.layersAt(tech.region).some((L) => L.gaps.includes(tech.gap!))) continue;
       let v: number;
       if (tech.kind === 'kick') {
@@ -560,8 +594,10 @@ export class DuelBot {
         v = (s.guard ? 22 : 6 + open * 14) * this.style.grab * (this.diff.grab ?? 1) * (1 + (k.weight - t.weight) * 0.5);
         if (k.stamina < 35 || t.combat.holdId >= 0) v *= 0.3;
       } else {
-        const kind = tech.kind === 'mord' ? 'blunt' : tech.kind;
-        const base = kind === 'cut' ? 30 * wt.cut * 1.45 : kind === 'thrust' ? 40 * wt.thrust * 1.35 : 24 * wt.blunt * DMG.mordschlag.mul * 1.5;
+        // maça (e cajado, arco, besta): o golpe do clique é pancada, não corte (antes valia zero e a maça só cutucava)
+        const blow = tech.kind === 'cut' && (wt.head === 'mace' || wt.head === 'staff' || wt.head === 'bow' || wt.head === 'crossbow');
+        const kind = tech.kind === 'mord' || blow ? 'blunt' : tech.kind;
+        const base = blow ? 24 * wt.blunt * 1.45 : kind === 'cut' ? 30 * wt.cut * 1.45 : kind === 'thrust' ? 40 * wt.thrust * 1.35 : 24 * wt.blunt * DMG.mordschlag.mul * 1.5;
         const th = this.through(t, tech.region, kind, tech.gap);
         const regionMul = (DMG.regions as Record<string, number>)[tech.region] ?? 1;
         v = base * th.rem * regionMul;

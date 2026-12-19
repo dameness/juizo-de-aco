@@ -214,7 +214,7 @@ export class Sim {
     if (!res.hit) return;
     res.stagger = true;
     const p = v.body.pos[bone];
-    applyStrike(this, a, v, bone, region, v3(p.x, p.y, p.z), v3(dir.x, dir.y, dir.z), v3(-dir.x, 0, -dir.z), speed, 'kick', res);
+    applyStrike(this, a, v, bone, region, v3(p.x, p.y, p.z), v3(dir.x, dir.y, dir.z), v3(-dir.x, 0, -dir.z), speed, 'kick', res, false, 'horse');
   }
   finishLoot(k: Knight) { this.br?.finishLoot(k); }
   cancelLoot(k: Knight) { this.br?.cancelLoot(k); }
