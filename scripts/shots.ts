@@ -150,12 +150,10 @@ try {
     if (only && !name.includes(only)) continue;
     for (const preset of presets) {
       const t0 = Date.now();
-      // vw/vh na query: tamanho da janela (padrão 1280×720)
-      const qs = new URLSearchParams(q), size = qs.has('vw') ? { width: Number(qs.get('vw')), height: Number(qs.get('vh') ?? 720) } : undefined;
+      // tamanho da janela (padrão 1280×720): vw/vh na query, ou vp=LxA (ex.: 960x540, a tela pequena)
+      const qs = new URLSearchParams(q), vp = /(?:^|&)vp=(\d+)x(\d+)/.exec(q);
+      const size = qs.has('vw') ? { width: Number(qs.get('vw')), height: Number(qs.get('vh') ?? 720) } : vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined;
       const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, size);
-      // vp=LxA: outro tamanho de janela (ex.: 960x540, a tela pequena)
-      const vp = /(?:^|&)vp=(\d+)x(\d+)/.exec(q);
-      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined);
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;
