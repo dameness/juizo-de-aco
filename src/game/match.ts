@@ -537,6 +537,6 @@ export function deathText(cause: string, region: string): string {
     forearmR: 'no antebraço', forearmL: 'no antebraço', handR: 'na mão', handL: 'na mão', thighR: 'na coxa', thighL: 'na coxa',
     shinR: 'na perna', shinL: 'na perna', footR: 'no pé', footL: 'no pé',
   };
-  const how: Record<string, string> = { thrust: 'estocada', cut: 'corte', blunt: 'pancada', kick: 'chute' };
+  const how: Record<string, string> = { thrust: 'estocada', cut: 'corte', blunt: 'pancada', kick: 'chute', arrow: 'flechada', bolt: 'virote', ember: 'brasa', wave: 'repulsão' };
   return `${how[cause] ?? cause} ${where[region] ?? ''}`.trim();
 }

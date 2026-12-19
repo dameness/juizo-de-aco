@@ -7,6 +7,7 @@ import type { ArmorItem, LayerHit } from '../knight/equipment.ts';
 import type { StrikeKind } from '../events.ts';
 import type { GripMode } from '../anim/animator.ts';
 import { DM } from '../dmath.ts';
+import { clamp } from '../math.ts';
 
 export const DMG = damageJson;
 
@@ -150,7 +151,10 @@ export function computeStrike(s: StrikeInput): StrikeResult {
   // atordoamento: pancada na cabeça (o elmo transmite o choque)
   if (s.region === 'head') {
     if (kind === 'blunt' || kind === 'kick' || s.grip === 'mordschlag') {
-      let st = DMG.stun.headBlunt + raw * DMG.stun.perDamage;
+      // toque fraco (cutucada, chapa de raspão) não atordoa: o atordoamento cresce de minRaw a fullRaw de dano bruto
+      // (antes qualquer toque na cabeça dava ~1 s e abria a execução em pé)
+      const ramp = clamp((raw - DMG.stun.minRaw) / (DMG.stun.fullRaw - DMG.stun.minRaw), 0, 1);
+      let st = (DMG.stun.headBlunt + raw * DMG.stun.perDamage) * ramp;
       if (s.closedHelmet) st *= DMG.stun.closedHelmetMul;
       r.stun = Math.min(DMG.stun.max, st);
       r.ring = raw * DMG.stun.ringPerDamage;

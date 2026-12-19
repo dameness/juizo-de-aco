@@ -320,7 +320,7 @@ export class ArrowSystem {
     if (region !== 'head') res.damage = Math.min(res.damage, P.maxDamage);
     else if (a.bolt && !res.gap && res.layer === 'plate') { res.damage = Math.min(res.damage, BOLT.headMax); res.critical = false; }
     const glance = !res.gap && res.layer === 'plate' && res.damage < 6;
-    if (!v.dead && att && res.hit) applyStrike(this.host, att, v, bone, region, vCopy(v3(), _p), vCopy(v3(), a.dir), vCopy(v3(), _n), sp * P.speedScale, 'thrust', res, true);
+    if (!v.dead && att && res.hit) applyStrike(this.host, att, v, bone, region, vCopy(v3(), _p), vCopy(v3(), a.dir), vCopy(v3(), _n), sp * P.speedScale, 'thrust', res, true, a.bolt ? 'bolt' : 'arrow');
     if (glance || !res.hit) {
       // resvala na placa: perde força e sai torta
       a.skip = v.id;

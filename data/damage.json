@@ -23,7 +23,7 @@
   "deflect": { "comment": "corte na placa resvala: o atacante recua. Faísca em malha e placa.", "recoil": 0.38 },
   "dent": { "plate": 1.0, "mail": 0.25, "gambeson": 0, "blunt": 1.8, "cut": 0.6, "thrust": 0.4, "kick": 0.3 },
   "integrity": { "cut": 0.45, "thrust": 0.6, "blunt": 1.0, "kick": 0.2 },
-  "stun": { "headBlunt": 0.55, "perDamage": 0.045, "max": 3.0, "closedHelmetMul": 1.3, "ringPerDamage": 0.08 },
+  "stun": { "comment": "pancada na cabeça: (headBlunt + dano bruto x perDamage), em rampa de minRaw (nada) a fullRaw (inteiro) de dano bruto; elmo fechado x closedHelmetMul.", "minRaw": 5, "fullRaw": 20, "headBlunt": 0.55, "perDamage": 0.045, "max": 3.0, "closedHelmetMul": 1.3, "ringPerDamage": 0.08 },
   "stagger": { "balanceToStagger": 16, "strengthDrop": 0.55 },
   "limp": { "perDamage": 0.025 },
   "disarm": { "handDamage": 14, "forearmDamage": 22 },
