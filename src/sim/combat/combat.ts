@@ -340,6 +340,9 @@ export class Combat {
       }
       this.handAssist = 0;
       this.torsoYaw = this.torsoPitch = this.lunge = 0;
+      // a mão esquerda solta o que segurava (agarrão, corda) em vez de ficar estendida no ar
+      this.grabAmt *= DM.exp(-DT * 16);
+      if (this.grabAmt < 0.01) this.grabAmt = 0;
       this.restPose(input);
       this.applyAnim();
       return;

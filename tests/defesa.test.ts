@@ -132,4 +132,17 @@ describe('defesa', () => {
       d.sim.dispose();
     }
   });
+
+  it('atordoado segurando: a mão esquerda solta (não fica estendida durante o atordoamento)', async () => {
+    const p = await pair(0.9);
+    run(p, 25, grabAt0);
+    expect(p.a.combat.act).toBe('hold');
+    expect(p.a.combat.grabAmt).toBeGreaterThan(0.8);
+    p.a.stun = 1.5; p.a.combat.interrupt();
+    run(p, 40, () => 0);
+    expect(p.a.stun).toBeGreaterThan(0);
+    expect(p.a.combat.grabAmt).toBe(0);
+    expect(p.v.combat.act).toBe('none');
+    p.sim.dispose();
+  });
 });
