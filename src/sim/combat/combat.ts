@@ -485,7 +485,7 @@ export class Combat {
       this.grapMove = m;
       this.next('strike', GRAP.moveDur[m]);
       k.host.emit({ type: 'voice', knight: k.id, cat: 'effort', intensity: m === 'throw' ? 0.95 : 0.7 });
-    } else if (this.t >= this.dur) this.releaseHold();
+    } else if (this.t >= this.dur) { this.releaseHold(); this.end(); } // ninguém escolheu: os dois se largam
   }
 
   /** Preso: um aperto de luta. Custa vigor; os bastantes soltam e tiram o prumo de quem segurava. */
