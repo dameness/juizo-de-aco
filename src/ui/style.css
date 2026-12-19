@@ -66,6 +66,9 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
 .panel p { font-size: 17px; line-height: 1.4; color: var(--ink); margin: 6px 0; }
 .panel p.hint { font-size: 15px; color: var(--dim); font-style: italic; }
 .cards { display: flex; flex-wrap: wrap; gap: 7px; }
+/* grade fixa (as 11 classes, os tamanhos), a última fica do tamanho das outras em vez de esticar a linha toda */
+.cards.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.cards.grid.compact { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .card { position: relative; flex: 1 1 136px; min-width: 120px; text-align: left; padding: 9px 12px 9px 13px; cursor: pointer; color: var(--ink);
   background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.012)); border: 1px solid rgba(200,185,160,0.13);
   transition: background 0.14s, border-color 0.14s, transform 0.14s, box-shadow 0.14s; }
@@ -146,7 +149,8 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bar.ess b { color: rgba(255,170,120,0.85); }
 .bar.hp.low { animation: pulse 0.9s infinite; }
 .hud-line { display: flex; gap: 12px; min-height: 20px; font-size: 16px; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
-.hud-line.small { font-size: 14.5px; color: var(--dim); font-style: italic; }
+.hud-line.small { font-size: 14.5px; color: var(--dim); font-style: italic; flex-wrap: wrap; row-gap: 0; }
+.hud-line.small span { white-space: nowrap; }
 .bleed { color: #e2463f; }
 .bleed.pulse { animation: pulse 0.8s infinite; }
 .band { color: var(--dim); font-size: 14.5px; }
@@ -174,6 +178,9 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .pause .pause-sens input { width: 150px; }
 .pause .pause-sens output { min-width: 3em; font-family: var(--mono); font-size: 13px; }
 body.paused #keyhints, body.paused #hud .xhair, body.paused #hud .threat, body.paused #hud .aim, body.paused #hud .lock { visibility: hidden; }
+/* os painéis criados depois do HUD ficam por cima da pausa e da tela de fim: escondidos enquanto elas estão abertas */
+body.paused #brhud > :not(.br-result), body.paused #lesson, body.paused #teamhud, body.paused #tourney-intro,
+body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visibility: hidden; }
 .end h1, .pause h1 { font-family: var(--font); font-weight: 700; font-size: clamp(56px, 8vw, 104px); letter-spacing: 0.12em; text-transform: uppercase; margin: 0;
   color: #a01414; text-shadow: 0 3px 0 #000, 0 0 46px rgba(150,0,0,0.55); }
 .end.won h1, .pause h1 { color: #e2d9c6; text-shadow: 0 3px 0 #000, 0 0 40px rgba(255,200,140,0.2); }
@@ -204,9 +211,10 @@ body.paused #keyhints, body.paused #hud .xhair, body.paused #hud .threat, body.p
 .br-zone-dir i { display: inline-block; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 16px solid #e8dcc4; filter: drop-shadow(0 1px 2px #000); }
 .br-zone-dir.burn { color: #ff7a3a; animation: pulse 0.7s infinite; }
 .br-zone-dir.burn i { border-bottom-color: #ff7a3a; }
-.br-feed { position: absolute; top: 48px; right: 22px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 15.5px; }
-.br-feed div { background: rgba(0,0,0,0.38); padding: 2px 9px; border-right: 2px solid rgba(160,20,20,0.7); }
-.br-feed div.mine { border-right-color: #e2d9c6; color: #fff; }
+/* abates no canto de cima à esquerda: à direita fica o painel de teclas */
+.br-feed { position: absolute; top: 16px; left: 22px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 15.5px; max-width: 36vw; }
+.br-feed div { background: rgba(0,0,0,0.38); padding: 2px 9px; border-left: 2px solid rgba(160,20,20,0.7); }
+.br-feed div.mine { border-left-color: #e2d9c6; color: #fff; }
 .br-feed div.me { color: #e2463f; }
 .br-announce { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-family: var(--font); font-size: 30px; letter-spacing: 0.16em;
   color: #eadfca; white-space: nowrap; opacity: 0; text-shadow: 0 2px 8px #000, 0 0 26px rgba(200,80,20,0.55); }
@@ -381,6 +389,11 @@ label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-c
 #net { position: absolute; top: 12px; right: 16px; font: 13px var(--font); letter-spacing: 0.08em; color: var(--faint); pointer-events: none; text-align: right; }
 #net.warn { color: #d9a441; }
 #net b { color: var(--dim); font-weight: 600; }
+#net { max-width: 440px; }
+/* no battle royale o canto de cima à direita é dos vivos/abates: o aviso do online desce para o meio, embaixo da muralha */
+body.br-on #net { top: 124px; right: auto; left: 50%; transform: translateX(-50%); text-align: center; }
+/* times: o placar fica no alto; o adversário desce para baixo dele */
+body.team-on #hud .hud-foe { top: 64px; }
 
 /* painel de teclas: o que dá para fazer agora, à direita */
 #keyhints { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 2px;

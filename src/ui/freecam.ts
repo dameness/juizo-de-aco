@@ -4,6 +4,7 @@
 // clássico. Só traduz a entrada do jogador para o InputFrame de sempre: a sim não muda (rede e replay iguais).
 import { BTN, type InputFrame } from '../sim/input.ts';
 import { wrapAngle } from '../sim/math.ts';
+import { WEAPONS, type WeaponTypeId } from '../sim/data.ts';
 
 const DT = 1 / 60;
 /** Botões que viram o cavaleiro para a câmera. */
@@ -128,10 +129,29 @@ export function zoneOf(u: number): { zone: AimZone; pitch: number } {
   return { zone: 'pernas', pitch: -0.35 }; // corte baixo
 }
 
-export const ZONE_LABEL: Record<AimZone, string> = {
-  acima: 'por cima · corte vertical', cabeca: 'cabeça · corte alto', pescoco: 'pescoço · corte alto',
-  peito: 'peito · corte no meio', quadril: 'quadril · estocada na virilha', pernas: 'pernas · corte baixo',
-};
+const ZONE_PART: Record<AimZone, string> = { acima: 'por cima', cabeca: 'cabeça', pescoco: 'pescoço', peito: 'peito', quadril: 'quadril', pernas: 'pernas' };
+const ZONE_PITCH: Record<AimZone, number> = { acima: 0.62, cabeca: 0.4, pescoco: 0.22, peito: 0, quadril: -0.18, pernas: -0.35 };
+
+/** O que o clique esquerdo faz com a arma e a pegada: corte, estocada (lança, meia-espada), pancada (maça) ou mordschlag. */
+export type StrikeKind = 'cut' | 'thrust' | 'blow' | 'mord';
+export function strikeKind(weapon: WeaponTypeId | undefined, grip: string): StrikeKind {
+  const head = weapon ? WEAPONS[weapon]?.head : undefined;
+  if (head === 'spear') return 'thrust';
+  if (head === 'mace') return 'blow';
+  if (head || !weapon || weapon === 'dagger') return 'cut';
+  return grip === 'half' ? 'thrust' : grip === 'mordschlag' ? 'mord' : 'cut';
+}
+
+/** Nome do golpe que o clique solta nesta altura da mira (mesmos limiares da sim: pickCut e a altura da estocada). */
+export function swingName(pitch: number, kind: StrikeKind): string {
+  if (kind === 'mord') return 'mordschlag';
+  if (kind === 'thrust') return pitch > 0.31 ? 'estocada no rosto' : pitch > 0.12 ? 'estocada na garganta' : pitch > -0.15 ? 'estocada no peito' : 'estocada na virilha';
+  const h = pitch > 0.55 ? 0 : pitch > 0.18 ? 1 : pitch < -0.22 ? 3 : 2;
+  return kind === 'blow' ? ['pancada de cima', 'pancada alta', 'pancada no meio', 'pancada baixa'][h] : ['corte vertical', 'corte alto', 'corte no meio', 'corte baixo'][h];
+}
+
+/** Rótulo da mira no inimigo: a parte do corpo e o golpe que sai nela. */
+export function aimLabel(zone: AimZone, kind: StrikeKind = 'cut'): string { return `${ZONE_PART[zone]} · ${swingName(ZONE_PITCH[zone], kind)}`; }
 
 /** O cavaleiro inimigo como uma coluna vertical: posição (x,z), y da pelve e da cabeça, e se ainda está de pé. */
 export interface AimBody { x: number; z: number; pelvisY: number; headY: number }

@@ -24,7 +24,7 @@ export class TeamHud {
     this.watch = r.querySelector('.tm-watch')!;
   }
 
-  show(v: boolean) { this.root.classList.toggle('hidden', !v); }
+  show(v: boolean) { this.root.classList.toggle('hidden', !v); document.body.classList.toggle('team-on', v); }
 
   update(m: Match, watching: number, head: HeadOnScreen) {
     const a = m.teamAlive(0), b = m.teamAlive(1);

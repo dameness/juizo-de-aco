@@ -200,7 +200,7 @@ export class Hud {
       const b = me.bleed;
       this.els.bleed.textContent = b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '';
       this.els.bleed.classList.toggle('pulse', b > 1);
-      this.els.band.textContent = me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? '' : ' sangrando'})` : 'sem bandagens';
+      this.els.band.textContent = me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens';
       const w = me.eq.weapon;
       const grip = me.combat.grip === 'half' ? ' · meia-espada' : me.combat.grip === 'mordschlag' ? ' · mordschlag' : '';
       const bow = me.eq.swords.some((x) => x?.type === 'bow');
@@ -374,7 +374,7 @@ export class Hud {
       html = opt('Esq', 'derrubar', 'throw') + opt('Dir', 'desarmar', 'disarm') + opt('R', 'pomo', 'pommel') + opt('Q', 'empurrar', 'shove');
       title = 'Segurando'; key = 'h' + html; fill = 1 - c.t / c.dur; cls = 'hold';
     } else if (me && c && p && c.act === 'held') {
-      title = 'Agarrado! Aperte tudo para se soltar'; key = 'v'; fill = c.struggle / breakAt(p, me); cls = 'held';
+      title = 'Agarrado! Lute para se soltar'; key = 'v'; fill = c.struggle / breakAt(p, me); cls = 'held';
     }
     const el = this.els.ringen;
     el.classList.toggle('hidden', !key);
@@ -430,6 +430,7 @@ export class Hud {
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
     e.classList.remove('hidden');
     this.endShown = true;
+    document.body.classList.add('hud-end');
   }
 
   /** Torneio e times: troca o título, a linha de baixo e o botão principal da tela de fim. */
@@ -441,7 +442,14 @@ export class Hud {
     e.classList.toggle('champion', champion);
   }
 
-  hideEnd() { this.els.end.classList.add('hidden'); this.endShown = false; }
+  hideEnd() { this.els.end.classList.add('hidden'); this.endShown = false; document.body.classList.remove('hud-end'); }
+
+  /** Botão de recomeçar da pausa: o texto do modo, ou null para escondê-lo (online e torneio não recomeçam no meio). */
+  setRestart(label: string | null) {
+    const b = this.els.pause.querySelector('[data-a="rematch"]') as HTMLElement;
+    b.classList.toggle('hidden', label === null);
+    if (label !== null) b.textContent = label;
+  }
 
   setPaused(p: boolean) { this.paused = p; this.els.pause.classList.toggle('hidden', !p); document.body.classList.toggle('paused', p); }
   get isPaused() { return this.paused; }

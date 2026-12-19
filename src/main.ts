@@ -33,7 +33,7 @@ import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, type Settings } from './ui/menu.ts';
 import { Hud } from './ui/hud.ts';
-import { KeyHints } from './ui/keyhints.ts';
+import { KeyHints, BOW_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
 import { B, BONE_COUNT } from './sim/skeleton.ts';
@@ -52,7 +52,7 @@ import { CHAMPIONS, afterBout, championById, championDiff, currentChampion, newT
 import { TourneyBanner } from './ui/tourneyui.ts';
 import { TeamHud, TEAM_NAMES } from './ui/teamhud.ts';
 import { NetClient } from './net/client.ts';
-import { rayPick, zoneOf, ZONE_LABEL, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
+import { rayPick, zoneOf, aimLabel, strikeKind, swingName, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
 import { lockPick, lockSwitch } from './ui/target.ts';
 import { wrapAngle } from './sim/math.ts';
 import { NET_PORT, type NetMode } from './net/proto.ts';
@@ -454,7 +454,7 @@ async function boot() {
   };
   const startTraining = async (mounted = false) => {
     scene = 'sandbox';
-    menu.show(false); hud.show(true); hud.hideEnd();
+    menu.show(false); hud.show(true); hud.hideEnd(); hud.setPaused(false); brhud.show(false);
     paused = false; loop.paused = false;
     input.enabled = true; input.clear();
     lockPointer(canvas);
@@ -584,6 +584,9 @@ async function boot() {
     }
     if (scene === 'team') { seed++; void startTeam({ ...(lastTeam ?? teamCfg(menu.settings, seed)), seed }); return; }
     if (scene === 'br') { seed++; void startBr({ ...(lastBr ?? brCfg(menu.settings, seed)), seed }); return; }
+    // treino e lição recomeçam o que estava (antes caía no último duelo)
+    if (scene === 'sandbox') { void startTraining(!!match.cfg.mounted); return; }
+    if (scene === 'lesson') { void startLesson(match.cfg.lesson ?? LESSONS[0].id); return; }
     if (lastDuel) void startDuel({ ...lastDuel, seed: lastDuel.seed + 1 });
   };
   /** BR: fecha a tela de resultado e continua assistindo. */
@@ -596,6 +599,8 @@ async function boot() {
     if (paused || hud.endVisible || brhud.resultVisible || loading) return;
     paused = true; pausedAt = performance.now();
     loop.paused = !online(); hud.setPaused(true); // online a partida não para: o servidor segue
+    hud.setRestart(online() || (scene === 'duel' && inTourney) ? null
+      : scene === 'br' ? 'Nova partida' : scene === 'team' ? 'Nova batalha' : scene === 'sandbox' ? 'Recomeçar o treino' : scene === 'lesson' ? 'Recomeçar a lição' : 'Recomeçar o duelo');
 
     input.enabled = false; input.clear();
   };
@@ -744,7 +749,7 @@ async function boot() {
   /** arco: alvo seguido pelo Tab (-1 = nenhum) e o desvio da mira em volta dele que o mouse escolhe */
   let bowTrack = -1;
   const bowSt: BowTrack = { offYaw: 0, offPitch: 0, setYaw: 0, setPitch: 0 };
-  const BOW_TRACK_MAX = 60;
+  const BOW_TRACK_MAX = BOW_TAB_RANGE;
   const slow = (sec: number, scale: number) => { if (online()) return; if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; } };
   const camV = new THREE.Vector3();
   /** Reação aos eventos: tremor, câmera lenta curta, execução em câmera de cinema, raios, sangue, sons. */
@@ -896,10 +901,10 @@ async function boot() {
     }
     return { x, y, eta, grab, ...attackLine(a.combat) };
   };
-  /** Inimigo para o painel de teclas: o travado, senão o mais perto (até 25 m). */
+  /** Inimigo para o painel de teclas: o travado, senão o mais perto (até 25 m; com arma de tiro, o alcance do Tab). */
   const hintFoe = (p: Knight, lock: number): Knight | null => {
     if (lock >= 0 && !match.sim.knights[lock].dead) return match.sim.knights[lock];
-    let best: Knight | null = null, bd = 25;
+    let best: Knight | null = null, bd = p.combat.ranged ? BOW_TAB_RANGE : 25;
     for (const o of match.sim.knights) if (o !== p && !o.dead && !p.isAlly(o)) { const d = o.distanceTo(p); if (d < bd) { bd = d; best = o; } }
     return best;
   };
@@ -1112,6 +1117,7 @@ async function boot() {
       xhair = { label: rangedLabel(p!, dr, on ? `${Math.round(dist)} m` : ''), on, reach: dr >= 0.95 };
       softId = -1;
     } else if (freeAimOn) {
+      const kind = strikeKind(p!.eq.weapon?.type, p!.combat.grip);
       aimBodies.length = 0; aimIds.length = 0;
       for (const o of sim.knights) {
         if (o === p || o.dead || p!.isAlly(o) || (o.state !== 'stand' && o.state !== 'roll') || o.distanceTo(p!) > 9) continue;
@@ -1133,7 +1139,7 @@ async function boot() {
         input.aim = { yaw: hy, pitch: z.pitch, zone: z.zone, face: hy };
         // o ponto da mira fica na superfície do corpo, ~15 cm antes do centro (o alcance é medido centro a centro)
         const reach = Math.hypot(hit.x - p!.pos.x, hit.z - p!.pos.z) + 0.15 < strikeReach(p!.eq.weapon?.type);
-        xhair = { label: ZONE_LABEL[z.zone], on: true, reach };
+        xhair = { label: aimLabel(z.zone, kind), on: true, reach };
         softId = -1;
       } else if ((si = softPick(p!.pos.x, p!.pos.z, input.yaw, aimBodies, aimIds.indexOf(softId))) >= 0) {
         // mira magnética: errou por pouco, o golpe vai para o inimigo mais alinhado; a altura ainda segue a câmera
@@ -1141,13 +1147,13 @@ async function boot() {
         const z = zoneOf(Math.max(-0.25, Math.min(1.2, heightOnBody(c.x, c.y, c.z, aimDir.x, aimDir.y, aimDir.z, b))));
         input.aim = { yaw: Math.atan2(b.x - p!.pos.x, b.z - p!.pos.z), pitch: z.pitch, zone: z.zone, face };
         const reach = Math.hypot(b.x - p!.pos.x, b.z - p!.pos.z) < strikeReach(p!.eq.weapon?.type);
-        xhair = { label: ZONE_LABEL[z.zone], on: true, reach };
+        xhair = { label: aimLabel(z.zone, kind), on: true, reach };
         softId = aimIds[si];
       } else {
         softId = -1;
         input.aim = { yaw: face, pitch: input.pitch, zone: null, face };
         const pt = input.pitch;
-        xhair = { label: pt > 0.55 ? 'corte vertical' : pt > 0.18 ? 'corte alto' : pt < -0.22 ? 'corte baixo' : 'corte no meio', on: false, reach: false };
+        xhair = { label: swingName(pt, kind), on: false, reach: false };
       }
     }
 
@@ -1261,7 +1267,7 @@ async function boot() {
     // treino: boneco (ou você) morto volta em alguns segundos
     if (scene === 'sandbox' && !shot && !demo) {
       if (sim.knights.some((k) => k.dead)) { if (restartAt < 0) restartAt = t + 4; }
-      if (restartAt > 0 && t > restartAt) { seed++; void load(sandboxCfg()).then(() => hud.toast('Outro boneco')); return; }
+      if (restartAt > 0 && t > restartAt) { seed++; void load(sandboxCfg(!!m.cfg.mounted)).then(() => hud.toast('Outro boneco')); return; }
     }
 
     env.update(t, gfx.camera.position, gfx.camera);
