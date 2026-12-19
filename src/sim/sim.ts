@@ -160,13 +160,15 @@ export class Sim {
   dismount(k: Knight) {
     const h = this.horses[k.mount];
     if (!h || k.mountDir !== 0 || Math.abs(h.speed) > 3 || h.state !== 'stand') return;
-    h.rider = -1;
+    // espremido entre muros: fica na sela (descer ali enfiaria o cavaleiro na parede)
+    if (!h.sideGround(k.mountFrom)) return;
+    // o cavalo continua "ocupado" até o pé tocar o chão (senão outro sobe enquanto este ainda desce)
     k.mountDir = -1;
-    h.sideGround(k.mountFrom);
   }
 
   finishDismount(k: Knight) {
     const h = this.horses[k.mount];
+    if (h && h.rider === k.id) h.rider = -1;
     k.mount = -1; k.mountDir = 0; k.mountT = 0; k.anim.mount = 0;
     k.teleportCapsule(k.pos.x, k.pos.y, k.pos.z);
     if (h) this.emit({ type: 'mount', knight: k.id, horse: h.id, on: false, thrown: false });
@@ -243,7 +245,7 @@ export class Sim {
     if (this.recordInputs) this.inputLog.push(inputs.map((i) => ({ ...i })));
     for (const h of this.horses) {
       const r = h.rider >= 0 ? this.knights[h.rider] : null;
-      h.step(r && !r.dead && r.mountT >= 1 ? inputs[r.id] ?? NEUTRAL : null, r);
+      h.step(r && !r.dead && r.mountT >= 1 && r.mountDir === 0 ? inputs[r.id] ?? NEUTRAL : null, r);
     }
     for (let i = 0; i < this.knights.length; i++) this.knights[i].preStep(inputs[i] ?? NEUTRAL);
     this.phys.step(DT);

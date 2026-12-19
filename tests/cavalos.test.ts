@@ -53,6 +53,28 @@ describe('cavalos', () => {
     sim.dispose();
   });
 
+  it('sem fôlego o cavalo trota até recuperar (sem vai-e-vem no fim da barra) e a barra nunca fica negativa', async () => {
+    const { sim, h, ik } = await setup();
+    run(sim, [ik], 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    ik.moveZ = 1; ik.buttons = BTN.JOG | BTN.SPRINT;
+    let minSt = 100, sawWinded = false, fastWhileLow = 0, top = 0, prev = 0;
+    // em círculo (sem bater em nada), segurando Shift o tempo todo
+    run(sim, [ik], 60 * 30, (i) => {
+      ik.yaw = i * 0.01;
+      minSt = Math.min(minSt, h.stamina);
+      // sem fôlego não acelera além do trote (só vai freando até ele)
+      if (h.winded) { sawWinded = true; if (h.speed > HORSE.trot + 0.1 && h.speed > prev + 1e-4) fastWhileLow++; }
+      prev = h.speed;
+      if (sawWinded && !h.winded) top = Math.max(top, h.speed);
+    });
+    expect(sawWinded).toBe(true);
+    expect(minSt).toBeGreaterThanOrEqual(0);
+    expect(fastWhileLow).toBe(0);
+    // recuperado, galopa de novo
+    expect(top).toBeGreaterThan(HORSE.trot + 1);
+    sim.dispose();
+  });
+
   it('a galope atropela quem está na frente e derruba', async () => {
     const { sim, h, ik } = await setup();
     const foe = sim.addKnight({ x: 1.4, y: 0, z: 26 }, Math.PI, 'mail', 'Alvo');
@@ -104,6 +126,122 @@ describe('cavalos', () => {
     expect(h.hp).toBeLessThan(HORSE.hp);
     h.hurt(1000, sim.rng);
     expect(h.dead).toBe(true);
+    sim.dispose();
+  });
+
+  it('cavalo morre com o cavaleiro na sela: ele é jogado ao chão, levanta e não fica preso', async () => {
+    const { sim, k, h, ik } = await setup();
+    run(sim, [ik], 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mount).toBe(h.id);
+    h.hurt(1000, sim.rng);
+    expect(h.dead).toBe(true);
+    expect(sim.events.some((e) => e.type === 'mount' && !e.on && e.thrown)).toBe(true);
+    expect(k.mount).toBe(-1);
+    expect(h.rider).toBe(-1);
+    run(sim, [ik], 300);
+    expect(k.state).toBe('stand');
+    expect(k.pos.y).toBeLessThan(0.2);
+    // não monta no cavalo morto
+    run(sim, [ik], 10, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mount).toBe(-1);
+    sim.dispose();
+  });
+
+  it('cavalo morre enquanto o cavaleiro sobe: ele volta para o chão', async () => {
+    const { sim, k, h, ik } = await setup();
+    run(sim, [ik], 10, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mountDir).toBe(1);
+    h.hurt(1000, sim.rng);
+    run(sim, [ik], 60);
+    expect(k.mount).toBe(-1);
+    expect(h.rider).toBe(-1);
+    expect(k.state).toBe('stand');
+    sim.dispose();
+  });
+
+  it('enquanto um desce, outro não sobe no mesmo cavalo', async () => {
+    const { sim, k, h, ik } = await setup();
+    const o = sim.addKnight({ x: 2.8, y: 0, z: 0 }, 0, 'duelist', 'B');
+    const io = neutralInput(0);
+    run(sim, [ik, io], 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    run(sim, [ik, io], 12, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; io.buttons = i === 4 || i === 5 ? BTN.INTERACT : 0; });
+    expect(k.mountDir).toBe(-1);
+    expect(o.mount).toBe(-1);
+    expect(h.rider).toBe(k.id);
+    run(sim, [ik, io], 40);
+    expect(k.mount).toBe(-1);
+    expect(h.rider).toBe(-1);
+    // agora sim, livre
+    run(sim, [ik, io], 50, (i) => { io.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(o.mount).toBe(h.id);
+    sim.dispose();
+  });
+
+  it('o coice do empinar poupa os aliados de quem monta', async () => {
+    const { sim, k, ik } = await setup();
+    const ally = sim.addKnight({ x: 1.4, y: 0, z: 1.7 }, Math.PI, 'gambeson', 'Aliado');
+    k.team = 1; ally.team = 1;
+    const ins = [ik, neutralInput(Math.PI)];
+    run(sim, ins, 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    const ev = run(sim, ins, 90, (i) => { ik.buttons = i < 2 ? BTN.ROLL : 0; });
+    expect(ev.some((e) => e.type === 'horse' && e.what === 'stomp')).toBe(true);
+    expect(ally.state).toBe('stand');
+    expect(ally.hp).toBe(100);
+    sim.dispose();
+  });
+
+  it('desce pelo outro lado quando há muro à esquerda (sem entrar na parede nem ser arremessado)', async () => {
+    const w = flatWorld();
+    w.statics.push({ pos: { x: 2.6, y: 1.5, z: 0 }, half: { x: 0.25, y: 1.5, z: 4 }, rot: { x: 0, y: 0, z: 0, w: 1 }, mat: 'stone', tag: 'wall' });
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: w });
+    const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'Você');
+    const h = sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const ik = neutralInput(0);
+    run(sim, [ik], 30);
+    run(sim, [ik], 50, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mount).toBe(h.id);
+    run(sim, [ik], 60, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mount).toBe(-1);
+    expect(k.state).toBe('stand');
+    expect(k.pos.x).toBeLessThan(h.pos.x - 0.6);
+    run(sim, [ik], 60);
+    expect(Math.abs(k.pos.x - h.pos.x)).toBeLessThan(1.5);
+    sim.dispose();
+  });
+
+  it('espremido entre muros dos lados e atrás não desce (fica na sela em vez de entrar na parede)', async () => {
+    const w = flatWorld();
+    const wall = (x: number, z: number, hx: number, hz: number) => ({ pos: { x, y: 1.5, z }, half: { x: hx, y: 1.5, z: hz }, rot: { x: 0, y: 0, z: 0, w: 1 }, mat: 'stone' as const, tag: 'wall' });
+    w.statics.push(wall(2.6, 0, 0.25, 6), wall(0.2, 0, 0.25, 6), wall(1.4, -2.4, 1.5, 0.25));
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: w });
+    const k = sim.addKnight({ x: 1.4, y: 0, z: 2.4 }, Math.PI, 'duelist', 'Você');
+    const h = sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const ik = neutralInput(0);
+    run(sim, [ik], 20);
+    sim.mountHorse(k, h);
+    run(sim, [ik], 50);
+    expect(k.mount).toBe(h.id);
+    run(sim, [ik], 60, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    expect(k.mount).toBe(h.id);
+    expect(k.mountDir).toBe(0);
+    sim.dispose();
+  });
+
+  it('cabeça e garupa não entram no muro (anda até ele e para antes)', async () => {
+    const w = flatWorld();
+    w.statics.push({ pos: { x: 1.4, y: 1.5, z: 12 }, half: { x: 4, y: 1.5, z: 0.4 }, rot: { x: 0, y: 0, z: 0, w: 1 }, mat: 'stone', tag: 'wall' });
+    const sim = await Sim.create({ seed: 7, mode: 'sandbox', world: w });
+    sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'Você');
+    const h = sim.addHorse({ x: 1.4, y: 0, z: 0 }, 0);
+    const ik = neutralInput(0);
+    run(sim, [ik], 30);
+    run(sim, [ik], 45, (i) => { ik.buttons = i < 2 ? BTN.INTERACT : 0; });
+    ik.moveZ = 1; ik.buttons = BTN.JOG;
+    let maxz = 0;
+    run(sim, [ik], 400, () => { maxz = Math.max(maxz, h.pos.z); });
+    // muro em z = 11,6: o focinho (1,25 m à frente) fica fora
+    expect(maxz).toBeLessThan(11.6 - HORSE.nose + 0.05);
+    expect(maxz).toBeGreaterThan(11.6 - HORSE.nose - 0.3);
     sim.dispose();
   });
 
