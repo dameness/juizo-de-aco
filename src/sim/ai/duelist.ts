@@ -14,7 +14,7 @@ import { B, type Region } from '../skeleton.ts';
 import type { ActKind, Phase } from '../combat/combat.ts';
 import type { Knight } from '../knight/knight.ts';
 import { DM } from '../dmath.ts';
-import { ammoOf, rangedSlot } from '../knight/equipment.ts';
+import { ammoOf, isRanged, rangedSlot, type Equipment } from '../knight/equipment.ts';
 
 export type Difficulty = 'escudeiro' | 'cavaleiro' | 'campeao' | 'carrasco';
 /** Jeito de lutar: agressividade (0..1) e peso de cada técnica (1 = normal). */
@@ -334,6 +334,8 @@ export class DuelBot {
    */
   private archery(target: Knight, out: InputFrame, dist: number, yawTo: number): boolean {
     const k = this.k, c = k.combat, e = k.eq;
+    // sem a mão direita não troca de arma (a troca falharia e o bot ficaria parado pedindo)
+    const swap = !k.severed[B.HandR];
     // arco ou besta (com munição; a besta armada conta)
     this.shootCd = Math.max(0, this.shootCd - DT);
     // cajado: perto, repulsão; sem essência ou perto sem ela, vira bordão (o corpo a corpo comum)
@@ -345,11 +347,17 @@ export class DuelBot {
         return true;
       }
       if (c.act === 'wave') { out.yaw = yawTo; return true; }
-      if (c.act !== 'draw' && (dist < 3.6 || e.essence < SPELL.ember.cost)) return false;
+      if (c.act !== 'draw' && (dist < 3.6 || e.essence < SPELL.ember.cost)) {
+        // com uma arma de verdade no outro slot, larga o bordão por ela
+        const ms = swap ? meleeSlot(e, false) : -1;
+        if (ms >= 0 && c.act === 'none') { out.slot = ms; return true; }
+        return false;
+      }
     }
     const bowSlot = c.ranged && ammoOf(e, e.weapon) > 0 ? e.active : rangedSlot(e);
     if (bowSlot < 0) {
-      if (c.ranged && !c.staff && c.act === 'none' && e.dagger) { out.slot = 2; return true; }
+      // arco/besta sem munição: a melhor arma de corpo a corpo (espada do outro slot, senão a adaga)
+      if (c.ranged && !c.staff && c.act === 'none' && swap) { const ms = meleeSlot(e, true); if (ms >= 0) { out.slot = ms; return true; } }
       return false;
     }
     const holding = c.ranged;
@@ -357,12 +365,13 @@ export class DuelBot {
     const close = dist < 3.6;
     const ammo = ammoOf(e, e.weapon);
     if (holding && !staff && (close || ammo <= 0) && c.act === 'none') {
-      // perto (ou sem munição): adaga
-      if (e.dagger) out.slot = 2;
-      return !!e.dagger;
+      // perto (ou sem munição): a espada do outro slot, senão a adaga
+      const ms = swap ? meleeSlot(e, true) : -1;
+      if (ms >= 0) out.slot = ms;
+      return ms >= 0;
     }
     if (!holding) {
-      if (dist > 6.5 && c.act === 'none' && e.active !== bowSlot) { out.slot = bowSlot; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
+      if (dist > 6.5 && c.act === 'none' && e.active !== bowSlot && swap) { out.slot = bowSlot; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
       return false;
     }
     const R = k.host.world.radius;
@@ -704,6 +713,16 @@ export class DuelBot {
 }
 
 const _m = v3(), _d = v3();
+/** Melhor arma de corpo a corpo à mão: a espada (machado, maça, lança...) de maior nível num slot, senão a adaga
+ *  (se `dagger`); -1 = nenhuma. Arco, besta e cajado não contam. */
+export function meleeSlot(e: Equipment, dagger: boolean): number {
+  let best = -1, bt = -1;
+  for (let i = 0; i < 2; i++) {
+    const w = e.swords[i];
+    if (w && !isRanged(w.type) && WEAPONS[w.type].tier > bt) { bt = WEAPONS[w.type].tier; best = i; }
+  }
+  return best >= 0 ? best : dagger && e.dagger ? 2 : -1;
+}
 /** Ângulo de tiro (rad) para acertar um ponto a `x` m na horizontal e `y` m acima com velocidade `v` (trajetória baixa). */
 export function ballistic(v: number, x: number, y: number): number {
   const g = ARROW.gravity, v2 = v * v;
