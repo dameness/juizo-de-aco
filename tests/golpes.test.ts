@@ -100,4 +100,59 @@ describe('golpes', () => {
     expect(sw.length).toBe(1);
     expect(sw[0].speed).toBeCloseTo(10, 5);
   });
+
+  it('estocada de espada longa e montante a 1,25–1,55 m chega ao corpo, não raspa no antebraço', async () => {
+    // quem luta com arma de uma mão deixa a mão esquerda solta na frente do quadril, bem onde a ponta da guarda baixa
+    // subia no armado: ela entrava por baixo da mão, ficava presa e a estocada raspava o antebraço (antes, contra a
+    // espada de armas: espada longa 5 de 12 no corpo, montante 2 de 12; agora 12 e 8)
+    const tally = await thrustTally(['duelist', 'brute'], ['mail', 'duelist'], [1.25, 1.4, 1.55], [0, 0.12]);
+    // depois: espada longa ~22 de 24 no corpo (antes ~17, 7 no braço); montante ~12 (antes ~9, 11 no braço; a 1,25 m a
+    // ponta dele não tem como erguer sem roçar as pernas de quem está tão perto)
+    for (const [att, minBody, maxArms] of [['duelist', 0.8, 0.15], ['brute', 0.4, 0.25]] as const) {
+      const all = tally.filter((r) => r.att === att);
+      const body = all.filter((r) => /^(torso|neck|groin)$/.test(r.region)).length;
+      const arms = all.filter((r) => /^(arm|forearm|hand)/.test(r.region)).length;
+      const msg = `${att}: ${all.map((r) => r.region).join(' ')}`;
+      expect(body / all.length, msg).toBeGreaterThanOrEqual(minBody);
+      expect(arms / all.length, msg).toBeLessThanOrEqual(maxArms);
+    }
+    // contra a mão esquerda solta (espada de armas), o caso que prendia: a espada longa não toca mais o braço
+    expect(tally.filter((r) => r.att === 'duelist' && r.foe === 'mail' && /^(arm|forearm|hand)/.test(r.region)).length).toBeLessThanOrEqual(1);
+  });
+
+  it('a guarda erguida que leu a estocada ainda a bloqueia (o armado novo não passa por dentro dela)', async () => {
+    const tally = await thrustTally(['duelist', 'brute'], ['mail', 'duelist'], [1.6], [0, 0.12], true);
+    const blocked = tally.filter((r) => r.region === 'clash').length;
+    expect(blocked / tally.length).toBeGreaterThanOrEqual(0.8);
+  });
 });
+
+/** Estocadas (R) de `atts` contra `foes` parados de frente (de guarda baixa, ou segurando a guarda): onde cada uma pega
+ *  primeiro ('clash' = parou na lâmina, 'miss' = nada). Duas variações por caso (o outro um pouco girado e de lado). */
+async function thrustTally(atts: string[], foes: string[], dists: number[], pitches: number[], guard = false) {
+  const out: { att: string; foe: string; dist: number; pitch: number; region: string }[] = [];
+  for (const att of atts) for (const foe of foes) for (const dist of dists) for (const pitch of pitches) for (const s of [0, 1]) {
+    const sim = await Sim.create({ seed: 1 + s, mode: 'sandbox', world: flatWorld() });
+    const dy = s ? 0.04 : -0.04, dx = s ? 0.04 : 0;
+    const a = sim.addKnight({ x: 0, y: 0, z: 0 }, dy * 0.5, att, 'A');
+    const v = sim.addKnight({ x: dx, y: 0, z: dist }, Math.PI + dy, foe, 'V');
+    v.training = true;
+    const ia = neutralInput(dy * 0.5), iv = neutralInput(Math.PI + dy);
+    iv.buttons = guard ? BTN.GUARD : 0;
+    for (let i = 0; i < 60; i++) sim.step([ia, iv]);
+    ia.pitch = pitch;
+    let region = 'miss';
+    for (let i = 0; i < 50 && region === 'miss'; i++) {
+      ia.buttons = i < 3 ? BTN.THRUST : 0;
+      sim.step([ia, iv]);
+      for (const e of sim.events) {
+        if (region !== 'miss') break;
+        if (e.type === 'hit' && e.attacker === a.id) region = e.region;
+        else if (e.type === 'clash' && (e.a === a.id || e.b === a.id)) region = 'clash';
+      }
+    }
+    sim.dispose();
+    out.push({ att, foe, dist, pitch, region });
+  }
+  return out;
+}

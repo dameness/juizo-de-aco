@@ -2,7 +2,7 @@
 // Cada corte tem 3 chaves: armado (s), impacto (m) e fim (f). A direção da lâmina interpola por slerp, as mãos por
 // curva suave; o gume aponta para onde a lâmina se move.
 import { clamp, lerp, qFromTo, qRot, qSlerp, q4, smoothstep, v3, vNorm, vSet, vSub, type V3 } from '../math.ts';
-import { swordPose, type SwordPose } from '../anim/animator.ts';
+import { lerpSword, swordPose, type SwordPose } from '../anim/animator.ts';
 import { DM } from '../dmath.ts';
 
 export type CutDir = 'hr' | 'hl' | 'mr' | 'ml' | 'lr' | 'll' | 'v';
@@ -86,18 +86,62 @@ export function cutTwist(c: CutDir, u: number) {
   return { yaw: lerp(d.twist[0], d.twist[1], s), pitch: lerp(d.pitch[0], d.pitch[1], s) };
 }
 
-/** Estocada: recolhe e estende na altura dada (-1 baixo, 0 meio, 1 alto). u: 0 armado, 1 extensão máxima. */
-export function thrustPose(out: SwordPose, height: number, u: number, half: boolean): SwordPose {
+/** Distância da mão à ponta da espada longa (m): até aqui o armado da estocada é o mesmo. */
+export const THRUST_LEN = 1.05;
+/**
+ * Lâmina mais longa que a espada longa (montante), por metro a mais: mãos mais recolhidas no armado (back) e a ponta
+ * mais para dentro (aim). A lâmina comprida, armada na mesma linha, só chegava ao centro depois de passar do alvo: a
+ * ~1,4 m a ponta corria pelo lado de fora, no braço esquerdo de quem está à frente.
+ */
+export const THRUST_LONG = { back: 0.5, aim: 0.3 };
+/**
+ * Armado saindo da guarda baixa: até `keys[0]` recolhe as mãos (a ponta recua das pernas de quem está à frente), até
+ * `keys[1]` leva a ponta para a linha do centro já subindo (`rise` do caminho até a inclinação do armado), depois
+ * termina de erguê-la.
+ */
+export const THRUST_WIND = { keys: [0.15, 0.5] as const, rise: 0.7 };
+
+/** Estocada: recolhe e estende na altura dada (-1 baixo, 0 meio, 1 alto). u: 0 armado, 1 extensão máxima.
+ *  len: da mão à ponta (m), muda só o armado das lâminas mais longas que a espada longa. */
+export function thrustPose(out: SwordPose, height: number, u: number, half: boolean, len = THRUST_LEN): SwordPose {
   const y = clamp(height, -1, 1);
   const ty = y > 0 ? 0.2 * y + 0.02 : 0.24 * y;
   const s = smoothstep(0, 1, u);
+  const x = clamp(len - THRUST_LEN, 0, 0.5);
   // a mão já sobe no armado: a ponta viaja quase reta na altura do alvo (estocada alta não sobe raspando o queixo)
-  vSet(out.p, lerp(-0.12, -0.04, s), lerp(-0.06 + ty * 0.75, ty, s), lerp(0.02, half ? 0.5 : 0.66, s));
+  vSet(out.p, lerp(-0.12, -0.04, s), lerp(-0.06 + ty * 0.75, ty, s), lerp(0.02 - x * THRUST_LONG.back, half ? 0.5 : 0.66, s));
   // o peito inclina para a frente na estocada: a direção compensa para a ponta subir até o peito do alvo
-  vSet(out.d, lerp(0.1, 0.13, s), lerp(0.12, 0.3 + y * 0.28, s), 1);
+  vSet(out.d, lerp(0.1 + x * THRUST_LONG.aim, 0.13, s), lerp(0.12, 0.3 + y * 0.28, s), 1);
   vNorm(out.d, out.d);
   vSet(out.e, 0, -1, 0);
   return out;
+}
+
+const _ch = newSwordPose(), _back = newSwordPose(), _mid = newSwordPose();
+/**
+ * Armado da estocada saindo de `from` (u 0..1, termina no armado de thrustPose). Da guarda de repouso (ponta baixa, para
+ * fora): recolhe, traz a ponta para o centro subindo e então a ergue de vez. Subindo direto pelo lado de fora, a ponta de
+ * uma espada longa a ~1,4 m entrava por baixo da mão esquerda do outro (que fica bem ali), ficava presa e a estocada só
+ * raspava o antebraço.
+ */
+export function thrustWindPose(out: SwordPose, from: SwordPose, height: number, u: number, half: boolean, len = THRUST_LEN): SwordPose {
+  const ch = thrustPose(_ch, height, 0, half, len);
+  const f = from.d;
+  // ponta já na altura do armado (meia-espada, guarda alta, combo): caminho direto
+  if (f.y > ch.d.y - 0.15) return lerpSword(out, from, ch, smoothstep(0, 1, u));
+  // recolhido: as mãos para trás, a direção de `from`
+  lerpSword(_back, from, from, 0);
+  _back.p.z = ch.p.z - 0.04;
+  // no centro: a direção do armado no plano, subindo parte do caminho
+  const cl = Math.sqrt(ch.d.x * ch.d.x + ch.d.z * ch.d.z) || 1;
+  const my = lerp(f.y, ch.d.y, THRUST_WIND.rise), mh = Math.sqrt(Math.max(0, 1 - my * my));
+  vSet(_mid.d, (ch.d.x / cl) * mh, my, (ch.d.z / cl) * mh);
+  vSet(_mid.p, lerp(from.p.x, ch.p.x, 0.8), from.p.y, _back.p.z);
+  vNorm(_mid.e, vSet(_mid.e, from.e.x + ch.e.x, from.e.y + ch.e.y, from.e.z + ch.e.z));
+  const [k0, k1] = THRUST_WIND.keys;
+  if (u < k0) return lerpSword(out, from, _back, smoothstep(0, 1, u / k0));
+  if (u < k1) return lerpSword(out, _back, _mid, smoothstep(0, 1, (u - k0) / (k1 - k0)));
+  return lerpSword(out, _mid, ch, smoothstep(0, 1, (u - k1) / (1 - k1)));
 }
 
 /** Guarda: alta (cobre cabeça), média, baixa; lado -1 direita, 1 esquerda (para onde vem o golpe).

@@ -8,7 +8,7 @@ import { BTN, stanceOf, type InputFrame } from '../input.ts';
 import { clamp, DEG, lerp, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from '../math.ts';
 import { lerpSword, swordPose, type GripMode, type SwordPose } from '../anim/animator.ts';
 import { ARROW, BOLT, QUALITIES, SPELL, WEAPONS, type WeaponTypeId } from '../data.ts';
-import { CUTS, cutPose, cutTwist, guardPose, mordPose, newSwordPose, pickCut, thrustPose, type CutDir } from './moves.ts';
+import { CUTS, cutPose, cutTwist, guardPose, mordPose, newSwordPose, pickCut, THRUST_LEN, thrustPose, thrustWindPose, type CutDir } from './moves.ts';
 import { DMG } from './damage.ts';
 import { B } from '../skeleton.ts';
 import type { Knight } from '../knight/knight.ts';
@@ -16,6 +16,7 @@ import { GRAP, breakAt, grabTarget, resolveHoldMove, type HoldMove } from './gra
 import { bowMuzzle } from './arrows.ts';
 import { EXEC, armpitSide, chooseKind, execKill, execPose, execStandoff, execTarget, findExecVictim, stanceDir, type ExecState } from './execution.ts';
 import { DM } from '../dmath.ts';
+import { BLADE_START } from '../knight/ragdoll.ts';
 
 export type ActKind = 'none' | 'cut' | 'thrust' | 'mord' | 'kick' | 'recoil' | 'parried' | 'exec' | 'bandage' | 'loot' | 'grab' | 'hold' | 'held' | 'draw' | 'reload' | 'wave';
 export type Phase = 'wind' | 'strike' | 'recover';
@@ -617,6 +618,14 @@ export class Combat {
     if (rip) this.beginRiposte();
   }
 
+  /** Da mão à ponta (m) para o armado da estocada: só espadas na empunhadura normal (haste e meia-espada usam o padrão). */
+  private thrustLen(): number {
+    const w = this.k.eq.weapon;
+    if (!w || this.grip !== 'normal') return THRUST_LEN;
+    const wt = WEAPONS[w.type];
+    return wt.head ? THRUST_LEN : BLADE_START + wt.bladeLength;
+  }
+
   private startMord() {
     const k = this.k;
     const wt = WEAPONS[k.eq.weapon!.type];
@@ -679,19 +688,19 @@ export class Combat {
       }
       case 'thrust': {
         const half = this.grip === 'half';
+        const len = this.thrustLen();
         if (this.phase === 'wind') {
-          thrustPose(_tmp, this.thrustH, 0, half);
-          lerpSword(tgt, this.from, _tmp, smoothstep(0, 1, u));
+          thrustWindPose(tgt, this.from, this.thrustH, u, half, len);
           yaw = -5 * u; pitch = -4 * u;
           if (u >= 1 && (this.rip || !(input.buttons & this.atkBtn && this.charge < DMG.charge.maxSec))) this.beginStrike((half ? 0.15 : 0.17) / this.speed);
           chase = 30;
         } else if (this.phase === 'strike') {
-          thrustPose(tgt, this.thrustH, u, half);
+          thrustPose(tgt, this.thrustH, u, half, len);
           yaw = lerp(-5, 3, u); pitch = lerp(-4, 5, u); lunge = 0.28 * smoothstep(0, 1, u);
           assist = half ? 0.55 : 0.4; chase = 60;
           if (u >= 1) this.next('recover', 0.3 / this.speed);
         } else {
-          thrustPose(_tmp, this.thrustH, 1, half);
+          thrustPose(_tmp, this.thrustH, 1, half, len);
           lerpSword(tgt, _tmp, this.baseGuard(input), smoothstep(0, 1, u));
           yaw = 3 * (1 - u); lunge = 0.28 * (1 - smoothstep(0, 1, u));
           if (u >= 1) this.end();
