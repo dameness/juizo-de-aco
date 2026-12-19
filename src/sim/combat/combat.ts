@@ -332,7 +332,12 @@ export class Combat {
       }
     }
     if (!can) {
-      if (k.state !== 'stand' || this.act === 'exec' || this.act === 'grab' || this.act === 'hold') { this.interrupt(); this.guard = false; }
+      if (k.state !== 'stand' || this.act === 'exec' || this.act === 'grab' || this.act === 'hold') {
+        this.interrupt();
+        // caído, o aparo acabou (senão volta de pé ainda na pose de aparado)
+        if (k.state !== 'stand' && this.act === 'parried') this.end();
+        this.guard = false;
+      }
       this.handAssist = 0;
       this.torsoYaw = this.torsoPitch = this.lunge = 0;
       this.restPose(input);

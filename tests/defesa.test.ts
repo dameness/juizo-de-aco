@@ -108,4 +108,28 @@ describe('defesa', () => {
       }
     }
   });
+
+  it('aparado não rola para fugir da resposta; derrubado aparado, levanta sem a pose de aparado', async () => {
+    for (const mode of ['roll', 'fall'] as const) {
+      const d = await pair(1.6);
+      let parryAt = -1, rolled = false;
+      for (let i = 0; i < 340; i++) {
+        d.ia.buttons = i < 3 ? BTN.ATTACK : parryAt >= 0 && mode === 'roll' && i < parryAt + 4 ? BTN.ROLL : 0;
+        d.iv.buttons = i >= 22 && parryAt < 0 ? BTN.GUARD : 0;
+        if (mode === 'fall' && parryAt >= 0 && i === parryAt + 2) d.a.fall(0.3);
+        d.sim.step([d.ia, d.iv]);
+        for (const e of d.sim.events) {
+          if (e.type === 'parry') parryAt = i;
+          if (e.type === 'roll' && e.knight === d.a.id) rolled = true;
+        }
+        if (mode === 'roll' && parryAt >= 0 && i === parryAt + 10) expect(d.a.combat.act).toBe('parried');
+        if (mode === 'fall' && parryAt >= 0 && i > parryAt + 3) expect(d.a.combat.act).not.toBe('parried');
+      }
+      expect(parryAt).toBeGreaterThan(0);
+      expect(rolled).toBe(false);
+      expect(d.a.state).toBe('stand');
+      expect(d.a.combat.act).toBe('none');
+      d.sim.dispose();
+    }
+  });
 });

@@ -444,7 +444,8 @@ export class Knight {
       case 'stand': {
         if (k.balance <= 0) { k.fall(); break; }
         if (k.legless()) { k.fall(2.5); break; }
-        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.stamina > 12) k.startRoll(input);
+        // aparado (aberto) não rola para fugir da resposta
+        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.combat.act !== 'parried' && k.stamina > 12) k.startRoll(input);
         break;
       }
       case 'roll':
