@@ -1,7 +1,7 @@
 // Defesa e luta de armadura: estados que não podem ficar presos, alvos que não podem ser agarrados, parry/resposta.
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/sim.ts';
-import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
+import { BTN, neutralInput, withStance, type InputFrame } from '../src/sim/input.ts';
 import { flatWorld } from '../src/sim/world/arenas.ts';
 import type { SimEvent } from '../src/sim/events.ts';
 import type { Knight } from '../src/sim/knight/knight.ts';
@@ -90,5 +90,22 @@ describe('defesa', () => {
     r.stun = 1.5;
     expect(executable(r)).toBe(false);
     sim.dispose();
+  });
+
+  it('guarda direcional: a postura certa bloqueia, a errada deixa o golpe passar', async () => {
+    // [botão, pitch do atacante, postura que cobre, postura errada]
+    const cases = [[BTN.ATTACK, 0, 1, 3], [BTN.ATTACK, 0.7, 2, 3], [BTN.THRUST, 0, 3, 2]] as const;
+    for (const [btn, pitch, good, bad] of cases) {
+      for (const st of [good, bad]) {
+        const d = await pair(1.6);
+        d.ia.pitch = pitch;
+        const ev = run(d, 70, (i) => (i < 3 ? btn : 0), () => withStance(BTN.GUARD, st));
+        const blocked = ev.some((e) => e.type === 'clash' && e.blocker === d.v.id);
+        const hit = ev.some((e) => e.type === 'hit' && e.victim === d.v.id);
+        if (st === good) { expect(blocked).toBe(true); expect(hit).toBe(false); }
+        else { expect(hit).toBe(true); expect(blocked).toBe(false); }
+        d.sim.dispose();
+      }
+    }
   });
 });

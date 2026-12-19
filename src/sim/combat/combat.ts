@@ -270,6 +270,8 @@ export class Combat {
   covers(att: Knight): boolean {
     const k = this.k;
     if (!this.guard || k.state !== 'stand' || this.threatId !== att.id || this.threatT < DMG.parry.read) return false;
+    // guarda direcional: só cobre o golpe que vem do lado da postura (o mesmo lado que a cunha vermelha mostra)
+    if (this.stance && stanceFor(attackLine(att.combat)) !== this.stance) return false;
     const dx = att.pos.x - k.pos.x, dz = att.pos.z - k.pos.z, l = DM.hypot(dx, dz) || 1;
     return (dx * DM.sin(k.yaw) + dz * DM.cos(k.yaw)) / l > DMG.parry.front;
   }
@@ -1123,6 +1125,11 @@ export function attackLine(c: Combat): { h: 'high' | 'mid' | 'low'; side: number
   }
   if (c.act === 'thrust') return { h: c.thrustH > 0.5 ? 'high' : c.thrustH < -0.5 ? 'low' : 'mid', side: -1, thrust: true };
   return { h: 'high', side: 0, thrust: false };
+}
+
+/** Postura da guarda direcional que cobre esta linha de golpe (1 esquerda, 2 alto, 3 direita). */
+export function stanceFor(L: { h: 'high' | 'mid' | 'low'; side: number }): number {
+  return L.h === 'high' && L.side === 0 ? 2 : L.side > 0 ? 1 : L.side < 0 ? 3 : 2;
 }
 
 const _guardTmp = newSwordPose();
