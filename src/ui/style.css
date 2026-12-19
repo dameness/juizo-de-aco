@@ -544,7 +544,7 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 /* ---------- painel de saque / inventário (battle royale) ---------- */
 #invpanel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; z-index: 6;
   background: radial-gradient(ellipse at center, rgba(10,6,5,0.55), rgba(0,0,0,0.78)); animation: fadein 0.12s; }
-#invpanel .inv-box { --c: rgba(196,160,98,0.75); width: min(1000px, 96vw); height: min(560px, 94vh); display: flex; flex-direction: column; padding: 12px 16px 14px;
+#invpanel .inv-box { --c: rgba(196,160,98,0.75); width: min(1000px, 96vw); height: min(max(560px, 80vh), 760px, 94vh); /* tela alta: a lista do baú e do chão cabe sem rolar */ display: flex; flex-direction: column; padding: 12px 16px 14px;
   background:
     linear-gradient(var(--c), var(--c)) top left / 18px 1px no-repeat, linear-gradient(var(--c), var(--c)) top left / 1px 18px no-repeat,
     linear-gradient(var(--c), var(--c)) top right / 18px 1px no-repeat, linear-gradient(var(--c), var(--c)) top right / 1px 18px no-repeat,
