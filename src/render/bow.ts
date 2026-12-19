@@ -201,5 +201,5 @@ export class ArrowsView {
     for (const m of [this.wood, this.feather, this.head]) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 
-  dispose() { for (const m of [this.wood, this.feather, this.head]) m.removeFromParent(); }
+  dispose() { for (const m of [this.wood, this.feather, this.head]) { m.removeFromParent(); m.dispose(); } }
 }

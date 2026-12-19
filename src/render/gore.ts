@@ -352,10 +352,11 @@ export class Gore {
   groundAt: (x: number, z: number) => number = () => 0;
   private boxes: { c: THREE.Vector3; h: THREE.Vector3; qi: THREE.Quaternion; q: THREE.Quaternion; r: number }[] = [];
   private markBudget = 0;
+  private readonly atlas: THREE.CanvasTexture;
 
   constructor(gfx: Gfx, statics: StaticBox[]) {
     const k = Math.max(0.3, gfx.preset.particleScale);
-    const atlas = splatAtlas();
+    const atlas = this.atlas = splatAtlas();
     this.drops = new Drops(Math.round(900 * k));
     this.decals = new DecalSet(Math.round(320 * k), atlas, 0);
     this.pools = new DecalSet(24, atlas, 1);
@@ -371,7 +372,12 @@ export class Gore {
 
   /** Tira tudo da cena (nova partida). */
   dispose() {
-    for (const m of [this.drops.mesh, this.decals.mesh, this.pools.mesh, this.mist.mesh]) { m.removeFromParent(); m.geometry.dispose(); }
+    // materiais e o atlas são criados por partida: liberar também (antes ficavam na GPU a cada partida nova)
+    for (const m of [this.drops.mesh, this.decals.mesh, this.pools.mesh, this.mist.mesh]) {
+      m.removeFromParent(); m.geometry.dispose();
+      for (const mat of ([] as THREE.Material[]).concat(m.material)) mat.dispose();
+    }
+    this.atlas.dispose();
     this.screen.canvas.remove();
   }
 
