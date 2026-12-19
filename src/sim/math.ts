@@ -193,8 +193,9 @@ export function qTwistAngle(q: Q4, axis: V3): number {
 }
 export function qIsFinite(q: Q4): boolean { return Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Number.isFinite(q.w); }
 /** Yaw (em torno de Y) do vetor +Z rotacionado por q. */
+const _yf = v3(), _z1: V3 = { x: 0, y: 0, z: 1 };
 export function qYaw(q: Q4): number {
-  const f = qRot(v3(), q, { x: 0, y: 0, z: 1 });
+  const f = qRot(_yf, q, _z1);
   return DM.atan2(f.x, f.z);
 }
 export function yawDir(o: V3, yaw: number): V3 { o.x = DM.sin(yaw); o.y = 0; o.z = DM.cos(yaw); return o; }

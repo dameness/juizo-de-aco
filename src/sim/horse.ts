@@ -10,7 +10,7 @@ import type { PhysicsWorld } from './physics/jolt.ts';
 import type { SimEvent } from './events.ts';
 import type { Rng } from './rng.ts';
 import type { Knight } from './knight/knight.ts';
-import { DM } from './dmath.ts';
+import { DM, sinCosOf } from './dmath.ts';
 
 export const HORSE = {
   walk: 2.0, trot: 4.6, gallop: 9.4, back: 1.3,
@@ -58,16 +58,28 @@ const _f = v3(), _d = v3(), _r0 = v3(), _r1 = v3();
 /** direção (x, z) de afastamento do outro cavalo mais próximo, achada por gapAt */
 const _sep = { x: 0, z: 0 };
 
-/** Distância (no chão) do ponto (px, pz) ao segmento a→b; o ponto mais próximo fica em _q. */
-const _q = { x: 0, z: 0 };
-function ptSeg(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+// Lixo de memória: número passado a (ou devolvido por) função que o V8 não embute vira objeto no heap. gapAt roda
+// várias vezes por cavalo por passo: pontos em objetos fixos ({x,z}), resultados em campos, seno/cosseno do giro
+// guardados por cavalo (recalculados quando o giro muda). A conta é a mesma, número a número.
+type P2 = { x: number; z: number };
+/** Distância (no chão) do ponto p ao segmento a→b, em _q.d; o ponto mais próximo fica em _q. */
+const _q = { x: 0, z: 0, d: 0 };
+function ptSeg(p: P2, a: P2, b: P2): void {
+  const px = p.x, pz = p.z, ax = a.x, az = a.z, bx = b.x, bz = b.z;
   const ex = bx - ax, ez = bz - az;
   const ll = ex * ex + ez * ez;
   const t = ll > 1e-9 ? clamp(((px - ax) * ex + (pz - az) * ez) / ll, 0, 1) : 0;
   _q.x = ax + ex * t; _q.z = az + ez * t;
-  return DM.hypot(px - _q.x, pz - _q.z);
+  _q.d = DM.hypot(px - _q.x, pz - _q.z);
 }
-const cross = (ax: number, az: number, bx: number, bz: number, px: number, pz: number) => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+const cross = (a: P2, b: P2, p: P2) => (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x);
+/** pontas (garupa e focinho) deste cavalo (A, B) e do outro (C, E) no gapAt */
+const _A = { x: 0, z: 0 }, _B = { x: 0, z: 0 }, _C = { x: 0, z: 0 }, _E = { x: 0, z: 0 };
+/** entrada do gapAt (pose x, z, yaw) e a saída (d) */
+const _g = { x: 0, z: 0, yaw: 0, d: 0 };
+const _sc = { a: 0, s: 0, c: 0 };
+/** pergunta do avoidHorses: giro, passo e folga de agora */
+const _ok = { yaw: 0, m: 0, g0: 0 };
 
 export class Horse {
   readonly id: number;
@@ -142,7 +154,14 @@ export class Horse {
   /** Pode ser montado agora. */
   get free() { return !this.dead && this.rider < 0 && this.state === 'stand'; }
 
-  fwd(out: V3): V3 { return vSet(out, DM.sin(this.yaw), 0, DM.cos(this.yaw)); }
+  fwd(out: V3): V3 { this.trig(); out.x = this.fs; out.y = 0; out.z = this.fc; return out; }
+  /** DM.sin/DM.cos do giro atual, guardados (ver trig) */
+  private fs = 0; private fc = 1; private trigYaw = 0; private trigOk = false;
+  /** Atualiza fs/fc se o giro mudou (Object.is: -0 e NaN contam como o valor que são). */
+  private trig() {
+    if (this.trigOk && Object.is(this.trigYaw, this.yaw)) return;
+    this.trigOk = true; this.trigYaw = this.yaw; _sc.a = this.yaw; sinCosOf(_sc); this.fs = _sc.s; this.fc = _sc.c;
+  }
 
   /** Ponto da sela (onde fica a pelve de quem monta), com o balanço da passada e o empinar. */
   saddle(out: V3): V3 {
@@ -290,31 +309,42 @@ export class Horse {
   /** Menor distância (no chão) entre o corpo deste cavalo na pose (x, z, yaw) e o de outro cavalo; a direção de
    *  afastamento do mais próximo fica em _sep. Infinity se não há nenhum perto. */
   private gapAt(x: number, z: number, yaw: number): number {
-    const fx = DM.sin(yaw), fz = DM.cos(yaw);
-    const ax = x - fx * HORSE.rump, az = z - fz * HORSE.rump, bx = x + fx * HORSE.nose, bz = z + fz * HORSE.nose;
+    _g.x = x; _g.z = z; _g.yaw = yaw;
+    this.gapAtG();
+    return _g.d;
+  }
+  /** gapAt com a pose em _g (x, z, yaw) e a resposta em _g.d */
+  private gapAtG(): void {
+    const x = _g.x, z = _g.z;
+    _sc.a = _g.yaw; sinCosOf(_sc);
+    const fx = _sc.s, fz = _sc.c;
+    _A.x = x - fx * HORSE.rump; _A.z = z - fz * HORSE.rump; _B.x = x + fx * HORSE.nose; _B.z = z + fz * HORSE.nose;
+    const ax = _A.x, az = _A.z, bx = _B.x, bz = _B.z;
     const near = HORSE.nose * 2 + HORSE.gap + 0.5;
     let best = Infinity;
     for (const o of this.host.horses) {
       if (o === this || Math.abs(o.pos.y - this.pos.y) > 2) continue;
       const dx = o.pos.x - x, dz = o.pos.z - z;
       if (dx * dx + dz * dz > near * near) continue;
-      const ox = DM.sin(o.yaw), oz = DM.cos(o.yaw);
-      const cx = o.pos.x - ox * HORSE.rump, cz = o.pos.z - oz * HORSE.rump, ex = o.pos.x + ox * HORSE.nose, ez = o.pos.z + oz * HORSE.nose;
+      o.trig();
+      const ox = o.fs, oz = o.fc;
+      _C.x = o.pos.x - ox * HORSE.rump; _C.z = o.pos.z - oz * HORSE.rump; _E.x = o.pos.x + ox * HORSE.nose; _E.z = o.pos.z + oz * HORSE.nose;
+      const cx = _C.x, cz = _C.z, ex = _E.x, ez = _E.z;
       let d: number, sx: number, sz: number;
       // segmentos que se cruzam: distância 0, sai pelo lado oposto ao centro do outro
-      const c1 = cross(ax, az, bx, bz, cx, cz), c2 = cross(ax, az, bx, bz, ex, ez);
-      const c3 = cross(cx, cz, ex, ez, ax, az), c4 = cross(cx, cz, ex, ez, bx, bz);
+      const c1 = cross(_A, _B, _C), c2 = cross(_A, _B, _E);
+      const c3 = cross(_C, _E, _A), c4 = cross(_C, _E, _B);
       if (((c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0)) && ((c3 > 0 && c4 < 0) || (c3 < 0 && c4 > 0))) {
         d = 0; sx = -dx; sz = -dz;
       } else {
         // senão o mais perto é sempre uma das quatro pontas contra o outro segmento
-        d = ptSeg(ax, az, cx, cz, ex, ez); sx = ax - _q.x; sz = az - _q.z;
-        let e = ptSeg(bx, bz, cx, cz, ex, ez);
-        if (e < d) { d = e; sx = bx - _q.x; sz = bz - _q.z; }
-        e = ptSeg(cx, cz, ax, az, bx, bz);
-        if (e < d) { d = e; sx = _q.x - cx; sz = _q.z - cz; }
-        e = ptSeg(ex, ez, ax, az, bx, bz);
-        if (e < d) { d = e; sx = _q.x - ex; sz = _q.z - ez; }
+        ptSeg(_A, _C, _E); d = _q.d; sx = ax - _q.x; sz = az - _q.z;
+        ptSeg(_B, _C, _E);
+        if (_q.d < d) { d = _q.d; sx = bx - _q.x; sz = bz - _q.z; }
+        ptSeg(_C, _A, _B);
+        if (_q.d < d) { d = _q.d; sx = _q.x - cx; sz = _q.z - cz; }
+        ptSeg(_E, _A, _B);
+        if (_q.d < d) { d = _q.d; sx = _q.x - ex; sz = _q.z - ez; }
       }
       if (d < best) {
         best = d;
@@ -323,7 +353,7 @@ export class Horse {
         if (l > 1e-5) { _sep.x = sx / l; _sep.z = sz / l; } else { _sep.x = fz; _sep.z = -fx; }
       }
     }
-    return best;
+    _g.d = best;
   }
 
   /** folga até o cavalo mais perto neste passo (Infinity se nenhum perto) e de que lado ele está (+ = à esquerda) */
@@ -364,19 +394,29 @@ export class Horse {
     }
     h.overlap = g0 < G - 0.02 ? G - g0 : 0;
     h.sepX = _sep.x; h.sepZ = _sep.z;
-    const ok = (yaw: number, m: number) => {
-      const g = h.gapAt(h.pos.x + DM.sin(yaw) * m * DT, h.pos.z + DM.cos(yaw) * m * DT, yaw);
-      return g >= G || g >= g0 - 1e-4;
-    };
-    if (ok(h.yaw, mv)) return mv;
+    _ok.g0 = g0;
+    _ok.yaw = h.yaw; _ok.m = mv;
+    if (h.fits()) return mv;
     const turned = h.yaw !== h.prevYaw;
     // o giro é que mete a cabeça no outro: segue reto
-    if (turned && ok(h.prevYaw, mv)) { h.yaw = h.prevYaw; h.yawRate = 0; return mv; }
-    if (turned && !ok(h.yaw, 0)) { h.yaw = h.prevYaw; h.yawRate = 0; }
+    _ok.yaw = h.prevYaw; _ok.m = mv;
+    if (turned && h.fits()) { h.yaw = h.prevYaw; h.yawRate = 0; return mv; }
+    _ok.yaw = h.yaw; _ok.m = 0;
+    if (turned && !h.fits()) { h.yaw = h.prevYaw; h.yawRate = 0; }
     // anda só até encostar
     let lo = 0, hi = 1;
-    for (let i = 0; i < 5; i++) { const t = (lo + hi) / 2; if (ok(h.yaw, mv * t)) lo = t; else hi = t; }
+    for (let i = 0; i < 5; i++) { const t = (lo + hi) / 2; _ok.yaw = h.yaw; _ok.m = mv * t; if (h.fits()) lo = t; else hi = t; }
     return mv * lo;
+  }
+
+  /** O passo _ok.m (m/s) virado para _ok.yaw deixa folga (ou não chega mais perto que _ok.g0)? */
+  private fits(): boolean {
+    const h = this, yaw = _ok.yaw, m = _ok.m;
+    _sc.a = yaw; sinCosOf(_sc);
+    _g.x = h.pos.x + _sc.s * m * DT; _g.z = h.pos.z + _sc.c * m * DT; _g.yaw = yaw;
+    h.gapAtG();
+    const g = _g.d;
+    return g >= HORSE.gap || g >= _ok.g0 - 1e-4;
   }
 
   /** O giro deste passo mete o focinho ou a garupa num muro (e mais do que antes do giro)? */

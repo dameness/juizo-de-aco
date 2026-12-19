@@ -10,46 +10,58 @@ const PIO2_1T = 6.07710050650619224932e-11; // pi/2 - PIO2_1
 const INV_PIO2 = 6.36619772367581382433e-01;
 const PI = 3.141592653589793;
 
-function kSin(x: number): number {
-  const z = x * x;
-  return x + x * z * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04
-    + z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))));
+// Lixo de memória: no V8, um número passado a (ou devolvido por) uma função que ele não embute no chamador vira um
+// objeto no heap. sin/cos/atan2 são chamados centenas de vezes por passo de funções enormes, que esgotam o orçamento
+// de embutir: antes, sin embutido levava kSin/kCos/reduce como chamadas de verdade (um objeto por número em cada uma).
+// Agora cada uma é uma casca pequena e o corpo (xxxIO) não chama nada com números soltos: lê e devolve em campos de um
+// objeto fixo. As contas são as mesmas, na mesma ordem (bit a bit).
+const sio = { x: 0, r: 0 }, cio = { x: 0, r: 0 }, aio = { x: 0, r: 0 }, a2io = { y: 0, x: 0, r: 0 };
+
+/** sio.r = sin(sio.x). kSin/kCos do fdlibm escritos no lugar: quadrante 0 sin, 1 cos, 2 -sin, 3 -cos. */
+function sinIO(): void {
+  const x = sio.x;
+  if (x !== x || x === Infinity || x === -Infinity) { sio.r = NaN; return; }
+  let r = x, q = 0;
+  if (!(x > -0.7853981633974483 && x < 0.7853981633974483)) {
+    const k = Math.round(x * INV_PIO2);
+    q = ((k % 4) + 4) % 4;
+    r = x - k * PIO2_1 - k * PIO2_1T;
+  }
+  const z = r * r;
+  let v: number;
+  if (q === 0 || q === 2) {
+    v = r + r * z * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04
+      + z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))));
+  } else {
+    v = 1 - 0.5 * z + z * z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * (2.48015872894767294178e-05
+      + z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11)))));
+  }
+  sio.r = q >= 2 ? -v : v;
 }
-function kCos(x: number): number {
-  const z = x * x;
-  return 1 - 0.5 * z + z * z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * (2.48015872894767294178e-05
-    + z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11)))));
-}
-/** quadrante (0..3) e resto em [-pi/4, pi/4] */
-let red = 0;
-function reduce(x: number): number {
-  const k = Math.round(x * INV_PIO2);
-  red = ((k % 4) + 4) % 4;
-  return x - k * PIO2_1 - k * PIO2_1T;
+/** cio.r = cos(cio.x): quadrante 0 cos, 1 -sin, 2 -cos, 3 sin. */
+function cosIO(): void {
+  const x = cio.x;
+  if (x !== x || x === Infinity || x === -Infinity) { cio.r = NaN; return; }
+  let r = x, q = 0;
+  if (!(x > -0.7853981633974483 && x < 0.7853981633974483)) {
+    const k = Math.round(x * INV_PIO2);
+    q = ((k % 4) + 4) % 4;
+    r = x - k * PIO2_1 - k * PIO2_1T;
+  }
+  const z = r * r;
+  let v: number;
+  if (q === 0 || q === 2) {
+    v = 1 - 0.5 * z + z * z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * (2.48015872894767294178e-05
+      + z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11)))));
+  } else {
+    v = r + r * z * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04
+      + z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))));
+  }
+  cio.r = q === 1 || q === 2 ? -v : v;
 }
 
-export function sin(x: number): number {
-  if (x !== x || x === Infinity || x === -Infinity) return NaN;
-  if (x > -0.7853981633974483 && x < 0.7853981633974483) return kSin(x);
-  const r = reduce(x);
-  switch (red) {
-    case 0: return kSin(r);
-    case 1: return kCos(r);
-    case 2: return -kSin(r);
-    default: return -kCos(r);
-  }
-}
-export function cos(x: number): number {
-  if (x !== x || x === Infinity || x === -Infinity) return NaN;
-  if (x > -0.7853981633974483 && x < 0.7853981633974483) return kCos(x);
-  const r = reduce(x);
-  switch (red) {
-    case 0: return kCos(r);
-    case 1: return -kSin(r);
-    case 2: return -kCos(r);
-    default: return kSin(r);
-  }
-}
+export function sin(x: number): number { sio.x = x; sinIO(); return sio.r; }
+export function cos(x: number): number { cio.x = x; cosIO(); return cio.r; }
 
 /** sin e cos de x de uma vez, em o (mesmas contas de sin e cos): devolver dois números num objeto fixo não aloca. */
 export function sincos(x: number, o: { s: number; c: number }): void {
@@ -67,11 +79,14 @@ const AT = [3.33333333333329318027e-01, -1.99999999998764832476e-01, 1.428571427
   9.09088713343650656196e-02, -7.69187620504482999495e-02, 6.66107313738753120669e-02, -5.83357013379057348645e-02,
   4.97687799461593236017e-02, -3.65315727442169155270e-02, 1.62858201153657823623e-02];
 
-export function atan(x0: number): number {
-  if (x0 !== x0) return NaN;
+export function atan(x: number): number { aio.x = x; atanIO(); return aio.r; }
+/** aio.r = atan(aio.x) */
+function atanIO(): void {
+  const x0 = aio.x;
+  if (x0 !== x0) { aio.r = NaN; return; }
   const neg = x0 < 0;
   let x = neg ? -x0 : x0;
-  if (x >= 7.378697629483821e19) return neg ? -ATANHI[3] - ATANLO[3] : ATANHI[3] + ATANLO[3];
+  if (x >= 7.378697629483821e19) { aio.r = neg ? -ATANHI[3] - ATANLO[3] : ATANHI[3] + ATANLO[3]; return; }
   let id = -1;
   if (x >= 0.4375) {
     if (x < 1.1875) {
@@ -84,23 +99,26 @@ export function atan(x0: number): number {
   let r: number;
   if (id < 0) r = x - x * (s1 + s2);
   else r = ATANHI[id] - ((x * (s1 + s2) - ATANLO[id]) - x);
-  return neg ? -r : r;
+  aio.r = neg ? -r : r;
 }
 
-export function atan2(y: number, x: number): number {
-  if (x !== x || y !== y) return NaN;
-  if (x === 0) {
-    if (y > 0) return PI / 2;
-    if (y < 0) return -PI / 2;
-    return 0;
+export function atan2(y: number, x: number): number { a2io.y = y; a2io.x = x; atan2IO(); return a2io.r; }
+/** a2io.r = atan2(a2io.y, a2io.x) */
+function atan2IO(): void {
+  const y = a2io.y, x = a2io.x;
+  let r: number;
+  if (x !== x || y !== y) r = NaN;
+  else if (x === 0) r = y > 0 ? PI / 2 : y < 0 ? -PI / 2 : 0;
+  else if (x === Infinity) r = y === Infinity ? PI / 4 : y === -Infinity ? -PI / 4 : (y < 0 ? -0 : 0);
+  else if (x === -Infinity) r = y === Infinity ? 3 * PI / 4 : y === -Infinity ? -3 * PI / 4 : (y < 0 ? -PI : PI);
+  else if (y === Infinity) r = PI / 2;
+  else if (y === -Infinity) r = -PI / 2;
+  else {
+    aio.x = y / x; atanIO();
+    const a = aio.r;
+    r = x > 0 ? a : y < 0 ? a - PI : a + PI;
   }
-  if (x === Infinity) return y === Infinity ? PI / 4 : y === -Infinity ? -PI / 4 : (y < 0 ? -0 : 0);
-  if (x === -Infinity) return y === Infinity ? 3 * PI / 4 : y === -Infinity ? -3 * PI / 4 : (y < 0 ? -PI : PI);
-  if (y === Infinity) return PI / 2;
-  if (y === -Infinity) return -PI / 2;
-  const a = atan(y / x);
-  if (x > 0) return a;
-  return y < 0 ? a - PI : a + PI;
+  a2io.r = r;
 }
 
 export function asin(x: number): number { return atan2(x, Math.sqrt((1 - x) * (1 + x))); }
