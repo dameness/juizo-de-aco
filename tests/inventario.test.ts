@@ -392,6 +392,32 @@ describe('inventário: peso da bolsa, munição sem arma, recusas', () => {
     m.dispose();
   }, 60_000);
 
+  it('arco ou besta sem munição: o bot não pega e troca o vazio do cinto por uma arma de corpo a corpo', async () => {
+    const { m, sim, br, p, c } = await atChest(35);
+    sim.knights[1].teleport(c.reach.x + 900, c.pos.y + 50, c.reach.z);
+    for (const o of br.containers) if (o !== c) { o.items = []; o.opened = true; }
+    const sword = makeWeapon('arming');
+    p.eq.swords[0] = sword; p.eq.swords[1] = null; p.eq.arrows = 0; p.eq.bolts = 0;
+    // vaga livre e nada para atirar: o arco e a besta vazios ficam (com flechas junto, o arco vale)
+    const bow = makeWeapon('bow'), xbow = makeWeapon('crossbow');
+    expect(planTake(p, [bow, xbow]).items).toHaveLength(0);
+    expect(lootValue(p, [bow])).toBe(0);
+    expect(planTake(p, [bow, { kind: 'arrows', uid: 0, n: 10 }]).items).toContain(bow);
+    // arco vazio no cinto: o machado do baú toma o lugar dele (não o da espada) e o arco volta para o baú
+    p.eq.swords[1] = makeWeapon('bow');
+    const axe = makeWeapon('axe'); axe.uid = br.newUid();
+    c.items = [axe];
+    expect(planTake(p, [axe]).items).toContain(axe);
+    expect(autoDest(p, axe, L_CONT)).toBe(L_SWORD0 + 1);
+    const bot = new BrBot(p, 'cavaleiro', 3);
+    const f = neutralInput();
+    for (let i = 0; i < 60 * 8 && p.eq.swords[1]?.type !== 'axe'; i++) { bot.think(sim, f); m.step(f); }
+    expect(p.eq.swords[0]).toBe(sword);
+    expect(p.eq.swords[1]?.type).toBe('axe');
+    expect(c.items.some((it) => it.kind === 'weapon' && it.type === 'bow')).toBe(true);
+    m.dispose();
+  }, 60_000);
+
   it('recusas viram evento com o motivo para quem agiu: bolsa cheia, não cabe, longe, já não está, aljava cheia', async () => {
     const { br, p, c, act, press, m } = await atChest(34);
     const seen: SimEvent[] = [];
