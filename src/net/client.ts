@@ -22,6 +22,10 @@ export interface LobbyState { code: string; cfg: RoomCfg; players: LobbyPlayer[]
 
 /** Passos guardados antes de começar a tocar (absorve a variação da rede). */
 export const PLAYOUT_TARGET = 2;
+/** Pré-carga máxima: cada vez que a fila seca (Wi-Fi com variação) ela sobe um passo, até aqui (100 ms); desce sozinha
+ *  depois de PLAYOUT_CALM passos sem secar. Antes ficava em 2 e cada engasgo da rede virava um tranco na tela. */
+export const PLAYOUT_MAX = 6;
+export const PLAYOUT_CALM = 600;
 
 declare const __SIM_ID__: string | undefined;
 /** Impressão digital da sim deste jogo (posta pelo `npm run build`). */
@@ -53,6 +57,11 @@ export class NetClient {
   checked = 0;
   /** já começou a tocar (pré-carga feita) */
   private playing = false;
+  /** pré-carga atual (passos), entre PLAYOUT_TARGET e PLAYOUT_MAX */
+  target = PLAYOUT_TARGET;
+  private calm = 0;
+  /** menor fila vista na janela de calma */
+  private low = Infinity;
   private seq = 0;
   private outbox: WireInput[] = [];
 
@@ -147,10 +156,18 @@ export class NetClient {
   /** Quantos passos dar agora: nenhum até juntar a pré-carga; mais de um se ficou para trás. */
   due(): number {
     const n = this.frames.length;
-    if (!this.playing) { if (n < PLAYOUT_TARGET) return 0; this.playing = true; }
-    if (n === 0) { this.playing = false; return 0; } // secou: junta de novo antes de seguir (evita tremer)
-    if (n > 30) return Math.min(n - PLAYOUT_TARGET, 10);
-    return n > PLAYOUT_TARGET + 2 ? 2 : 1; // atrasou alguns passos: anda dois por vez até voltar ao alvo
+    if (!this.playing) { if (n < this.target) return 0; this.playing = true; }
+    if (n === 0) {
+      // secou: junta de novo antes de seguir (evita tremer) e guarda um passo a mais daqui em diante
+      this.playing = false; this.calm = 0; this.low = Infinity;
+      if (!this.closed) this.target = Math.min(PLAYOUT_MAX, this.target + 1);
+      return 0;
+    }
+    // desce um passo só se a fila nunca chegou perto de secar na janela (senão secaria de novo: um tranco a cada 10 s)
+    this.low = Math.min(this.low, n);
+    if (++this.calm >= PLAYOUT_CALM) { if (this.low >= 2 && this.target > PLAYOUT_TARGET) this.target--; this.calm = 0; this.low = Infinity; }
+    if (n > 30) return Math.min(n - this.target, 10);
+    return n > this.target + 2 ? 2 : 1; // atrasou alguns passos: anda dois por vez até voltar ao alvo
   }
 
   /** Próximo passo (entradas de todos os cavaleiros), ou null. */

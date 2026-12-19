@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Room, STARVE_RELEASE, type Peer } from '../src/net/room.ts';
 import { NetServer } from '../src/net/server.ts';
-import { NetClient, type Transport } from '../src/net/client.ts';
+import { NetClient, PLAYOUT_CALM, PLAYOUT_MAX, PLAYOUT_TARGET, type Transport } from '../src/net/client.ts';
 import { decodeInput, encodeInput, simHash, HASH_EVERY, type ClientMsg, type ServerMsg, type WireInput } from '../src/net/proto.ts';
 import { Match, type MatchCfg } from '../src/game/match.ts';
 import { BTN, STANCE, neutralInput, stanceOf, withStance } from '../src/sim/input.ts';
@@ -290,5 +290,34 @@ describe('online: aba escondida', () => {
     expect(got.pitch).toBeCloseTo(-0.3, 4);
     expect(got.lockTarget).toBe(1);
     expect(msg.seq).toBe(1);
+  });
+});
+
+describe('online: variação da rede', () => {
+  it('a pré-carga cresce quando a fila seca (Wi-Fi) e volta a 2 com a rede calma', () => {
+    const ws = new FakeSocket(), c = new NetClient(ws, 'A');
+    ws.onopen!();
+    ws.deliver({ t: 'start', cfg: { mode: 'duel', seed: 1, loadout: 'duelist', foe: 'mail', ai: 'bot', difficulty: 'escudeiro' }, you: 0 });
+    const w = [encodeInput(neutralInput()), encodeInput(neutralInput())];
+    let tick = 0;
+    const recv = (n: number) => { const f = Array.from({ length: n }, () => w); ws.deliver({ t: 'f', tick, f }); tick += n; };
+    /** um quadro do jogo: dá os passos devidos */
+    const play = () => { let n = 0; for (let k = c.due(); k > 0; k--) { c.next(); n++; } return n; };
+    expect(c.target).toBe(PLAYOUT_TARGET);
+    // rede com variação: em média um passo por quadro, mas às vezes nada por 4 quadros e depois 5 de uma vez
+    const burst = [1, 0, 0, 0, 0, 5];
+    let dry = 0;
+    for (let i = 0; i < 396; i++) { if (burst[i % 6]) recv(burst[i % 6]); if (play() === 0) dry++; }
+    expect(c.target).toBeGreaterThan(PLAYOUT_TARGET);
+    expect(c.target).toBeLessThanOrEqual(PLAYOUT_MAX);
+    // com a pré-carga maior, a mesma variação não seca mais a fila
+    let dryLate = 0;
+    for (let i = 0; i < 396; i++) { if (burst[i % 6]) recv(burst[i % 6]); if (play() === 0) dryLate++; }
+    expect(dryLate).toBe(0);
+    expect(dry).toBeGreaterThan(0);
+    // rede calma (um passo por quadro): volta devagar para 2
+    for (let i = 0; i < PLAYOUT_CALM * PLAYOUT_MAX; i++) { recv(1); play(); }
+    expect(c.target).toBe(PLAYOUT_TARGET);
+    expect(c.buffered).toBeLessThanOrEqual(PLAYOUT_TARGET + 2);
   });
 });
