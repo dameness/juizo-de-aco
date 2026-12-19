@@ -51,6 +51,8 @@ export function parseTourney(raw: string | null): TourneyState | null {
     const s = JSON.parse(raw ?? 'null') as TourneyState | null;
     if (!s || typeof s.stage !== 'number' || typeof s.chances !== 'number' || typeof s.loadout !== 'string') return null;
     if (s.stage < 0 || s.stage > CHAMPIONS.length || s.chances < 0 || s.chances > TOURNEY_CHANCES) return null;
-    return { loadout: s.loadout, stage: s.stage, chances: s.chances, over: !!s.over, won: !!s.won };
+    // passou do último campeão (salvo com a escada antiga, ou editado): é campeão, não uma luta que não existe
+    const done = s.stage >= CHAMPIONS.length;
+    return { loadout: s.loadout, stage: s.stage, chances: s.chances, over: !!s.over || done, won: done || (!!s.won && !!s.over) };
   } catch { return null; }
 }

@@ -53,6 +53,10 @@ describe('torneio', () => {
     expect(parseTourney('{')).toBeNull();
     expect(parseTourney(JSON.stringify({ ...s, stage: 99 }))).toBeNull();
     expect(parseTourney(JSON.stringify({ ...s, chances: -2 }))).toBeNull();
+    // salvo além do último campeão sem marcar o fim: vira campeão (antes a próxima luta procurava um campeão que não existe)
+    const past = parseTourney(JSON.stringify({ ...s, stage: CHAMPIONS.length, over: false, won: false }))!;
+    expect(past.over && past.won).toBe(true);
+    expect(currentChampion(past)).toBeNull();
   });
 
   it('a luta do torneio põe o campeão com nome, armadura, dificuldade e estilo dele', async () => {
