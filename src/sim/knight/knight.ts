@@ -390,7 +390,9 @@ export class Knight {
       this.hp -= this.bleed * DT;
       this.bleed = Math.max(0, this.bleed - DT * 0.05);
     }
-    if (this.training) { this.bleed = Math.max(0, this.bleed - DT * 2); this.hp = Math.min(100, Math.max(1, this.hp + 6 * DT)); }
+    // treino: ninguém morre sangrando, mas o corte sangra alguns segundos (dá tempo de enfaixar na lição da bandagem;
+    // a 2/s o sangue parava em ~0,3 s e a lição quase não dava para fazer)
+    if (this.training) { this.bleed = Math.max(0, this.bleed - DT * 0.2); this.hp = Math.min(100, Math.max(1, this.hp + 6 * DT)); }
     // stamina
     this.staminaDelay = Math.max(0, this.staminaDelay - DT);
     if (this.staminaDelay <= 0) this.stamina = Math.min(100, this.stamina + (STAMINA.regen - this.weight * 6) * DT);

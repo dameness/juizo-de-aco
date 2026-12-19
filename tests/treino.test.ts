@@ -71,6 +71,27 @@ describe('treino guiado', () => {
     for (const l of LESSONS) { expect(l.goal.length).toBeGreaterThan(10); expect(l.need).toBeGreaterThan(0); }
   });
 
+  it('bandagem dá tempo de reagir: quem aperta B um segundo depois de sangrar ainda consegue', async () => {
+    const def = LESSONS.find((l) => l.id === 'bandagem')!;
+    const m = await Match.create({ mode: 'lesson', lesson: def.id, seed: 3, loadout: def.loadout, foe: def.foe, difficulty: 'cavaleiro', ai: 'idle' });
+    const run = m.lesson!, me = m.player!, foe = run.foe;
+    const frame = neutralInput(me.yaw);
+    let bledAt = -1;
+    for (let i = 0; i < 60 * 60 && !run.done; i++) {
+      frame.buttons = 0;
+      if (me.bleed > 0.05 && bledAt < 0) bledAt = m.simT;
+      if (bledAt < 0 && me.combat.act !== 'bandage') approach(me, foe, frame, 1.65);
+      else { frame.moveX = 0; frame.moveZ = 0; }
+      // um jogador de verdade: vê a barra vermelha e aperta B um segundo depois
+      if (bledAt >= 0 && m.simT - bledAt > 1 && me.combat.act === 'none') { frame.buttons = BTN.BANDAGE; bledAt = -1; }
+      m.step({ ...frame });
+      m.pending.length = 0;
+    }
+    expect(run.done).toBe(true);
+    expect(me.dead).toBe(false);
+    m.sim.dispose();
+  }, 60_000);
+
   for (const def of LESSONS) {
     it(`lição "${def.title}" é completável e ninguém morre de golpe`, async () => {
       const m = await Match.create({ mode: 'lesson', lesson: def.id, seed: 3, loadout: def.loadout, foe: def.foe, difficulty: 'cavaleiro', ai: 'idle' });
