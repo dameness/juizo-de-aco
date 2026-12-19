@@ -387,9 +387,10 @@ export class HorsesView {
     add(body, sph, 'leather', 'body', 0, 1.32, SZ - 0.24, 0.15, 0.07, 0.045, -0.35);
     add(body, ring, 'leather', 'body', 0, 0.955, 0.2, 0.264, 0.035, 0.358, Math.PI / 2);
     for (const s of [-1, 1]) {
-      add(body, box, 'leather', 'body', s * 0.29, 0.8, 0.03, 0.012, 0.8, 0.028, 0, 0, s * 0.1);
-      add(body, ring, 'iron', 'body', s * 0.33, 0.415, 0.04, 0.055, 0.012, 0.065, Math.PI / 2);
-      add(body, box, 'iron', 'body', s * 0.33, 0.352, 0.04, 0.11, 0.01, 0.045);
+      // loro abre para fora: o estribo fica sob a ponta do pé do cavaleiro, do lado de fora da barriga
+      add(body, box, 'leather', 'body', s * 0.345, 0.88, 0.06, 0.012, 0.66, 0.028, 0, 0, s * 0.29);
+      add(body, ring, 'iron', 'body', s * 0.44, 0.503, 0.07, 0.055, 0.012, 0.065, Math.PI / 2);
+      add(body, box, 'iron', 'body', s * 0.44, 0.44, 0.07, 0.11, 0.01, 0.045);
     }
     let cloth: THREE.Mesh | null = null;
     if (trap === 1) {
@@ -767,6 +768,21 @@ function shellGeometry(len: number, rx: [number, number], rz: [number, number], 
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Meia largura do tronco do cavalo (casca de trunkGeometry) na altura `y` e no ponto `z` do corpo; 0 fora dele.
+ * Serve para medir se a perna do cavaleiro fica do lado de fora do flanco.
+ */
+export function barrelHalfWidth(y: number, z: number): number {
+  if (z < -0.98 || z > 0.79) return 0;
+  const top = curve(TOP, z), bot = curve(BOT, z), w = curve(WID, z);
+  const yc = (top + bot) / 2, hh = (top - bot) / 2;
+  const ey = (y - yc) / hh;
+  if (ey <= -1 || ey >= 1) return 0;
+  const sn = Math.sign(ey) * Math.pow(Math.abs(ey), 1 / 0.9);
+  const c = Math.sqrt(1 - sn * sn);
+  return Math.pow(c, 0.88) * w * (1 - 0.28 * Math.max(0, sn) * Math.max(0, sn));
 }
 
 function trunkGeometry(): THREE.BufferGeometry {

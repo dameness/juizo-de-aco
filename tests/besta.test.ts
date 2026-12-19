@@ -155,6 +155,8 @@ describe('besteiro (IA)', () => {
     const sim = await Sim.create({ seed: 11, mode: 'sandbox', world: flatWorld() });
     const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'crossbowman', 'A');
     const v = sim.addKnight({ x: 0, y: 0, z: 10 }, Math.PI, 'duelist', 'V');
+    // o alvo aguenta os três virotes: onde cada um pega (antebraço ou peito) depende da guarda, e dois no peito já matam
+    v.hp = 1000;
     const bot = new DuelBot(a, 'campeao', 4);
     const ia = neutralInput(0), iv = neutralInput(Math.PI);
     const ev: SimEvent[] = [];

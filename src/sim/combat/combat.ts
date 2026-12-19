@@ -158,6 +158,8 @@ export class Combat {
   /** cooldown de acertos acidentais por vítima */
   readonly pairCooldown = new Map<number, number>();
   torsoYaw = 0; torsoPitch = 0; lunge = 0;
+  /** giro do tronco no tempo antigo (lâmina atrás do peito): a espada é desenhada contra ele, o tronco real adianta */
+  private swingYaw = 0; private swingPitch = 0;
   /** velocidade de ação (arma, qualidade, peso, vigor) */
   speed = 1;
   /** golpes encadeados nesta sequência (0 = primeiro) */
@@ -363,7 +365,7 @@ export class Combat {
         this.guard = false;
       } else if (this.act === 'parried' && (this.t += DT) >= this.dur) this.end(); // atordoado, o tempo de aberto corre (não soma ao atordoamento)
       this.handAssist = 0;
-      this.torsoYaw = this.torsoPitch = this.lunge = 0;
+      this.torsoYaw = this.torsoPitch = this.lunge = this.swingYaw = this.swingPitch = 0;
       // a mão esquerda solta o que segurava (agarrão, corda) em vez de ficar estendida no ar
       this.grabAmt *= DM.exp(-DT * 16);
       if (this.grabAmt < 0.01) this.grabAmt = 0;
@@ -677,7 +679,7 @@ export class Combat {
   private step(input: InputFrame) {
     const k = this.k;
     const tgt = this.target;
-    let assist = 0, yaw = 0, pitch = 0, lunge = 0, chase = 22, grab = 0;
+    let assist = 0, yaw = 0, pitch = 0, lunge = 0, chase = 22, grab = 0, swYaw = NaN, swPitch = 0;
     const u = this.dur > 0 ? clamp(this.t / this.dur, 0, 1) : 1;
     switch (this.act) {
       case 'none':
@@ -697,8 +699,10 @@ export class Combat {
         } else if (this.phase === 'strike') {
           const s = 0.5 - 0.5 * DM.cos(Math.PI * u);
           cutPose(tgt, this.cut, s);
-          const tw = cutTwist(this.cut, s);
-          yaw = tw.yaw; pitch = tw.pitch; lunge = (this.dash ? 0.3 : 0.12) * DM.sin(Math.PI * u);
+          const tw = cutTwist(this.cut, s, u);
+          yaw = tw.yaw; pitch = tw.pitch;
+          const sw = cutTwist(this.cut, s);
+          swYaw = sw.yaw; swPitch = sw.pitch; lunge = (this.dash ? 0.3 : 0.12) * DM.sin(Math.PI * u);
           assist = 0.32; chase = 60;
           if (u >= 1) this.next('recover', 0.34 / this.speed);
         } else {
@@ -1020,6 +1024,10 @@ export class Combat {
     const kk = 1 - DM.exp(-DT * 18);
     this.torsoYaw += (yaw - this.torsoYaw) * kk;
     this.torsoPitch += (pitch - this.torsoPitch) * kk;
+    // a lâmina continua no caminho de antes no mundo (mesmo alcance, tempo de contato e dano): só o tronco adianta
+    if (swYaw !== swYaw) { swYaw = yaw; swPitch = pitch; }
+    this.swingYaw += (swYaw - this.swingYaw) * kk;
+    this.swingPitch += (swPitch - this.swingPitch) * kk;
     this.lunge += (lunge - this.lunge) * kk;
     void k;
   }
@@ -1163,6 +1171,8 @@ export class Combat {
     a.grip = this.grip;
     a.torsoYaw = this.torsoYaw;
     a.torsoPitch = this.torsoPitch;
+    a.swordTwistYaw = this.swingYaw - this.torsoYaw;
+    a.swordTwistPitch = this.swingPitch - this.torsoPitch;
     a.torsoRoll = 0;
     a.lunge = this.lunge;
     a.kick = this.act === 'kick' ? this.kick : 0;

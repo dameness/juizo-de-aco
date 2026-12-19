@@ -28,7 +28,10 @@ function steps(s: Awaited<ReturnType<typeof setup>>, n: number, btnFirst = 0): S
 describe('brutalidade', () => {
   it('execução com adaga no visor de quem está caído: saca a adaga, mata em menos de 2 s e volta à espada', async () => {
     const s = await setup('duelist', 'fullplate', 1.3);
+    // empurrado para trás: cai de costas (o visor só vale de costas; caindo largado, o lado em que ele cai depende da
+    // pose de pé em que estava)
     s.v.fall(3);
+    s.v.thrown({ x: 0, y: 0, z: 1 }, 0.7);
     steps(s, 90);
     const ev = steps(s, 120, BTN.INTERACT);
     const ex = ev.find((e) => e.type === 'execution');

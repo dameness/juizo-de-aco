@@ -126,7 +126,9 @@ export class HitSystem {
     const H = k.anim.bowLeft ? B.HandL : B.HandR;
     const rev = k.combat.grip === 'mordschlag';
     const S = wt.bladeLength - 0.13;
-    const Z = (z: number) => (rev ? S - z : z);
+    // besta: girada 180° em X na mão (ver handSwordShape)
+    const flip = wt.head === 'crossbow';
+    const Z = (z: number) => (rev ? S - z : flip ? -z : z);
     const wasOk = bl.ok;
     for (let i = 0; i < N_PTS; i++) {
       const z = i < N_BLADE ? BLADE_START + (wt.bladeLength * (i + 1)) / N_BLADE : i === IDX_GUARD ? GUARD_Z : -wt.gripLength + 0.02;

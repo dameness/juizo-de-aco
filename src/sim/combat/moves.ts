@@ -80,10 +80,15 @@ export function cutPose(out: SwordPose, c: CutDir, u: number): SwordPose {
   return out;
 }
 
-export function cutTwist(c: CutDir, u: number) {
+/**
+ * Giro do tronco no corte. Com o tempo cru do golpe (lead), o tronco abre primeiro e termina aos 70% do golpe, antes
+ * da lâmina (que segue a curva lenta-rápida-lenta de cutPose): o peito puxa o braço. Sem lead é o tempo antigo,
+ * usado para desenhar a espada (ver swingYaw em Combat).
+ */
+export function cutTwist(c: CutDir, s: number, lead = -1) {
   const d = CUTS[c];
-  const s = smoothstep(0.2, 0.85, u);
-  return { yaw: lerp(d.twist[0], d.twist[1], s), pitch: lerp(d.pitch[0], d.pitch[1], s) };
+  const t = lead >= 0 ? smoothstep(0, 0.7, lead) : smoothstep(0.2, 0.85, s);
+  return { yaw: lerp(d.twist[0], d.twist[1], t), pitch: lerp(d.pitch[0], d.pitch[1], t) };
 }
 
 /** Distância da mão à ponta da espada longa (m): até aqui o armado da estocada é o mesmo. */

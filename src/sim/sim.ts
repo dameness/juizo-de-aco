@@ -3,7 +3,8 @@ import { castWave } from './combat/spells.ts';
 import { DT } from './constants.ts';
 import type { SimEvent } from './events.ts';
 import { neutralInput, type InputFrame } from './input.ts';
-import { q4, qCopy, v3, vCopy, type Q4, type V3 } from './math.ts';
+import { q4, qCopy, qRot, v3, vCopy, vSet, type Q4, type V3 } from './math.ts';
+const _dp = v3();
 import { loadJolt, L_DEBRIS, PhysicsWorld, type JBody } from './physics/jolt.ts';
 import { handSwordShape } from './knight/ragdoll.ts';
 import { WEAPONS } from './data.ts';
@@ -21,7 +22,7 @@ import { PhysLod } from './knight/lod.ts';
 import { Horse, HORSE } from './horse.ts';
 import { applyStrike } from './combat/hits.ts';
 import { computeStrike } from './combat/damage.ts';
-import { B, BONES } from './skeleton.ts';
+import { B, BONES, GRIP_LOCAL } from './skeleton.ts';
 import { DM } from './dmath.ts';
 
 const NEUTRAL = neutralInput();
@@ -217,6 +218,12 @@ export class Sim {
   dropItem(item: WeaponItem, pos: V3, rot: Q4, vel: V3): number {
     const J = this.phys.J;
     const wt = WEAPONS[item.type];
+    if (wt.head === 'crossbow') {
+      // na mão a besta vai girada 180° em X em volta da empunhadura (ver handSwordShape): solta, volta ao normal
+      qRot(_dp, rot, vSet(_dp, 0, 2 * GRIP_LOCAL.y, 0));
+      pos = v3(pos.x + _dp.x, pos.y + _dp.y, pos.z + _dp.z);
+      rot = q4(rot.w, rot.z, -rot.y, -rot.x);
+    }
     const ss = handSwordShape(J, { bladeLength: wt.bladeLength, bladeWidth: wt.bladeWidth, gripLength: wt.gripLength, guardWidth: wt.guardWidth, mass: wt.mass }, false, false);
     const shape = ss.Create().Get();
     const cs = new J.BodyCreationSettings(shape, this.phys.rvec(pos.x, pos.y, pos.z), this.phys.quat(rot), J.EMotionType_Dynamic, L_DEBRIS);

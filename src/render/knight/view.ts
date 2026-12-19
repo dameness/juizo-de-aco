@@ -2,7 +2,7 @@
 // Lê só o estado da sim (pose real interpolada); nunca escreve nela.
 import * as THREE from 'three/webgpu';
 import { attribute, color, float, mix, normalMap, texture, uv, vec3 } from 'three/tsl';
-import { BONES, BONE_COUNT, B, REST_POS } from '../../sim/skeleton.ts';
+import { BONES, BONE_COUNT, B, GRIP_LOCAL, REST_POS } from '../../sim/skeleton.ts';
 import type { Knight } from '../../sim/knight/knight.ts';
 import type { WeaponItem } from '../../sim/knight/equipment.ts';
 import type { Sim } from '../../sim/sim.ts';
@@ -250,7 +250,11 @@ class KnightVisual {
     this.staff?.dispose(); this.staff = null;
     let g: THREE.Group;
     if (def.head === 'bow') { this.bow = new BowObject(w.quality === 'fine'); g = new THREE.Group(); g.add(this.bow.group); }
-    else if (def.head === 'crossbow') { this.xbow = new CrossbowObject(w.quality === 'fine'); g = new THREE.Group(); g.add(this.xbow.group); }
+    else if (def.head === 'crossbow') {
+      // na mão a besta vai girada 180° em X em volta da empunhadura (mão por baixo da coronha; ver handSwordShape)
+      this.xbow = new CrossbowObject(w.quality === 'fine'); g = new THREE.Group(); g.add(this.xbow.group);
+      this.xbow.group.rotation.x = Math.PI; this.xbow.group.position.y = 2 * GRIP_LOCAL.y;
+    }
     else if (def.head === 'staff') { this.staff = new StaffObject(w.quality === 'fine'); g = new THREE.Group(); g.add(this.staff.group); }
     else g = buildSwordObject(w);
     const outer = new THREE.Group();

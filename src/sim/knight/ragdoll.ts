@@ -11,6 +11,8 @@ import { DT } from '../constants.ts';
 
 export interface SwordShapeDef {
   bladeLength: number; bladeWidth: number; gripLength: number; guardWidth: number; mass: number;
+  /** besta: a arma vai girada 180° em X em volta da empunhadura (mão por baixo da coronha): a coronha sai em −Z */
+  flip?: boolean;
 }
 
 const _a = v3(), _b = v3(), _q = q4(), _q2 = q4(), _rv = v3(), _rv2 = v3();
@@ -49,7 +51,7 @@ export function handSwordShape(J: any, sword: SwordShapeDef | null, reversed = f
   const bl = sword.bladeLength;
   // posições ao longo de Z no modo normal; invertido (mordschlag) espelha: z' = S - z, mão a 0,2 m da ponta
   const S = bl - 0.13;
-  const Z = (z: number) => (reversed ? S - z : z);
+  const Z = (z: number) => (reversed ? S - z : sword.flip ? -z : z);
   // lâmina: caixa fina; meio a partir da guarda
   const blade = new J.BoxShapeSettings(jv(J, 0.008, sword.bladeWidth / 2, bl / 2), 0.003);
   cs.AddShape(jv(J, g.x, g.y, g.z + Z(BLADE_START + bl / 2)), jq(J, 0, 0, 0, 1), blade, 0);
