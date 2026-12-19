@@ -321,7 +321,8 @@ async function boot() {
   const fixedGfx = params.has('fixo');
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
   // o ajuste automático desceu o preset: sempre avisa (a escolha gravada do jogador não muda; ver autoSavePreset)
-  tuner.onPresetChange = (p) => { env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
+  // preset mudou: todos os shaders mudam; o quadro de pré-aquecimento compila tudo de uma vez (não aos poucos, a cada coisa que aparece)
+  tuner.onPresetChange = (p) => { warmPending = true; env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
   let audio: AudioEngine | null = null;
 
   const applySettings = (s: Settings) => {
@@ -767,7 +768,7 @@ async function boot() {
   brhud.onNew = rematch;
   brhud.onMenu = () => void toMenu();
   brhud.onWatch = brWatch;
-  menu.onPreset = (p) => { tuner.cancel(); choosePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
+  menu.onPreset = (p) => { warmPending = true; tuner.cancel(); choosePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
   menu.onSettings = (st) => {
     applySettings(st);
     // prévia: o cavaleiro ao fundo passa a ser a classe escolhida
