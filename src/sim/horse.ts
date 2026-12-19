@@ -32,6 +32,10 @@ export const HORSE = {
   mountRange: 2.4,
   /** do centro até o focinho e até a garupa (o corpo não entra no muro) */
   nose: 1.25, rump: 1.0,
+  /** folga mínima entre os corpos (garupa→focinho) de dois cavalos: a cabeça não entra no outro */
+  gap: 0.6,
+  /** folga do focinho e da garupa até o muro ao girar parado */
+  wallGap: 0.05,
 };
 
 /** comprimento da passada (m) por andamento: a fase da passada anda velocidade/passada (o render casa as patas com isso) */
@@ -41,6 +45,7 @@ export type HorseState = 'stand' | 'rear' | 'dead';
 
 export interface HorseHost {
   phys: PhysicsWorld;
+  horses: Horse[];
   horseVsHorse: JoltNS.CharacterVsCharacterCollisionSimple;
   knights: Knight[];
   rng: Rng;
@@ -50,6 +55,19 @@ export interface HorseHost {
 }
 
 const _f = v3(), _d = v3(), _r0 = v3(), _r1 = v3();
+/** direção (x, z) de afastamento do outro cavalo mais próximo, achada por gapAt */
+const _sep = { x: 0, z: 0 };
+
+/** Distância (no chão) do ponto (px, pz) ao segmento a→b; o ponto mais próximo fica em _q. */
+const _q = { x: 0, z: 0 };
+function ptSeg(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const ex = bx - ax, ez = bz - az;
+  const ll = ex * ex + ez * ez;
+  const t = ll > 1e-9 ? clamp(((px - ax) * ex + (pz - az) * ez) / ll, 0, 1) : 0;
+  _q.x = ax + ex * t; _q.z = az + ez * t;
+  return DM.hypot(px - _q.x, pz - _q.z);
+}
+const cross = (ax: number, az: number, bx: number, bz: number, px: number, pz: number) => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
 
 export class Horse {
   readonly id: number;
@@ -211,14 +229,22 @@ export class Horse {
     if (h.state !== 'stand') turn = 0;
     h.yawRate = approach(h.yawRate, turn, lerp(9, 4.5, clamp(Math.abs(h.speed) / HORSE.gallop, 0, 1)) * DT);
     h.yaw = wrapAngle(h.yaw + h.yawRate * DT);
+    // girando com o focinho ou a garupa contra o muro (a cápsula só cobre o meio do corpo): não gira para dentro dele
+    if (h.yaw !== h.prevYaw && h.turnIntoWall()) { h.yaw = h.prevYaw; h.yawRate = 0; }
     // inclina na curva
     h.lean = approach(h.lean, clamp(-h.yawRate * h.speed * 0.035, -0.22, 0.22), 1.5 * DT);
+    // cabeça e garupa contra os outros cavalos: segura o giro ou o passo que meteria um corpo no outro
+    let mv = h.avoidHorses(h.speed);
     // a cápsula é um cilindro em pé no meio do corpo: sem isso a cabeça e a garupa entram no muro
-    let mv = h.speed;
     if (mv > 0.01) mv = Math.min(mv, Math.max(0, h.wallDist(1, HORSE.nose + mv * DT + 0.1) - HORSE.nose) / DT);
     else if (mv < -0.01) mv = Math.max(mv, -Math.max(0, h.wallDist(-1, HORSE.rump - mv * DT + 0.1) - HORSE.rump) / DT);
     const f = h.fwd(_f);
     h.vel.x = f.x * mv; h.vel.z = f.z * mv;
+    // já sobrepostos (nasceram assim ou o deslize os juntou): afasta devagar
+    if (!h.dead && h.overlap > 0) {
+      const ps = Math.min(1.5, h.overlap * 5);
+      h.vel.x += h.sepX * ps; h.vel.z += h.sepZ * ps;
+    }
     if (h.onGround) h.vel.y = Math.min(0, h.vel.y); else h.vel.y += GRAVITY * DT;
     const J = h.host.phys.J, ph = h.host.phys;
     h.tmpVec.Set(h.vel.x, h.vel.y, h.vel.z);
@@ -254,11 +280,90 @@ export class Horse {
     else h.pushOut();
   }
   private prevButtons = 0;
+  /** quanto o corpo invade o de outro cavalo (m, além da folga) e para onde sair */
+  private overlap = 0;
+  private sepX = 0; private sepZ = 0;
+
+  /** Menor distância (no chão) entre o corpo deste cavalo na pose (x, z, yaw) e o de outro cavalo; a direção de
+   *  afastamento do mais próximo fica em _sep. Infinity se não há nenhum perto. */
+  private gapAt(x: number, z: number, yaw: number): number {
+    const fx = DM.sin(yaw), fz = DM.cos(yaw);
+    const ax = x - fx * HORSE.rump, az = z - fz * HORSE.rump, bx = x + fx * HORSE.nose, bz = z + fz * HORSE.nose;
+    const near = HORSE.nose * 2 + HORSE.gap + 0.5;
+    let best = Infinity;
+    for (const o of this.host.horses) {
+      if (o === this || Math.abs(o.pos.y - this.pos.y) > 2) continue;
+      const dx = o.pos.x - x, dz = o.pos.z - z;
+      if (dx * dx + dz * dz > near * near) continue;
+      const ox = DM.sin(o.yaw), oz = DM.cos(o.yaw);
+      const cx = o.pos.x - ox * HORSE.rump, cz = o.pos.z - oz * HORSE.rump, ex = o.pos.x + ox * HORSE.nose, ez = o.pos.z + oz * HORSE.nose;
+      let d: number, sx: number, sz: number;
+      // segmentos que se cruzam: distância 0, sai pelo lado oposto ao centro do outro
+      const c1 = cross(ax, az, bx, bz, cx, cz), c2 = cross(ax, az, bx, bz, ex, ez);
+      const c3 = cross(cx, cz, ex, ez, ax, az), c4 = cross(cx, cz, ex, ez, bx, bz);
+      if (((c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0)) && ((c3 > 0 && c4 < 0) || (c3 < 0 && c4 > 0))) {
+        d = 0; sx = -dx; sz = -dz;
+      } else {
+        // senão o mais perto é sempre uma das quatro pontas contra o outro segmento
+        d = ptSeg(ax, az, cx, cz, ex, ez); sx = ax - _q.x; sz = az - _q.z;
+        let e = ptSeg(bx, bz, cx, cz, ex, ez);
+        if (e < d) { d = e; sx = bx - _q.x; sz = bz - _q.z; }
+        e = ptSeg(cx, cz, ax, az, bx, bz);
+        if (e < d) { d = e; sx = _q.x - cx; sz = _q.z - cz; }
+        e = ptSeg(ex, ez, ax, az, bx, bz);
+        if (e < d) { d = e; sx = _q.x - ex; sz = _q.z - ez; }
+      }
+      if (d < best) {
+        best = d;
+        const l = DM.hypot(sx, sz);
+        // centros juntos: para o lado do próprio corpo
+        if (l > 1e-5) { _sep.x = sx / l; _sep.z = sz / l; } else { _sep.x = fz; _sep.z = -fx; }
+      }
+    }
+    return best;
+  }
+
+  /** Segura o giro deste passo e/ou encurta o passo `mv` (m/s ao longo do focinho) se meteriam o corpo no de outro
+   *  cavalo. Afastar-se (ou não chegar mais perto) é sempre permitido, então dois cavalos colados conseguem sair. */
+  private avoidHorses(mv: number): number {
+    const h = this;
+    if (h.host.horses.length < 2) { h.overlap = 0; return mv; }
+    const G = HORSE.gap;
+    const g0 = h.gapAt(h.pos.x, h.pos.z, h.prevYaw);
+    h.overlap = g0 < G - 0.02 ? G - g0 : 0;
+    h.sepX = _sep.x; h.sepZ = _sep.z;
+    const ok = (yaw: number, m: number) => {
+      const g = h.gapAt(h.pos.x + DM.sin(yaw) * m * DT, h.pos.z + DM.cos(yaw) * m * DT, yaw);
+      return g >= G || g >= g0 - 1e-4;
+    };
+    if (ok(h.yaw, mv)) return mv;
+    const turned = h.yaw !== h.prevYaw;
+    // o giro é que mete a cabeça no outro: segue reto
+    if (turned && ok(h.prevYaw, mv)) { h.yaw = h.prevYaw; h.yawRate = 0; return mv; }
+    if (turned && !ok(h.yaw, 0)) { h.yaw = h.prevYaw; h.yawRate = 0; }
+    // anda só até encostar
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 5; i++) { const t = (lo + hi) / 2; if (ok(h.yaw, mv * t)) lo = t; else hi = t; }
+    return mv * lo;
+  }
+
+  /** O giro deste passo mete o focinho ou a garupa num muro (e mais do que antes do giro)? */
+  private turnIntoWall(): boolean {
+    const c1 = this.wallClear(this.yaw);
+    if (c1 >= HORSE.wallGap) return false;
+    return c1 < this.wallClear(this.prevYaw) - 1e-4;
+  }
+
+  /** Folga do focinho e da garupa até o muro mais próximo, com o cavalo virado para `yaw`. */
+  private wallClear(yaw: number): number {
+    const m = 0.3;
+    return Math.min(this.wallDist(1, HORSE.nose + m, yaw) - HORSE.nose, this.wallDist(-1, HORSE.rump + m, yaw) - HORSE.rump);
+  }
 
   /** Distância até um muro (superfície quase vertical: duas alturas batem juntas; encosta não conta) à frente
    *  (dir 1) ou atrás (dir −1), até `max`. Infinity se livre. */
-  private wallDist(dir: number, max: number): number {
-    const f = this.fwd(_f), ph = this.host.phys;
+  private wallDist(dir: number, max: number, yaw = this.yaw): number {
+    const f = vSet(_f, DM.sin(yaw), 0, DM.cos(yaw)), ph = this.host.phys;
     vSet(_r1, f.x * dir * max, 0, f.z * dir * max);
     const a = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + 1.0, this.pos.z), _r1);
     if (a < 0) return Infinity;
