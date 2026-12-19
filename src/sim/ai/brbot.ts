@@ -5,10 +5,10 @@ import { BTN, type InputFrame } from '../input.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { WEAPONS } from '../data.ts';
 import { Rng } from '../rng.ts';
-import { DuelBot, type Difficulty } from './duelist.ts';
+import { DuelBot, rangedPick, type Difficulty } from './duelist.ts';
 import { executable } from '../combat/execution.ts';
 import { corpseItems, lootValue, weaponScore } from '../br/loot.ts';
-import { isRanged, rangedSlot } from '../knight/equipment.ts';
+import { isRanged } from '../knight/equipment.ts';
 import { LOOT } from '../data.ts';
 import { Obstacles } from '../world/obstacles.ts';
 import type { Knight } from '../knight/knight.ts';
@@ -103,6 +103,10 @@ export class BrBot {
   private lootStarted = false;
   private waitT = 0;
   private sprinting = true;
+  /** quem me feriu por último (também de longe: flecha, virote, brasa) e até quando isso pesa na decisão */
+  private threatId = -1;
+  private threatUntil = 0;
+  private lastHurt = -1e9;
   readonly aggression: number;
   readonly greed: number;
 
@@ -126,6 +130,14 @@ export class BrBot {
     out.moveX = 0; out.moveZ = 0; out.buttons = 0; out.slot = -1; out.lockTarget = -1; out.pitch = 0;
     if (k.dead || !sim.br) return out;
     const c = k.combat;
+    // ferido agora: lembra de quem foi por uns segundos e decide já (um tiro de longe não pode passar batido)
+    if (k.hurtT > this.lastHurt) {
+      this.lastHurt = k.hurtT;
+      if (k.killer >= 0 && k.killer !== k.id) {
+        if (this.threatId !== k.killer || sim.time > this.threatUntil) this.nextDecide = Math.min(this.nextDecide, this.tick + 6);
+        this.threatId = k.killer; this.threatUntil = sim.time + 7;
+      }
+    }
     // saque/bandagem em curso: espera (se apanhar, a ação é interrompida e a luta assume)
     if (c.act === 'loot' || c.act === 'bandage') { this.lootStarted ||= c.act === 'loot'; out.yaw = k.yaw; return out; }
     if (this.tick >= this.nextDecide) { this.decide(sim); this.nextDecide = this.tick + 18 + (k.id % 5); }
@@ -158,8 +170,12 @@ export class BrBot {
     if (c.act === 'none' && this.tick % 30 === 0) {
       const e = k.eq;
       // arco com flechas abre a luta de longe; senão a melhor arma de corpo a corpo
-      const melee = (i: number) => (isRanged(e.swords[i]?.type) && e.swords[i]?.type !== 'staff' ? -1 : weaponScore(e.swords[i]));
-      const bow = rangedSlot(e);
+      // o cajado sem essência é só um bordão: abaixo de qualquer espada (o nível 3 dele é o da magia)
+      const melee = (i: number) => {
+        const ty = e.swords[i]?.type;
+        return ty === 'staff' ? weaponScore(e.swords[i]) - 260 : isRanged(ty) ? -1 : weaponScore(e.swords[i]);
+      };
+      const bow = rangedPick(e);
       const best = melee(0) >= melee(1) ? 0 : 1;
       const want = bow >= 0 ? bow : e.swords[best] && melee(best) >= 0 ? best : e.dagger ? 2 : -1;
       if (want >= 0 && want !== e.active) out.slot = want;
@@ -185,11 +201,19 @@ export class BrBot {
     const tier = Math.max(k.eq.swords[0] ? WEAPONS[k.eq.swords[0].type].tier : 0, k.eq.swords[1] ? WEAPONS[k.eq.swords[1].type].tier : 0);
     // quem me feriu agora há pouco
     const attacker = sim.time - k.hurtT < 2.5 && k.killer >= 0 ? sim.knights[k.killer] : null;
+    // quem anda me ferindo (de perto ou de longe) e ainda está por perto
+    const threatK = this.threatId >= 0 && sim.time < this.threatUntil ? sim.knights[this.threatId] : null;
+    const threat = threatK && !threatK.dead && threatK !== k && k.distanceTo(threatK) < 45 ? threatK : null;
+    const td = threat ? k.distanceTo(threat) : 1e9;
     const set = (g: BrGoal) => { if (g !== prevGoal) { this.stuck = 0; this.detourUntil = 0; this.lootStarted = false; this.pressed = false; } this.goal = g; };
 
-    // fugir: pouca vida e inimigo mais inteiro perto
-    if (foe && hpF < 0.3 && fd < 16 && fd > 2.2 && foe.hp > k.hp * 1.25 && !executable(foe)) {
-      const dx = k.pos.x - foe.pos.x, dz = k.pos.z - foe.pos.z, d = DM.hypot(dx, dz) || 1;
+    // fugir: pouca vida e inimigo mais inteiro perto (ou quem me alveja de longe)
+    const danger = foe && fd < 16 ? foe : threat;
+    const dd = danger === foe ? fd : td;
+    // no mano a mano final, ou com o fogo quase fechado, não há para onde correr: luta
+    const cornered = br.aliveCount <= 2 || z.next.r < 20;
+    if (danger && !cornered && hpF < 0.3 && dd < (danger === foe ? 16 : 45) && dd > 2.2 && danger.hp > k.hp * 1.25 && !executable(danger)) {
+      const dx = k.pos.x - danger.pos.x, dz = k.pos.z - danger.pos.z, d = DM.hypot(dx, dz) || 1;
       // longe do inimigo, mas puxando para dentro do fogo
       const cx = z.cur.x - k.pos.x, cz = z.cur.z - k.pos.z, cd = DM.hypot(cx, cz) || 1;
       const pull = inside < 25 ? 1.2 : 0.3;
@@ -198,12 +222,13 @@ export class BrBot {
     }
     // lutar: inimigo colado, alguém me atacando, ou alvo executável perto
     // arqueiro com flechas luta de longe (com linha livre)
-    const ranged = rangedSlot(k.eq) >= 0;
+    const ranged = rangedPick(k.eq) >= 0;
     const fightR = ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
     if (foe && (fd < fightR || (foe && executable(foe) && fd < 9)) && !(inside < -4 && fd > 2.5)) { this.targetId = foe.id; set('fight'); return; }
     if (attacker && !attacker.dead && k.distanceTo(attacker) < 9) { this.targetId = attacker.id; set('fight'); return; }
-    // enfaixar longe de todos
-    if (k.bleed > 0.6 && k.eq.bandages > 0 && fd > 13) { set('bandage'); return; }
+    if (threat && td < 9) { this.targetId = threat.id; set('fight'); return; }
+    // enfaixar longe de todos (e não debaixo de flechas)
+    if (k.bleed > 0.6 && k.eq.bandages > 0 && fd > 13 && !threat) { set('bandage'); return; }
     // fogo: fora do anel ou do próximo quando ele está para fechar
     const travel = Math.max(0, -insideNext) / 2.6;
     if (inside < 6 || (insideNext < 0 && (z.phase === 'shrink' || z.remaining < travel * 1.6 + 12))) {
@@ -212,6 +237,13 @@ export class BrBot {
       const go = Math.max(0, d - tgt.r * 0.55);
       this.dest.x = k.pos.x + (dx / d) * go; this.dest.z = k.pos.z + (dz / d) * go;
       set('zone'); return;
+    }
+    // alvejado de longe: o arqueiro responde ao tiro; quem luta de perto vai para cima dele
+    if (threat && z.inside(threat.pos.x, threat.pos.z) > 0) {
+      this.targetId = threat.id;
+      if (ranged && td < 22 && !wallBetween(sim, k, threat.pos.x, threat.pos.z, td)) { set('fight'); return; }
+      this.dest.x = threat.pos.x; this.dest.z = threat.pos.z;
+      set('hunt'); return;
     }
     // caçar: bem armado e inteiro, ou no fim (poucos vivos, fogo fechando); prefere quem já está brigando
     const late = br.aliveCount <= 4 || z.stage >= 3;

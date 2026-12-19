@@ -14,7 +14,7 @@ import { B, type Region } from '../skeleton.ts';
 import type { ActKind, Phase } from '../combat/combat.ts';
 import type { Knight } from '../knight/knight.ts';
 import { DM } from '../dmath.ts';
-import { ammoOf, rangedSlot } from '../knight/equipment.ts';
+import { ammoOf, isRanged, rangedSlot, type Equipment } from '../knight/equipment.ts';
 
 export type Difficulty = 'escudeiro' | 'cavaleiro' | 'campeao' | 'carrasco';
 /** Jeito de lutar: agressividade (0..1) e peso de cada técnica (1 = normal). */
@@ -114,6 +114,8 @@ export class DuelBot {
   private shotErr = { yaw: 0, pitch: 0 };
   private shootCd = 0;
   lastTech = '';
+  /** o alvo tem arco, besta ou cajado carregado na mão: encurta a distância correndo */
+  private shooter = false;
 
   /** `style` fixa o jeito de lutar (campeões do torneio); sem ele, a seed sorteia. */
   constructor(k: Knight, diff: Difficulty | DiffDef, seed: number, style?: Partial<BotStyle>) {
@@ -159,6 +161,7 @@ export class DuelBot {
     if (!target || k.dead) { out.lockTarget = -1; return out; }
     if (target.id !== this.targetId) { this.targetId = target.id; for (const s of this.snaps) Object.assign(s, newSnap()); this.threatKey = -1; this.plan = null; }
     this.record(target);
+    this.shooter = !target.dead && target.combat.ranged && ammoOf(target.eq, target.eq.weapon) > 0;
     const dx = target.pos.x - k.pos.x, dz = target.pos.z - k.pos.z;
     const dist = DM.hypot(dx, dz);
     const yawTo = DM.atan2(dx, dz);
@@ -258,7 +261,8 @@ export class DuelBot {
     const lowStamina = k.stamina < 26;
     // sangrando forte: recua e enfaixa quando tiver espaço
     const wantsBandage = k.bleed > 1.2 && k.eq.bandages > 0 && k.hp > 12;
-    if (wantsBandage && ready) {
+    // de frente para um arco (besta, cajado) carregado, recuar só dá mais tiros: enfaixa depois, agora vai para cima
+    if (wantsBandage && ready && !this.shooter) {
       const safe = dist > theirReach + 1.0 && !ATTACKS.has(s.act);
       if (safe) { out.buttons |= BTN.BANDAGE; this.plan = null; this.mode = 'watch'; return out; }
       this.move(out, dist, theirReach + 2.2, yawTo, 0.7);
@@ -334,6 +338,8 @@ export class DuelBot {
    */
   private archery(target: Knight, out: InputFrame, dist: number, yawTo: number): boolean {
     const k = this.k, c = k.combat, e = k.eq;
+    // sem a mão direita não troca de arma (a troca falharia e o bot ficaria parado pedindo)
+    const swap = !k.severed[B.HandR];
     // arco ou besta (com munição; a besta armada conta)
     this.shootCd = Math.max(0, this.shootCd - DT);
     // cajado: perto, repulsão; sem essência ou perto sem ela, vira bordão (o corpo a corpo comum)
@@ -345,11 +351,17 @@ export class DuelBot {
         return true;
       }
       if (c.act === 'wave') { out.yaw = yawTo; return true; }
-      if (c.act !== 'draw' && (dist < 3.6 || e.essence < SPELL.ember.cost)) return false;
+      if (c.act !== 'draw' && (dist < 3.6 || e.essence < SPELL.ember.cost)) {
+        // com uma arma de verdade no outro slot, larga o bordão por ela
+        const ms = swap ? meleeSlot(e, false) : -1;
+        if (ms >= 0 && c.act === 'none') { out.slot = ms; return true; }
+        return false;
+      }
     }
     const bowSlot = c.ranged && ammoOf(e, e.weapon) > 0 ? e.active : rangedSlot(e);
     if (bowSlot < 0) {
-      if (c.ranged && !c.staff && c.act === 'none' && e.dagger) { out.slot = 2; return true; }
+      // arco/besta sem munição: a melhor arma de corpo a corpo (espada do outro slot, senão a adaga)
+      if (c.ranged && !c.staff && c.act === 'none' && swap) { const ms = meleeSlot(e, true); if (ms >= 0) { out.slot = ms; return true; } }
       return false;
     }
     const holding = c.ranged;
@@ -357,12 +369,14 @@ export class DuelBot {
     const close = dist < 3.6;
     const ammo = ammoOf(e, e.weapon);
     if (holding && !staff && (close || ammo <= 0) && c.act === 'none') {
-      // perto (ou sem munição): adaga
-      if (e.dagger) out.slot = 2;
-      return !!e.dagger;
+      // perto (ou sem munição): a espada do outro slot, senão a adaga
+      const ms = swap ? meleeSlot(e, true) : -1;
+      if (ms >= 0) out.slot = ms;
+      return ms >= 0;
     }
     if (!holding) {
-      if (dist > 6.5 && c.act === 'none' && e.active !== bowSlot) { out.slot = bowSlot; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
+      const pick = rangedPick(e);
+      if (dist > 6.5 && c.act === 'none' && pick >= 0 && e.active !== pick && swap) { out.slot = pick; this.move(out, dist, dist + 1, yawTo, 0.2); return true; }
       return false;
     }
     const R = k.host.world.radius;
@@ -699,11 +713,32 @@ export class DuelBot {
     }
     out.moveZ = clamp(mz, -1, 1);
     out.moveX = out.moveX || clamp(mx, -1, 1);
-    if (dist > 7 && err > 0) out.buttons |= BTN.SPRINT;
+    if ((dist > 7 || (this.shooter && dist > 2.6 && !this.k.combat.ranged)) && err > 0) out.buttons |= BTN.SPRINT;
   }
 }
 
 const _m = v3(), _d = v3();
+/** Melhor arma de corpo a corpo à mão: a espada (machado, maça, lança...) de maior nível num slot, senão a adaga
+ *  (se `dagger`); -1 = nenhuma. Arco, besta e cajado não contam. */
+export function meleeSlot(e: Equipment, dagger: boolean): number {
+  let best = -1, bt = -1;
+  for (let i = 0; i < 2; i++) {
+    const w = e.swords[i];
+    if (w && !isRanged(w.type) && WEAPONS[w.type].tier > bt) { bt = WEAPONS[w.type].tier; best = i; }
+  }
+  return best >= 0 ? best : dagger && e.dagger ? 2 : -1;
+}
+/** Slot da arma de tiro que vale (re)empunhar: com munição; o cajado, se não está na mão, só com essência para três
+ *  brasas (senão o bot troca para ele, lança uma, volta para a espada e repete a cada dois segundos). -1 = nenhuma. */
+export function rangedPick(e: Equipment): number {
+  for (let i = 0; i < 2; i++) {
+    const w = e.swords[i];
+    if (!w || !isRanged(w.type) || ammoOf(e, w) <= 0) continue;
+    if (w.type === 'staff' && i !== e.active && e.essence < SPELL.ember.cost * 3) continue;
+    return i;
+  }
+  return -1;
+}
 /** Ângulo de tiro (rad) para acertar um ponto a `x` m na horizontal e `y` m acima com velocidade `v` (trajetória baixa). */
 export function ballistic(v: number, x: number, y: number): number {
   const g = ARROW.gravity, v2 = v * v;
