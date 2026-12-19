@@ -670,7 +670,7 @@ async function boot() {
     if (c.catching) netCatchEl.textContent = `${c.catchKind === 'volta' ? 'Reconectando' : 'Alcançando a partida'}… ${Math.floor(c.catchProgress * 100)}%`;
     netEl.classList.remove('hidden');
     netEl.classList.toggle('warn', bad);
-    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? ''}</b>${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
+    netEl.innerHTML = `Online · sala <b>${c.lobby?.code ?? c.code}</b>${c.buffered > c.target + 8 ? ' · alcançando o servidor' : ''}`
       + (bad ? `<br>Esta partida divergiu do servidor no passo ${c.desyncAt}: o que você vê pode não ser o que os outros veem. Recarregue a página (Ctrl+F5) e entre de novo.` : '') + note;
   };
 
