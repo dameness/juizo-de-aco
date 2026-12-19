@@ -43,7 +43,6 @@ export class Environment {
   private envRT: THREE.RenderTarget | null = null;
   private prevEnvRT: THREE.RenderTarget | null = null;
   private fires: Fires | null = null;
-  private shadowFrame = 0;
   readonly fog: THREE.FogExp2;
 
   private gfx: Gfx;
@@ -272,7 +271,7 @@ export class Environment {
     this.sun.color.copy(C.duskSun).lerp(C.nightSun, n);
     this.sun.intensity = DUSK.sunI + (NIGHT.sunI - DUSK.sunI) * n + w.lightning * 6;
     // sol acompanha a câmera (sombra simples). Sem CSM o centro anda em passos de um texel do mapa no plano da luz:
-    // a sombra não tremula quando a câmera anda (e o mapa refeito a cada 2 quadros no Baixo casa com a consulta)
+    // a borda da sombra não tremula quando a câmera anda
     const pr = this.gfx.preset;
     if (!this.csm && this.sun.castShadow) {
       const texel = pr.shadowFar / pr.shadowMapSize;
@@ -280,9 +279,6 @@ export class Environment {
       this.sun.target.position.set(0, 0, 0).addScaledVector(L_RIGHT, x).addScaledVector(L_UP, y).addScaledVector(L_BACK, z);
     } else this.sun.target.position.copy(camPos);
     this.sun.position.copy(this.sun.target.position).add(SUN_OFF);
-    const sh = this.sun.shadow as THREE.DirectionalLightShadow & { autoUpdate: boolean; needsUpdate: boolean };
-    if (pr.shadowEvery > 1) { sh.autoUpdate = false; if (this.shadowFrame++ % pr.shadowEvery === 0) sh.needsUpdate = true; }
-    else sh.autoUpdate = true;
     this.sky.position.copy(camPos);
     // preenchimento: de trás e acima da câmera para onde ela olha
     if (cam) cam.getWorldDirection(this.fwd); else this.fwd.set(0, 0, -1);
