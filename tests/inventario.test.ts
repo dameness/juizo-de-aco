@@ -250,3 +250,24 @@ describe('inventário do battle royale', () => {
     srv.dispose(); cli.dispose();
   }, 300_000);
 });
+
+describe('E com cavalo perto do baú', () => {
+  it('abre o baú que está na frente; virado para o cavalo, monta', async () => {
+    for (const face of ['chest', 'horse'] as const) {
+      const { sim, br, p, c, f, press, step, m } = await atChest(7);
+      // cavalo ao lado, 1,6 m à esquerda de quem olha o baú
+      const yawChest = Math.atan2(c.pos.x - p.pos.x, c.pos.z - p.pos.z);
+      const hx = p.pos.x + Math.cos(yawChest) * 1.6, hz = p.pos.z - Math.sin(yawChest) * 1.6;
+      const h = sim.addHorse({ x: hx, y: p.pos.y, z: hz }, yawChest);
+      const yaw = face === 'chest' ? yawChest : Math.atan2(hx - p.pos.x, hz - p.pos.z);
+      f.yaw = yaw;
+      step(40);
+      expect(sim.nearHorse(p)).toBe(h);
+      expect(sim.interactChoice(p)).toBe(face === 'chest' ? 'loot' : 'horse');
+      press(BTN.INTERACT);
+      if (face === 'chest') { expect(br.panel(p)?.container).toBe(c.id); expect(p.mount).toBe(-1); }
+      else { expect(p.mount).toBe(h.id); expect(br.panel(p)).toBeNull(); }
+      m.dispose();
+    }
+  }, 60_000);
+});

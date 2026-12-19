@@ -620,3 +620,22 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
   #invpanel .inv-mid h3:not(:first-child) { margin-top: 8px; }
 }
 .br-prompt .br-inv-k { font-style: normal; font-size: 14px; color: var(--dim); margin-left: 10px; }
+
+/* ícones dos itens (SVG em linha, na cor do texto) */
+#invpanel .it:not(.stack .it) { display: grid; grid-template-columns: 30px 1fr; column-gap: 8px; align-items: center; }
+#invpanel .it-t { min-width: 0; display: flex; flex-direction: column; }
+.it-i { width: 28px; height: 28px; fill: none; stroke: #d8c8a6; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
+.it-i .f { fill: rgba(216,200,166,0.16); }
+.it-i .thin { stroke-width: 0.9; opacity: 0.8; }
+.it-i .cut { stroke-width: 1.1; opacity: 0.7; }
+.it-i .hole { fill: rgba(0,0,0,0.55); stroke-width: 1.1; }
+.it-i .mail { fill: rgba(216,200,166,0.1); stroke-dasharray: 1.6 1.2; }
+.it-i .dot { fill: #c9a24a; stroke: none; }
+.it-i .gem { fill: rgba(255,110,50,0.55); stroke: #ff9a5a; }
+.it-i .cross { stroke: #b03a2e; stroke-width: 2; }
+#invpanel .it.weapon.fine .it-i { stroke: #f0d48a; }
+#invpanel .it.weapon.rusty .it-i { stroke: #a98f78; }
+#invpanel .stack .it .it-i { width: 22px; height: 22px; margin-right: 6px; flex: none; }
+#invpanel .stack .it { align-items: center; }
+#invpanel .stack .it .it-n { flex: 1; }
+.inv-ghost .it-i { width: 22px; height: 22px; }

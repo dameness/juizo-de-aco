@@ -1359,7 +1359,7 @@ async function boot() {
     }
     if (brhud.visible && sim.br) {
       brHintT -= dt;
-      if (brHintT <= 0) { brHintT = 0.1; brHint = p && !p.dead ? sim.br.hint(p) : null; }
+      if (brHintT <= 0) { brHintT = 0.1; brHint = p && !p.dead && sim.interactChoice(p) !== 'horse' ? sim.br.hint(p) : null; }
       brhud.update(dt, sim, p, camK, tp.yaw, brHint);
       // painel de saque: aberto quando a sim diz; solta o mouse para arrastar e prende de volta ao fechar
       const invMe = p && !p.dead && !brhud.resultVisible && !replay ? p : null;
@@ -1375,7 +1375,7 @@ async function boot() {
     }
     // painel de teclas: o que o jogador pode fazer agora
     const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled && !invPanel.visible;
-    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && !!sim.nearHorse(p), ride: rideHint(sim, p), inv: scene === 'br' } : null);
+    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible && (!p || sim.interactChoice(p) !== 'horse') ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && sim.interactChoice(p) === 'horse', ride: rideHint(sim, p), inv: scene === 'br' } : null);
 
     // fim da partida
     if (m.result && endAt < 0) {

@@ -2,6 +2,7 @@
 // alcance ("Proximidades"); no meio a bolsa, a munição e as bandagens; à direita o que você veste e empunha.
 // Arrastar entre as colunas (ou duplo clique / botão direito) vira uma ação de inventário na entrada do jogador: a sim
 // valida e aplica no passo seguinte. O painel só lê a sim; aberto ou fechado é o que a sim diz.
+import { itemIcon, stackIcon } from './itemicons.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import type { ArmorItem, Item, WeaponItem } from '../sim/knight/equipment.ts';
@@ -239,9 +240,9 @@ export class InvPanel {
     const cmp = own && !(src >= L_BAG) ? 0 : compareItem(me, it);
     const arrow = cmp > 0 ? '<b class="cmp up" title="Melhor que o seu">▲</b>' : cmp < 0 ? '<b class="cmp down" title="Pior que o seu">▼</b>' : '';
     const name = it.kind === 'arrows' ? `Flechas (${it.n})` : it.kind === 'bolts' ? `Virotes (${it.n})` : itemName(it);
-    return `<div class="it ${it.kind} ${q} ${cls}" data-src="${src}" data-uid="${it.uid}">`
+    return `<div class="it ${it.kind} ${q} ${cls}" data-src="${src}" data-uid="${it.uid}">${itemIcon(it)}<div class="it-t">`
       + `<span class="it-n">${esc(name)}${arrow}</span><span class="it-s">${esc(sub)}</span>`
-      + (bar >= 0 ? `<i class="it-bar"><i style="width:${Math.round(bar * 100)}%"></i></i>` : '') + '</div>';
+      + (bar >= 0 ? `<i class="it-bar"><i style="width:${Math.round(bar * 100)}%"></i></i>` : '') + '</div></div>';
   }
 
   /** Vaga do equipamento ou da bolsa (alvo de soltar; com item, arrastável). */
@@ -255,7 +256,7 @@ export class InvPanel {
   private stack(loc: number, name: string, n: number, max: number, kind: string): string {
     if (n > 0) this.items.set(`${loc}:0`, kind === 'bandage' ? { kind: 'bandage', uid: 0 } : { kind: kind as 'arrows', uid: 0, n });
     return `<div class="slot stack${n ? '' : ' empty'}" data-drop="${loc}">`
-      + `<div class="it ${kind}" ${n ? `data-src="${loc}" data-uid="0"` : ''}><span class="it-n">${name}</span><span class="it-c">${n}/${max}</span></div></div>`;
+      + `<div class="it ${kind}" ${n ? `data-src="${loc}" data-uid="0"` : ''}>${stackIcon(kind)}<span class="it-n">${name}</span><span class="it-c">${n}/${max}</span></div></div>`;
   }
 
   /** Para os prints e testes: o painel tem o que a sim tem. */

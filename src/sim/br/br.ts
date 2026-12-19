@@ -229,35 +229,46 @@ export class BattleRoyale {
   }
 
   /** O que está ao alcance de E (o mais perto) e à vista do peito: nada de saquear através de parede ou cerca. */
-  private findTarget(k: Knight, onlyContainers = false): { t: LootTarget; d: number } | null {
-    let best: { t: LootTarget; d: number } | null = null;
+  private findTarget(k: Knight, onlyContainers = false): { t: LootTarget; d: number; cost: number } | null {
+    // o que está na frente (para onde o cavaleiro olha, que é o centro da tela) vence o que só está mais perto
+    let best: { t: LootTarget; d: number; cost: number } | null = null;
+    const consider = (t: LootTarget, d: number, x: number, z: number) => {
+      const cost = d + aimCost(k, x, z);
+      if (!best || cost < best.cost) best = { t, d, cost };
+    };
     for (const c of this.containers) {
       const dy = Math.abs(c.pos.y - k.pos.y);
       if (dy > 1.8) continue;
       const dd = this.reachDist(k, c);
       if (dd > (c.knight >= 0 ? 2.0 : 1.9)) continue;
       if (c.knight >= 0 && !this.sim.knights[c.knight].dead) continue;
-      if (best && dd >= best.d) continue;
+      if (best && dd + aimCost(k, c.pos.x, c.pos.z) >= (best as { cost: number }).cost) continue;
       if (!reachClear(k, c.pos.x, this.topOf(c), c.pos.z, LOS_Y)) continue;
-      best = { t: { kind: 'container', id: c.id }, d: dd };
+      consider({ kind: 'container', id: c.id }, dd, c.pos.x, c.pos.z);
     }
     if (onlyContainers) return best;
     for (const p of this.sim.props) {
       if (p.kind !== 'weapon' || !p.item) continue;
       const d = DM.hypot(p.pos.x - k.pos.x, p.pos.z - k.pos.z);
       if (d > 1.6 || Math.abs(p.pos.y - k.pos.y) > 1.6) continue;
-      if (best && d >= best.d) continue;
+      if (best && d + aimCost(k, p.pos.x, p.pos.z) >= (best as { cost: number }).cost) continue;
       if (!reachClear(k, p.pos.x, p.pos.y + 0.3, p.pos.z, LOS_Y)) continue;
-      best = { t: { kind: 'prop', id: p.id }, d };
+      consider({ kind: 'prop', id: p.id }, d, p.pos.x, p.pos.z);
     }
     for (const g of this.ground) {
       const d = DM.hypot(g.pos.x - k.pos.x, g.pos.z - k.pos.z);
       if (d > 1.6 || Math.abs(g.pos.y - k.pos.y) > 1.6) continue;
-      if (best && d >= best.d) continue;
+      if (best && d + aimCost(k, g.pos.x, g.pos.z) >= (best as { cost: number }).cost) continue;
       if (!reachClear(k, g.pos.x, g.pos.y + 0.25, g.pos.z, LOS_Y)) continue;
-      best = { t: { kind: 'ground', id: g.uid }, d };
+      consider({ kind: 'ground', id: g.uid }, d, g.pos.x, g.pos.z);
     }
     return best;
+  }
+
+  /** Custo do melhor alvo de E (baú, cadáver ou item) para comparar com o cavalo: distância + quanto fora da mira. */
+  interactCost(k: Knight): number | null {
+    if (k.dead || this.panels[k.id]) return null;
+    return this.findTarget(k)?.cost ?? null;
   }
 
   private propOf(id: number): Prop | undefined { return this.sim.props.find((p) => p.id === id); }
@@ -615,3 +626,11 @@ export class BattleRoyale {
 }
 
 const wrap = (a: number) => DM.atan2(DM.sin(a), DM.cos(a));
+
+/** Quanto um alvo de E fica fora da frente do cavaleiro, em metros equivalentes (1,2 m por radiano). */
+export function aimCost(k: Knight, x: number, z: number): number {
+  let a = DM.atan2(x - k.pos.x, z - k.pos.z) - k.yaw;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return Math.abs(a) * 1.2;
+}

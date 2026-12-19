@@ -17,7 +17,7 @@ import { sandboxWorld } from './world/arenas.ts';
 import { Knight } from './knight/knight.ts';
 import { SimWeather } from './world/weather.ts';
 import type JoltNS from 'jolt-physics/wasm-compat';
-import { BattleRoyale, type BrOpts } from './br/br.ts';
+import { BattleRoyale, aimCost, type BrOpts } from './br/br.ts';
 import { PhysLod } from './knight/lod.ts';
 import { Horse, HORSE } from './horse.ts';
 import { applyStrike } from './combat/hits.ts';
@@ -130,9 +130,22 @@ export class Sim {
   // ganchos do cavaleiro (cavalo, saque do battle royale)
   interact(k: Knight): boolean {
     if (k.mount >= 0) { this.dismount(k); return true; }
+    const c = this.interactChoice(k);
+    if (c === 'horse') { this.mountHorse(k, this.nearHorse(k)!); return true; }
+    return c === 'loot' ? this.br!.interact(k) : false;
+  }
+
+  /**
+   * O que E faz agora (a pé): montar no cavalo ou abrir/pegar o saque. Vence o que está mais na frente do cavaleiro
+   * (o centro da tela), depois o mais perto: um baú na mira ganha do cavalo do lado. O HUD usa a mesma escolha.
+   */
+  interactChoice(k: Knight): 'horse' | 'loot' | null {
     const h = this.nearHorse(k);
-    if (h) { this.mountHorse(k, h); return true; }
-    return this.br?.interact(k) ?? false;
+    const lc = this.br?.interactCost(k) ?? null;
+    if (!h) return lc !== null ? 'loot' : null;
+    if (lc === null) return 'horse';
+    const hd = Math.max(0, DM.hypot(h.pos.x - k.pos.x, h.pos.z - k.pos.z) - 0.6);
+    return hd + aimCost(k, h.pos.x, h.pos.z) < lc ? 'horse' : 'loot';
   }
 
   addHorse(pos: V3, yaw: number): Horse {
