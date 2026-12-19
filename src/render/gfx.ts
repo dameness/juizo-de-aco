@@ -246,18 +246,32 @@ export class Gfx {
   debugNoPost = typeof location !== 'undefined' && location.search.includes('nopost');
 
   /**
-   * Compila no carregamento o que a partida vai desenhar: um quadro a mais com tudo visível e sem recorte de vista
-   * (muralha de fogo e a luz dela, sangue, faíscas, chuva, construções longe, `extra` = o que está fora da cena, como
-   * cavalos longe). Sem isso cada coisa compilava o shader na primeira vez que aparecia, no meio da luta (tranco de
-   * dezenas a centenas de ms no PC fraco). O quadro de verdade vem logo depois e cobre este.
+   * Compila no carregamento o que a partida vai desenhar: um quadro a mais em que aparece, sem recorte de vista, um
+   * objeto de cada combinação material × tipo × atributos da geometria (o que decide o shader), com todas as luzes
+   * acesas (muralha de fogo e a luz dela, sangue, faíscas, chuva, construções longe; `extra` = o que está fora da
+   * cena, como cavalos longe). Sem isso cada coisa compilava o shader na primeira vez que aparecia, no meio da luta
+   * (tranco de dezenas a centenas de ms no PC fraco). Um só de cada: não sobe para a GPU geometria que nunca seria
+   * vista (níveis de detalhe, peças longe). O quadro de verdade vem logo depois e cobre este.
    */
   prewarm(extra: THREE.Object3D[] = []) {
     const tmp = new THREE.Group();
     for (const o of extra) if (!o.parent) tmp.add(o);
     this.scene.add(tmp);
     const saved: THREE.Object3D[] = [], flags: number[] = [];
+    const seen = new Set<string>();
     this.scene.traverse((o) => {
       saved.push(o); flags.push((o.visible ? 1 : 0) | (o.frustumCulled ? 2 : 0));
+      const m = o as THREE.Mesh;
+      if (m.material && m.geometry) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const g = m.geometry;
+        const a = o as any;
+        const key = `${mats.map((x) => x.id).join(',')}|${o.type}|${a.isInstancedMesh ? 'i' : ''}${a.instanceColor ? 'c' : ''}|${a.skeleton?.bones.length ?? ''}|` +
+          `${g.index ? 'x' : ''}|${Object.keys(g.attributes).sort().join(',')}|${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}`;
+        // repetido: fica de fora (se não tem filhos, que sumiriam junto)
+        if (seen.has(key) && !o.children.length) { o.visible = false; return; }
+        seen.add(key);
+      }
       o.visible = true; o.frustumCulled = false;
     });
     try { this.render(); } finally {
