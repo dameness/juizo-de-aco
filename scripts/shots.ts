@@ -46,6 +46,12 @@ export const SCENES: Record<string, string> = {
   'junta-malha': 'scene=sandbox&shot=lineup&ox=-3.125&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-placa': 'scene=sandbox&shot=lineup&ox=-0.625&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-golpe': 'scene=sandbox&shot=impact&foe=duelist',
+  // chapéu de ferro (Bruto e Arqueiro) de perto e de 3/4, e o Besteiro visto na luta
+  'chapeu-ferro': 'scene=sandbox&shot=lineup&ox=-1.25&oh=1.5&od=1.5&oy=0.7&op=0.12',
+  'chapeu-ferro-arqueiro': 'scene=sandbox&shot=lineup&ox=3.75&oh=1.5&od=1.6&oy=-0.5&op=0.05',
+  'chapeu-duelo': 'scene=duel&shot=duelo&loadout=duelist&foe=brute&diff=campeao&seed=3&min=1&at=2&cam=orbit&oy=2.6&od=2.4',
+  // liça a cavalo como o jogador entra (sem shot: o jogo roda): o boneco à frente com a marca, o painel do que fazer
+  lica: 'scene=sandbox&mounted&seed=2',
   'cav-hud': 'shot=cavalo&look=0&gait=3&seed=2&play&at=5&atk=1.2',
   'cav-golpe': 'shot=cavalo&look=2&gait=2&seed=2&dy=-0.6&od=3.6&oh=0.2&atk=0.5',
   'duelo-lanca': 'scene=duel&shot=duelo&loadout=spearman&foe=fullplate&diff=campeao&seed=3&min=4',
@@ -63,6 +69,9 @@ export const SCENES: Record<string, string> = {
   'besta-br': 'shot=br&seed=7&at=150&zs=0.3',
   'mago-conjura': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&stop=draw&cam=orbit&oy=2.4&od=2.6',
   'mago-menu': 'shot=menu&panel=duel&loadout=sorcerer',
+  // a brasa do feiticeiro vindo na sua direção (do ombro de quem leva), a ~6 m
+  'mago-brasa': 'scene=duel&shot=duelo&loadout=duelist&foe=sorcerer&diff=campeao&seed=3&min=1&stop=ember&ed=6',
+  'mago-brasa-lado': 'scene=duel&shot=duelo&loadout=duelist&foe=sorcerer&diff=campeao&seed=3&min=1&stop=ember&ed=5&cam=orbit&oy=1.9&od=9&op=0.08',
   'adaga-perto': 'scene=duel&shot=duelo&loadout=gambeson&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=2.2&od=1.8',
   'besta-menu': 'shot=menu&panel=duel&loadout=crossbowman',
   'mago-frente': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=3.0&od=2.2',
@@ -128,6 +137,9 @@ export const SCENES: Record<string, string> = {
   'saque-painel': 'shot=br&seed=4&at=6&inv=0',
   'saque-painel-pequeno': 'shot=br&seed=4&at=6&inv=0&vw=1024&vh=576',
   'saque-chao': 'shot=br&seed=4&at=6&chao=1&oy=1.6&op=0.45&od=2.0',
+  // tela de resultado do BR no fim (morto, outro venceu), na janela pequena: nada do HUD do vale por baixo
+  'br-resultado-540': 'shot=br&seed=4&at=60&result=dead&vp=960x540',
+  'br-vitoria-540': 'shot=br&seed=4&at=900&zs=0.25&result&vp=960x540',
 };
 
 mkdirSync('shots', { recursive: true });
@@ -141,6 +153,9 @@ try {
       // vw/vh na query: tamanho da janela (padrão 1280×720)
       const qs = new URLSearchParams(q), size = qs.has('vw') ? { width: Number(qs.get('vw')), height: Number(qs.get('vh') ?? 720) } : undefined;
       const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, size);
+      // vp=LxA: outro tamanho de janela (ex.: 960x540, a tela pequena)
+      const vp = /(?:^|&)vp=(\d+)x(\d+)/.exec(q);
+      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined);
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;

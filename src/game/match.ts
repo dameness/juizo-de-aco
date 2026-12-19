@@ -87,6 +87,16 @@ export const LOADOUT_INFO: Record<string, { name: string; desc: string }> = {
   gambeson: { name: 'Gibão', desc: 'só o gibão acolchoado e a adaga' },
 };
 
+/** Liça a cavalo (treino): o boneco fica a esta distância à sua frente (m), dentro da névoa do fim de tarde. */
+export const TILT_DUMMY_DIST = 26;
+
+/** Liça a cavalo (treino): a classe do menu, se a arma dela serve para o golpe a galope; arco, besta, cajado e adaga não
+ *  (o treino é de investida e golpe na passagem): aí vai de Duelista, espada longa. */
+export function saddleLoadout(lo: string): string {
+  const w = LOADOUTS[lo]?.weapon;
+  return !w || w === 'dagger' || w === 'bow' || w === 'crossbow' || w === 'staff' ? 'duelist' : lo;
+}
+
 export const DIFFICULTY_ORDER: Difficulty[] = ['escudeiro', 'cavaleiro', 'campeao', 'carrasco'];
 
 const BOT_NAMES = ['Sir Aldric', 'Dom Ermengol', 'Sir Godric', 'Dom Vasco', 'Sir Ulfric', 'Dom Rodrigo', 'Sir Bertrand', 'Dom Fernão'];
@@ -250,9 +260,14 @@ export class Match {
       const near = !!cfg.near;
       const oy = near ? (sp[0].pos.y + sp[1].pos.y) / 2 : 0;
       const nc = near ? { x: (sp[0].pos.x + sp[1].pos.x) / 2, z: (sp[0].pos.z + sp[1].pos.z) / 2 } : { x: 0, z: 0 };
-      this.player = sim.addKnight(near ? { x: nc.x, y: oy, z: nc.z - 0.8 } : sp[0].pos, near ? 0 : sp[0].yaw, lo(cfg.loadout), 'Você');
+      // treino na liça: o boneco à sua frente, perto o bastante para se ver da sela (no outro lado da liça, a 88 m,
+      // sumia na névoa), com a sua classe se ela luta a cavalo
+      const tilt = cfg.mode === 'sandbox' && !!cfg.mounted && !near;
+      const p0 = sp[0].pos, f0 = { x: DM.sin(sp[0].yaw), z: DM.cos(sp[0].yaw) };
+      this.player = sim.addKnight(near ? { x: nc.x, y: oy, z: nc.z - 0.8 } : p0, near ? 0 : sp[0].yaw, lo(tilt ? saddleLoadout(cfg.loadout) : cfg.loadout), 'Você');
       const champ = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
-      const foe = sim.addKnight(near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : sp[1].pos, near ? Math.PI : sp[1].yaw, lo(champ?.loadout ?? cfg.foe),
+      const fp = near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : tilt ? { x: p0.x + f0.x * TILT_DUMMY_DIST, y: p0.y, z: p0.z + f0.z * TILT_DUMMY_DIST } : sp[1].pos;
+      const foe = sim.addKnight(fp, near ? Math.PI : tilt ? sp[0].yaw + Math.PI : sp[1].yaw, lo(champ?.loadout ?? cfg.foe),
         champ ? championName(champ) : cfg.mode === 'duel' ? botName : 'Boneco');
       if (champ) this.bots[foe.id] = new DuelBot(foe, championDiff(champ), cfg.seed * 2 + 2, champ.style);
       else if (cfg.mode === 'duel' || cfg.ai === 'bot') this.bots[foe.id] = new DuelBot(foe, cfg.difficulty, cfg.seed * 2 + 2);

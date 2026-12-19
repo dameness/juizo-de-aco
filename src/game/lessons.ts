@@ -108,9 +108,10 @@ export const LESSONS: LessonDef[] = [
       if (c.step < 2 || !myCut(e, c)) return false;
       const side = c.me.combat.side;
       if (c.step === 2) { c.mem.side = side; return true; }
-      return side !== c.mem.side;
+      // o lado tem de vir da tecla (ou da postura da guarda direcional): sem ela os cortes só alternam sozinhos
+      return side !== c.mem.side && c.mem.keyed === 1;
     },
-    tip: (e, c) => c.step === 3 && myCut(e, c) ? 'Esse veio do mesmo lado. Segure a outra tecla (A ou D) enquanto clica.'
+    tip: (e, c) => c.step === 3 && myCut(e, c) ? (c.me.combat.side !== c.mem.side ? 'Esse trocou de lado sozinho (sem tecla os cortes alternam). Segure A ou D enquanto clica.' : 'Esse veio do mesmo lado. Segure a outra tecla (A ou D) enquanto clica.')
       : c.step >= 2 && e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust' ? 'Isso foi estocada (R). O corte é o botão esquerdo.'
         : c.step < 2 && myCut(e, c) ? (c.step === 0 ? 'Boa! Mas primeiro chegue perto dele.' : 'Boa! Agora trave a mira: Tab.') : null,
   },
@@ -231,6 +232,10 @@ export class LessonRun {
   onEvents(events: readonly SimEvent[], input: InputFrame | null = null) {
     const c = this.ctx;
     c.input = input;
+    // começo de cada corte: o lado foi escolhido (A/D ou a postura da guarda direcional) ou só alternou?
+    const cb = c.me.combat, wind = cb.act === 'cut' && cb.phase === 'wind';
+    if (wind && !c.mem.wind) c.mem.keyed = (input && Math.abs(input.moveX) > 0.3) || cb.stance !== 0 ? 1 : 0;
+    c.mem.wind = wind ? 1 : 0;
     for (const e of events) {
       c.step = this.count;
       if (!this.done && this.def.counts(e, c)) { this.score(); continue; }

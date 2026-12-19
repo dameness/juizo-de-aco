@@ -7,7 +7,8 @@ function simId(): Plugin {
   return {
     name: 'sim-id',
     apply: 'build',
-    config: () => ({ define: { __SIM_ID__: JSON.stringify(id) } }),
+    // data da compilação: o rodapé do menu mostra de quando é o jogo
+    config: () => ({ define: { __SIM_ID__: JSON.stringify(id), __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) } }),
     generateBundle() { this.emitFile({ type: 'asset', fileName: 'sim-id.txt', source: id }); },
   };
 }

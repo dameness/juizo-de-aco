@@ -7,6 +7,8 @@ import { SPELL, WEAPONS } from '../sim/data.ts';
 
 /** Alcance do Tab com arco, besta ou cajado (m). */
 export const BOW_TAB_RANGE = 60;
+/** Alcance do Tab montado (m): a galope o alvo está longe quase sempre (a pé são 14 m). */
+export const MOUNT_TAB_RANGE = 45;
 
 interface Row { k: string; t: string; hot?: boolean; /** apagada: existe, mas não serve agora */ off?: boolean; /** grupo (título no painel) */ g?: string }
 
@@ -108,8 +110,10 @@ export function keyRows(c: HintCtx): Row[] {
     g = 'Cavalo';
     // a sim galopa com o fôlego do cavalo acima de 4
     add('Shift', r.stamina <= 4 ? 'cavalo sem fôlego' : r.stamina < 20 ? 'galopar (cavalo cansando)' : 'galopar (atropela)', r.stamina > 4, r.gallop && fd < 12);
+    // de cara com o outro montado as cabeças dos cavalos ficam no meio: ninguém se alcança, recue e passe ao lado
+    add('S', 'recuar o cavalo', true, r.slow && fd < 3.5);
     add('E', r.slow ? 'desmontar' : 'desmontar (pare antes)', r.slow);
-    add('Tab', ranged ? bowTab : tabText);
+    add('Tab', ranged ? bowTab : c.locked ? 'soltar a trava' : fd < MOUNT_TAB_RANGE ? 'travar no alvo' : 'virar para trás');
     return rows;
   }
 
@@ -182,7 +186,8 @@ export function keyRows(c: HintCtx): Row[] {
   add('R', mord ? 'sem estocada no mordschlag' : rip ? 'contra-golpe de ponta' : rollCut ? 'estocada saindo do rolamento' : head === 'spear' ? 'varrer com a ponta' : head ? 'estocada curta' : 'estocada',
     armed && !mord, !mord && (rip || rollCut));
   add('Shift+Esq', 'investida (correndo)', armed && (me.anim.sprint || (fd > 2.4 && fd < 8)));
-  if (c.freeCam) add('S+Esq', 'recuo com corte', armed && !c.locked && near);
+  // o recuo solta o golpe do esquerdo da arma: corte nas espadas, pancada na maça, machadada, estocada na lança
+  if (c.freeCam) add('S+Esq', `recuo com ${head === 'mace' ? 'pancada' : head === 'axe' ? 'machadada' : head === 'spear' ? 'estocada' : 'corte'}`, armed && !c.locked && near);
   add('Q', 'chute quebra a guarda', near, !!c.foe && c.foe.combat.guard && fd < 2.6);
   add('C', 'agarrar', fd < 1.8);
   if (canGrip) add('F', nextGrip, free);

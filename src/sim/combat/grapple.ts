@@ -71,7 +71,8 @@ export function resolveHoldMove(a: Knight, v: Knight | null, move: HoldMove) {
   const fwd = dirTo(_f, a, v);
   const ch = v.body.pos[B.Chest], ah = a.body.pos[B.Chest];
   const pos = v3((ch.x + ah.x) / 2, (ch.y + ah.y) / 2, (ch.z + ah.z) / 2);
-  const emit = (m: GrappleMove, good: boolean) => host.emit({ type: 'grapple', knight: a.id, victim: v.id, move: m, ok: good, pos });
+  const weapon = v.eq.weapon?.type;
+  const emit = (m: GrappleMove, good: boolean) => host.emit({ type: 'grapple', knight: a.id, victim: v.id, move: m, ok: good, pos, weapon });
   if (!ok) {
     // escapou: os dois se separam, quem segurava perde o prumo
     a.stagger(0.45, fwd);

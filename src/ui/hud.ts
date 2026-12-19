@@ -12,12 +12,23 @@ import { clamp } from '../sim/math.ts';
 /** Avisos do agarrão: [quem segurou e deu certo, deu errado, quem foi seguro e deu certo, deu errado]. */
 const GRAPPLE_TOAST: Record<GrappleMove, [string, string, string, string]> = {
   throw: ['Derrubou!', 'Ele firmou os pés', 'Derrubado!', 'Firmou os pés'],
+  // o desarme troca "a espada" pela arma que estava na mão (grappleToast)
   disarm: ['Arrancou a espada dele!', 'Ele não largou a espada', 'Torceram a espada da sua mão', 'Segurou a espada'],
   pommel: ['Pomo no rosto!', 'Ele desviou o rosto', 'Pomo no rosto', 'Desviou do pomo'],
   shove: ['Empurrou!', 'Ele não saiu do lugar', 'Empurrado', 'Aguentou o empurrão'],
   break: ['Ele se soltou', 'Ele se soltou', 'Se soltou!', 'Se soltou!'],
   release: ['', '', '', ''],
 };
+/** A arma com o artigo, para os avisos ("a lança", "o cajado"). */
+export function weaponNoun(t: string | undefined): string {
+  return ({ dagger: 'a adaga', montante: 'o montante', axe: 'o machado', mace: 'a maça', spear: 'a lança', bow: 'o arco', crossbow: 'a besta', staff: 'o cajado' } as Record<string, string>)[t ?? ''] ?? 'a espada';
+}
+
+/** Aviso do agarrão (i: 0 você fez e deu certo, 1 deu errado, 2 fizeram em você e deu certo, 3 deu errado). */
+export function grappleToast(move: GrappleMove, i: number, weapon?: string): string {
+  const t = GRAPPLE_TOAST[move][i];
+  return move === 'disarm' ? t.replace('a espada', weaponNoun(weapon)) : t;
+}
 import { deathText, type KnightStats, type MatchResult } from '../game/match.ts';
 import { DMG } from '../sim/combat/damage.ts';
 
@@ -401,7 +412,7 @@ export class Hud {
   }
 
   /** Avisos do jogador: parry, guarda quebrada, fresta, desarme, agarrão. */
-  onEvents(events: SimEvent[], player: number) {
+  onEvents(events: SimEvent[], player: number, me: Knight | null = null) {
     if (!this.visibleState || player < 0) return;
     for (const e of events) {
       if (e.type === 'parry' && e.knight === player) { this.toast(e.perfect ? 'Aparo perfeito!' : 'Aparado!'); this.parryFlash(e.perfect); }
@@ -410,10 +421,10 @@ export class Hud {
       else if (e.type === 'hit' && e.victim === player && e.riposte && e.damage > 4) this.toast('Levou a resposta');
       else if (e.type === 'hit' && e.attacker === player && e.gap && e.damage > 8) this.toast('Na fresta!');
       else if (e.type === 'grab' && e.knight === player && !e.ok) this.toast('Agarrou o vento: aberto');
-      else if (e.type === 'grapple' && e.knight === player && e.move !== 'release') this.toast(GRAPPLE_TOAST[e.move][e.ok ? 0 : 1], 1.3);
-      else if (e.type === 'grapple' && e.victim === player && e.move !== 'release') this.toast(GRAPPLE_TOAST[e.move][e.ok ? 2 : 3], 1.3);
+      else if (e.type === 'grapple' && e.knight === player && e.move !== 'release') this.toast(grappleToast(e.move, e.ok ? 0 : 1, e.weapon), 1.3);
+      else if (e.type === 'grapple' && e.victim === player && e.move !== 'release') this.toast(grappleToast(e.move, e.ok ? 2 : 3, e.weapon), 1.3);
       else if (e.type === 'stagger' && e.knight === player && e.strength > 0.85) this.toast('Guarda quebrada');
-      else if (e.type === 'disarm' && e.knight === player) this.toast('Desarmado: adaga');
+      else if (e.type === 'disarm' && e.knight === player) this.toast(me?.eq.weapon?.type === 'dagger' ? 'Desarmado: adaga' : 'Desarmado');
       else if (e.type === 'disarm' && e.knight !== player) this.toast('Desarmou!');
       else if (e.type === 'bandage' && e.knight === player && e.done) this.toast('Ferida enfaixada');
       else if (e.type === 'bandage' && e.knight === player && !e.done) this.toast('Enfaixando…', 2.4);

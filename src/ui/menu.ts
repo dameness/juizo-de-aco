@@ -88,6 +88,14 @@ export function previewFrame(cardBottom: number, fov: number): { dist: number; l
   return { dist, lookY: (0.5 - feet) * -v };
 }
 
+declare const __BUILD_DATE__: string | undefined;
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** Rodapé do menu: a data da compilação ("versão de 19 dez 2026"); no `npm run dev`, "em desenvolvimento". */
+export function buildLabel(iso?: string): string {
+  const m = iso ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) : null;
+  return m ? `versão de ${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : 'em desenvolvimento';
+}
+
 export class Menu {
   readonly root: HTMLDivElement;
   settings: Settings;
@@ -211,7 +219,8 @@ export class Menu {
           <p>Chão de terra, caixas e um boneco que só se defende. Bom para treinar à vontade.</p>
           <button class="go" data-a="train">Entrar</button>
           <h3>Liça a cavalo</h3>
-          <p>Campo grande e cercado, você montado e um boneco a cavalo para treinar investida, golpe a galope e atropelo.</p>
+          <p>Campo grande e cercado, você montado e um boneco a cavalo, parado, para treinar a investida e o golpe a galope.
+          Vai com a sua classe se ela luta a cavalo; arco, besta, cajado e adaga vão de Duelista (espada longa).</p>
           <button class="go" data-a="horsetrain">Entrar na liça</button>
         </section>
         <section class="panel" data-panel="options">
@@ -246,7 +255,7 @@ export class Menu {
         <p class="pv-tip"></p>
         <span class="pv-load">o cavaleiro vem vindo…</span>
       </aside>
-      <div class="menu-foot">câmera livre · v0.2-br · F3 mostra o desempenho</div>`;
+      <div class="menu-foot">câmera livre · ${buildLabel(typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : undefined)} · F3 mostra o desempenho</div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     r.addEventListener('click', (e) => this.click(e));

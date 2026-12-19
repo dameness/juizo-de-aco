@@ -18,6 +18,8 @@ export class RiderBot {
   /** linha da investida (fixa quando perto, para atravessar em vez de rodear o alvo) */
   private cdx = 0; private cdz = 1;
   private phaseT = 0;
+  /** passos seguidos quase parado colado no alvo */
+  private slowT = 0;
   private readonly rng: Rng;
   /** meia-largura e meia-profundidade do campo (para não galopar para a cerca) */
   private readonly hx: number; private readonly hz: number;
@@ -44,7 +46,14 @@ export class RiderBot {
     let sprint = true;
     this.phaseT++;
     if (this.phase === 'charge' && dist > 12) { this.cdx = tx; this.cdz = tz; }
-    if (this.phase === 'charge' && ((ahead < -0.2 && dist > 3) || this.phaseT > 60 * 9)) {
+    // emperrado colado no alvo (cavalo quase parado a menos de 5 m): sai de lado e dá a volta para investir de novo
+    this.slowT = dist < 5 && Math.abs(h.speed) < 1.5 ? this.slowT + 1 : 0;
+    if (this.phase === 'charge' && this.slowT > 40) {
+      this.phase = 'wheel'; this.phaseT = 0; this.slowT = 0;
+      const rx = -hf.z * this.side, rz = hf.x * this.side;
+      this.wheelX = clamp(k.pos.x + rx * 14 - hf.x * 4, -this.hx, this.hx);
+      this.wheelZ = clamp(k.pos.z + rz * 14 - hf.z * 4, -this.hz, this.hz);
+    } else if (this.phase === 'charge' && ((ahead < -0.2 && dist > 3) || this.phaseT > 60 * 9)) {
       // passou: segue em frente e escolhe onde dar a volta (dentro do campo)
       this.phase = 'wheel'; this.phaseT = 0;
       this.wheelX = clamp(k.pos.x + hf.x * 16, -this.hx, this.hx);

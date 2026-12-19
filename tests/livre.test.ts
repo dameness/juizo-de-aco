@@ -81,6 +81,20 @@ describe('painel na câmera livre', () => {
     const back = rows.find((r) => r.k === 'S+Esq');
     expect(back).toBeTruthy();
     expect(back!.off).toBeFalsy();
+    expect(back!.t).toBe('recuo com corte');
+    sim.dispose();
+  });
+
+  it('o recuo diz o golpe da arma: pancada na maça, machadada no machado, estocada na lança', async () => {
+    const { keyRows } = await import('../src/ui/keyhints.ts');
+    const sim = await Sim.create({ seed: 9, mode: 'sandbox', world: flatWorld() });
+    const v = sim.addKnight({ x: 0, y: 0, z: 2 }, Math.PI, 'gambeson', 'V');
+    const want: Record<string, string> = { maceman: 'recuo com pancada', axeman: 'recuo com machadada', spearman: 'recuo com estocada', mail: 'recuo com corte' };
+    for (const [lo, txt] of Object.entries(want)) {
+      const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, lo, lo);
+      const rows = keyRows({ me: a, foe: v, threat: null, loot: null, guardDir: false, locked: false, freeCam: true });
+      expect(rows.find((r) => r.k === 'S+Esq')?.t, lo).toBe(txt);
+    }
     sim.dispose();
   });
 });
