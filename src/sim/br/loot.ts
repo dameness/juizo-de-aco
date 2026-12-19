@@ -7,6 +7,7 @@ import type { Rng } from '../rng.ts';
 import { B } from '../skeleton.ts';
 import type { V3 } from '../math.ts';
 import type { LootSpot } from '../world/types.ts';
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_BAG, L_BANDAGE, L_BOLTS, L_DAGGER, L_SWORD0, isBagLoc, isOwnLoc } from './inv.ts';
 
 export interface Container {
   id: number;
@@ -66,7 +67,7 @@ export function makeContainers(spots: LootSpot[], rng: Rng): Container[] {
 }
 
 // ---------------------------------------------------------------- valor dos itens
-function integrityFrac(a: ArmorItem): number {
+export function integrityFrac(a: ArmorItem): number {
   const def = PIECES[a.piece];
   let s = 0, n = 0;
   for (const r of Object.keys(def.covers)) { s += Math.max(0, (a.integrity as Record<string, number>)[r] ?? 0) / def.integrity; n++; }
@@ -84,16 +85,15 @@ export function weaponScore(w: WeaponItem | null): number {
   return wt.tier * 100 + 60 + q + 20 * Math.min(1, w.integrity / (wt.durability * QUALITIES[w.quality].durability));
 }
 
-/** Itens de um cadáver (o que ele ainda tem) + o que outros largaram ali. */
+/** O que o morto ainda carrega no corpo: armadura que ainda presta, armas e a bolsa. Bandagens e munição vão para o
+ *  recipiente do cadáver na hora da morte (viram itens com uid). */
 export function corpseItems(dead: Knight): Item[] {
   const out: Item[] = [];
   const e = dead.eq;
   for (const s of Object.keys(e.armor) as (keyof typeof e.armor)[]) { const a = e.armor[s]; if (a && armorScore(a) > 0) out.push(a); }
   for (const w of e.swords) if (w) out.push(w);
   if (e.dagger) out.push(e.dagger);
-  for (let i = 0; i < e.bandages; i++) out.push({ kind: 'bandage', uid: 0 });
-  if (e.arrows > 0) out.push({ kind: 'arrows', uid: 0, n: e.arrows });
-  if (e.bolts > 0) out.push({ kind: 'bolts', uid: 0, n: e.bolts });
+  for (const b of e.bag) if (b) out.push(b);
   return out;
 }
 
@@ -182,7 +182,40 @@ export function lootValue(k: Knight, items: Item[]): number {
   return v;
 }
 
-/** Tempo de saque: procurar + vestir cada peça. */
-export function lootDuration(p: TakePlan): number {
-  return 0.7 + p.armor * 0.55 + p.weapons * 0.2 + p.bandages * 0.05 + p.arrows * 0.1 + p.bolts * 0.1;
+/** Primeira vaga livre da bolsa (lugar L_BAG+i) ou -1. */
+export function freeBag(e: Equipment): number {
+  for (let i = 0; i < BAG_SIZE; i++) if (!e.bag[i]) return L_BAG + i;
+  return -1;
+}
+
+/**
+ * Para onde vai o item com o destino automático (duplo clique, botão direito, E no chão, bots). -1 = não cabe.
+ * Do chão ou de um baú: munição e bandagens enchem o que falta; armadura e arma vestem/empunham se a vaga está livre
+ * ou se for melhor (a velha volta para onde a nova estava); pior vai para a bolsa; bolsa cheia troca mesmo assim.
+ * Da bolsa: veste/empunha (a de antes volta para a bolsa). Do corpo: guarda na bolsa.
+ */
+export function autoDest(k: Knight, it: Item, src: number): number {
+  const e = k.eq;
+  if (it.kind === 'bandage') return isOwnLoc(src) || e.bandages >= LOOT.maxBandages ? -1 : L_BANDAGE;
+  if (it.kind === 'arrows') return isOwnLoc(src) || e.arrows >= ARROW.max ? -1 : L_ARROWS;
+  if (it.kind === 'bolts') return isOwnLoc(src) || e.bolts >= BOLT.max ? -1 : L_BOLTS;
+  const bag = freeBag(e);
+  if (isOwnLoc(src) && !isBagLoc(src)) return bag; // tirar do corpo: para a bolsa
+  const fromBag = isBagLoc(src);
+  if (it.kind === 'armor') {
+    const slot = PIECES[it.piece].slot, loc = ARMOR_LOC[slot], cur = e.armor[slot];
+    if (fromBag || !cur || armorScore(it) > armorScore(cur) + 8) return loc;
+    return bag >= 0 ? bag : loc;
+  }
+  // sem a mão direita a arma não serve na mão: vai para a bolsa se der
+  if (k.severed[B.HandR] && !fromBag && bag >= 0) return bag;
+  if (it.type === 'dagger') {
+    if (fromBag || !e.dagger || weaponScore(it) > weaponScore(e.dagger) + 10) return L_DAGGER;
+    return bag >= 0 ? bag : L_DAGGER;
+  }
+  if (!e.swords[0]) return L_SWORD0;
+  if (!e.swords[1]) return L_SWORD0 + 1;
+  const i = weaponSlot(e, it);
+  if (fromBag || weaponScore(it) > weaponScore(e.swords[i]) + 10) return L_SWORD0 + i;
+  return bag >= 0 ? bag : L_SWORD0 + i;
 }

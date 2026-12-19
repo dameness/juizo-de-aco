@@ -26,6 +26,8 @@ export interface HintCtx {
   horseNear?: boolean;
   /** montado: andamento e fôlego do cavalo (0..100); slow = devagar o bastante para desmontar */
   ride?: { gallop: boolean; stamina: number; slow: boolean } | null;
+  /** battle royale: I abre o inventário */
+  inv?: boolean;
 }
 
 /**
@@ -84,6 +86,7 @@ export function keyRows(c: HintCtx): Row[] {
     else if (c.loot) add('E', c.loot.label, true, c.loot.useful);
     else if (c.horseNear) add('E', 'montar no cavalo', true, fd > 12);
     else add('E', 'executar / saquear / montar', false);
+    if (c.inv) add('I', 'inventário e bolsa');
   };
   // de perto, com arma de tiro na mão: chute e agarrão valem igual
   const closeRows = () => { add('Q', 'chute', near, !!c.foe && fd < 2.2); add('C', 'agarrar', fd < 1.8); };

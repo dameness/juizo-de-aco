@@ -2,12 +2,12 @@
 // para todos os cavaleiros (as dos bots também). Cada cliente roda a mesma sim com as mesmas entradas:
 // a sim é determinística (mesma seed, mesmo binário do Jolt), então todos veem a mesma luta sem mandar estado.
 // A cada segundo o servidor manda um resumo do estado (hash); se o do cliente divergir, ele avisa.
-import type { InputFrame } from '../sim/input.ts';
+import { neutralInput, type InputFrame } from '../sim/input.ts';
 import type { Difficulty } from '../sim/ai/duelist.ts';
 import type { MatchCfg } from '../game/match.ts';
 import type { Sim } from '../sim/sim.ts';
 
-export const NET_VERSION = 3;
+export const NET_VERSION = 4;
 export const NET_PORT = 8787;
 /** Passos de entrada por mensagem do servidor (1 = 60 mensagens/s: menos atraso; na LAN sobra banda). */
 export const FRAMES_PER_MSG = 1;
@@ -19,16 +19,19 @@ export type NetMode = 'duel' | 'team' | 'br';
 export interface RoomCfg { mode: NetMode; difficulty: Difficulty; teamSize: number; count: number }
 export interface LobbyPlayer { seat: number; name: string; loadout: string; team: number; host: boolean; online: boolean }
 
-/** Entrada quantizada em inteiros (a mesma conta de quantizeInput: decode(encode(x)) é exato). */
-export type WireInput = [moveX: number, moveZ: number, yaw: number, pitch: number, buttons: number, lockTarget: number, slot: number];
+/** Entrada quantizada em inteiros (a mesma conta de quantizeInput: decode(encode(x)) é exato). inv/invItem: a ação de
+ *  inventário do battle royale (src/sim/br/inv.ts). */
+export type WireInput = [moveX: number, moveZ: number, yaw: number, pitch: number, buttons: number, lockTarget: number, slot: number, inv: number, invItem: number];
+/** Inteiros por entrada no fio. */
+export const WIRE_LEN = 9;
 
 export function encodeInput(i: InputFrame): WireInput {
-  return [Math.round(i.moveX * 127), Math.round(i.moveZ * 127), Math.round(i.yaw * 10000), Math.round(i.pitch * 10000), i.buttons | 0, i.lockTarget | 0, i.slot | 0];
+  return [Math.round(i.moveX * 127), Math.round(i.moveZ * 127), Math.round(i.yaw * 10000), Math.round(i.pitch * 10000), i.buttons | 0, i.lockTarget | 0, i.slot | 0, i.inv | 0, i.invItem | 0];
 }
 export function decodeInput(w: WireInput, out?: InputFrame): InputFrame {
-  const f = out ?? { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, lockTarget: -1, slot: -1 };
+  const f = out ?? neutralInput();
   f.moveX = w[0] / 127; f.moveZ = w[1] / 127; f.yaw = w[2] / 10000; f.pitch = w[3] / 10000;
-  f.buttons = w[4]; f.lockTarget = w[5]; f.slot = w[6];
+  f.buttons = w[4]; f.lockTarget = w[5]; f.slot = w[6]; f.inv = w[7] | 0; f.invItem = w[8] | 0;
   return f;
 }
 
@@ -86,34 +89,50 @@ export function simHash(sim: Sim): number {
   mix(sim.arrows.list.length);
   for (const a of sim.arrows.list) { mix(a.id); mix(a.pos.x); mix(a.pos.y); mix(a.pos.z); }
   for (const v of sim.rng.state()) mix(v);
+  // inventário (battle royale): o que cada um veste, empunha, leva na bolsa, a munição; o chão e os recipientes
+  const br = sim.br;
+  if (br) {
+    const u = (it: { uid: number } | null) => mix(it ? it.uid : -1);
+    for (const k of sim.knights) {
+      const e = k.eq;
+      for (const a of Object.values(e.armor)) u(a);
+      e.swords.forEach(u); u(e.dagger); e.bag.forEach(u);
+      mix(e.active); mix(e.arrows); mix(e.bolts); mix(e.bandages); mix(br.panel(k)?.container ?? -2);
+    }
+    mix(br.ground.length);
+    for (const g of br.ground) { mix(g.uid); mix(g.pos.x); mix(g.pos.z); }
+    let n = 0;
+    for (const c of br.containers) n = (n * 31 + c.items.length) | 0;
+    mix(n);
+  }
   mix(sim.tick);
   return h >>> 0;
 }
 
-/** Entradas de todos os passos da partida, guardadas no servidor para quem reconecta (inteiros: 7 por cavaleiro por passo).
+/** Entradas de todos os passos da partida, guardadas no servidor para quem reconecta (inteiros: WIRE_LEN por cavaleiro por passo).
  *  Int32Array em blocos: 16 cavaleiros × 7 min ≈ 11 MB (em listas de listas seriam ~4× isso). */
 export class InputLog {
   private readonly blocks: Int32Array[] = [];
   private static readonly BLOCK = 3600;
   readonly width: number;
   steps = 0;
-  constructor(knights: number) { this.width = knights * 7; }
+  constructor(knights: number) { this.width = knights * WIRE_LEN; }
   push(used: WireInput[]) {
     const B = InputLog.BLOCK, i = this.steps % B;
     if (i === 0) this.blocks.push(new Int32Array(B * this.width));
     const b = this.blocks[this.blocks.length - 1];
     let o = i * this.width;
-    for (const w of used) for (let j = 0; j < 7; j++) b[o++] = w[j];
+    for (const w of used) for (let j = 0; j < WIRE_LEN; j++) b[o++] = w[j] | 0;
     this.steps++;
   }
   /** passos [from, to) como as mensagens 'f' levam */
   slice(from: number, to: number): WireInput[][] {
-    const out: WireInput[][] = [], B = InputLog.BLOCK, n = this.width / 7;
+    const out: WireInput[][] = [], B = InputLog.BLOCK, n = this.width / WIRE_LEN;
     for (let s = from; s < Math.min(to, this.steps); s++) {
       const b = this.blocks[Math.floor(s / B)];
       let o = (s % B) * this.width;
       const step: WireInput[] = [];
-      for (let k = 0; k < n; k++) { step.push(Array.from(b.subarray(o, o + 7)) as WireInput); o += 7; }
+      for (let k = 0; k < n; k++) { step.push(Array.from(b.subarray(o, o + WIRE_LEN)) as WireInput); o += WIRE_LEN; }
       out.push(step);
     }
     return out;

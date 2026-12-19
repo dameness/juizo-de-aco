@@ -59,7 +59,7 @@ describe('online: sala do servidor', () => {
     await room.start();
     room.onMessage(a, { t: 'ready' });
     const ka = room.match!.seatKnights[0];
-    room.onMessage(a, { t: 'in', seq: 0, f: [[9999, -9999, 31416, 99999, BTN.GUARD, 3, 7]] });
+    room.onMessage(a, { t: 'in', seq: 0, f: [[9999, -9999, 31416, 99999, BTN.GUARD, 3, 7, -5, 12]] });
     room.tick();
     const f = room.match!.inputs[ka.id];
     expect(f.moveX).toBe(1);
@@ -67,6 +67,8 @@ describe('online: sala do servidor', () => {
     expect(f.pitch).toBeCloseTo(Math.PI / 2, 3);
     expect(f.slot).toBe(2);
     expect(f.buttons).toBe(BTN.GUARD);
+    expect(f.inv).toBe(0);
+    expect(f.invItem).toBe(12);
     room.dispose();
   }, 30000);
 });

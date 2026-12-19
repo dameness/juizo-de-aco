@@ -8,7 +8,7 @@ import { BrBot } from '../sim/ai/brbot.ts';
 import { LOADOUTS } from '../sim/data.ts';
 import { neutralInput, STANCE_SHIFT, type InputFrame } from '../sim/input.ts';
 import {
-  decodeInput, encodeInput, simHash, InputLog, FRAMES_PER_MSG, HASH_EVERY,
+  decodeInput, encodeInput, simHash, InputLog, FRAMES_PER_MSG, HASH_EVERY, WIRE_LEN,
   type ClientMsg, type LobbyPlayer, type RoomCfg, type ServerMsg, type WireInput,
 } from './proto.ts';
 
@@ -157,7 +157,7 @@ export class Room {
           const k = this.match.seatKnights[i];
           if (k) { this.match.bots[k.id] = null; this.match.brBots[k.id] = null; mem.last = { ...this.match.inputs[k.id] }; }
         }
-        for (const w of msg.f.slice(0, 30)) if (Array.isArray(w) && w.length === 7) mem.queue.push(decodeInput(sanitizeWire(w)));
+        for (const w of msg.f.slice(0, 30)) if (Array.isArray(w) && w.length === WIRE_LEN) mem.queue.push(decodeInput(sanitizeWire(w)));
         break;
       }
       default: break;
@@ -222,7 +222,12 @@ export class Room {
       const k = m.seatKnights[i];
       if (!k || !mem.peer || mem.rejoining) return;
       const q = mem.queue;
-      while (q.length > QUEUE_MAX) { const a = q.shift()!; q[0].buttons |= a.buttons; }
+      while (q.length > QUEUE_MAX) {
+        const a = q.shift()!;
+        q[0].buttons |= a.buttons;
+        // a ação de inventário do passo descartado não se perde (vai no seguinte, se ele não tiver a dele)
+        if (a.inv && !q[0].inv && a.inv !== mem.last.inv) { q[0].inv = a.inv; q[0].invItem = a.invItem; }
+      }
       const f = q.shift();
       if (f) { mem.last = f; mem.starve = 0; }
       else if (++mem.starve === STARVE_RELEASE) {
@@ -267,7 +272,8 @@ export class Room {
 /** Entrada vinda da rede: inteiros, movimento no máximo 1 e mira dentro do que um jogo de verdade manda. */
 export function sanitizeWire(w: unknown[]): WireInput {
   const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number(v) | 0));
-  return [n(w[0], -127, 127), n(w[1], -127, 127), Number(w[2]) | 0, n(w[3], -15708, 15708), Number(w[4]) | 0, n(w[5], -1, 255), n(w[6], -1, 2)];
+  return [n(w[0], -127, 127), n(w[1], -127, 127), Number(w[2]) | 0, n(w[3], -15708, 15708), Number(w[4]) | 0, n(w[5], -1, 255), n(w[6], -1, 2),
+    n(w[7], 0, (1 << 18) - 1), Number(w[8]) | 0];
 }
 
 /** O servidor não desenha nada: descarta os eventos acumulados. */

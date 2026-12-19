@@ -26,6 +26,9 @@ import { Smoke } from './render/fire.ts';
 import { FireWall, BodyFire } from './render/zonefx.ts';
 import { LootView } from './render/lootview.ts';
 import { BrHud } from './ui/brhud.ts';
+import { InvPanel } from './ui/invpanel.ts';
+import { OP_CLOSE } from './sim/br/inv.ts';
+import { makeArmor, makeWeapon, type Item } from './sim/knight/equipment.ts';
 import { LessonHud } from './ui/lessonhud.ts';
 import { LESSONS, lessonById } from './game/lessons.ts';
 import { heightAt } from './sim/world/terrain.ts';
@@ -237,6 +240,11 @@ async function boot() {
   const keyhints = new KeyHints();
   const meInfo = { yaw: 0, state: 'stand', busy: false };
   const brhud = new BrHud();
+  // painel de saque/inventário (BR): arrastar vira ação de inventário na entrada do jogador
+  const invPanel = new InvPanel();
+  invPanel.onAction = (op, src, dst, uid) => input.queueInv(op, src, dst, uid);
+  invPanel.onClose = () => input.queueInv(OP_CLOSE);
+  let invWas = false;
   const lessonHud = new LessonHud();
   const banner = new TourneyBanner();
   const teamHud = new TeamHud();
@@ -753,7 +761,8 @@ async function boot() {
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     if (locked) { everLocked = true; if (paused) resume(); }
-    else if ((scene === 'duel' || scene === 'sandbox' || scene === 'br' || scene === 'lesson' || scene === 'team') && everLocked && !shot && !demo) pause();
+    // o painel de saque solta o mouse de propósito (não é pausa)
+    else if ((scene === 'duel' || scene === 'sandbox' || scene === 'br' || scene === 'lesson' || scene === 'team') && everLocked && !shot && !demo && !invPanel.visible) pause();
   });
   window.addEventListener('keydown', (e) => {
     if (scene === 'menu' || shot) return;
@@ -1040,7 +1049,7 @@ async function boot() {
   const bowM = { x: 0, y: 0, z: 0 }, bowAng = { yaw: 0, pitch: 0 };
   const aimHit: AimHit = { t: 0, knight: null, onTarget: false };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack')));
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     if (loading || !match) return;
@@ -1339,10 +1348,21 @@ async function boot() {
       brHintT -= dt;
       if (brHintT <= 0) { brHintT = 0.1; brHint = p && !p.dead ? sim.br.hint(p) : null; }
       brhud.update(dt, sim, p, camK, tp.yaw, brHint);
+      // painel de saque: aberto quando a sim diz; solta o mouse para arrastar e prende de volta ao fechar
+      const invMe = p && !p.dead && !brhud.resultVisible && !replay ? p : null;
+      invPanel.update(dt, sim, invMe);
+    } else invPanel.show(false);
+    input.invEnabled = scene === 'br' && !!p && !p.dead && !brhud.resultVisible && !replay;
+    input.invOpen = invPanel.visible;
+    if (invPanel.visible !== invWas) {
+      invWas = invPanel.visible;
+      input.releaseButtons();
+      if (invWas) { if (document.pointerLockElement) document.exitPointerLock(); }
+      else if (!paused && !shot && !brhud.resultVisible && p && !p.dead && document.pointerLockElement !== canvas) lockPointer(canvas);
     }
     // painel de teclas: o que o jogador pode fazer agora
-    const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled;
-    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && !!sim.nearHorse(p), ride: rideHint(sim, p) } : null);
+    const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled && !invPanel.visible;
+    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && !!sim.nearHorse(p), ride: rideHint(sim, p), inv: scene === 'br' } : null);
 
     // fim da partida
     if (m.result && endAt < 0) {
@@ -1663,6 +1683,31 @@ async function boot() {
       const wx = z.x + (dx / d) * (z.r - 6), wz = z.z + (dz / d) * (z.r - 6);
       orbit.target.set(wx, views.ground(wx, wz) + 6, wz);
       orbit.yaw = Math.atan2(-dx / d, -dz / d) + Number(params.get('dy') ?? 0.5); orbit.pitch = 0.1; orbit.dist = 40;
+    }
+    if ((params.has('inv') || params.has('chao')) && player && !player.dead && sim.br) {
+      // inv=N: painel de saque aberto no baú N (com itens variados, bolsa e chão); chao: os itens largados vistos de perto
+      const br = sim.br, own = <T extends Item>(it: T): T => { it.uid = br.newUid(); return it; };
+      const cs = br.containers.filter((c) => c.kind === 'chest'), c = cs[Number(params.get('inv') ?? 0) % cs.length];
+      for (const k of sim.knights) if (k !== player && !k.dead && k.distanceTo(player) < 400) k.teleport(k.pos.x + 900, k.pos.y + 50, k.pos.z);
+      player.teleport(c.reach.x, views.ground(c.reach.x, c.reach.z) + 0.1, c.reach.z);
+      for (let i = 0; i < 30; i++) { match.step(null); match.pending.length = 0; }
+      c.items = [own(makeArmor('cuirass')), own(makeWeapon('longsword', 'fine')), own(makeWeapon('axe', 'rusty')), own({ kind: 'arrows', uid: 0, n: 12 }),
+        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow'))];
+      c.version++;
+      const fx0 = Math.sin(player.yaw), fz0 = Math.cos(player.yaw);
+      const drop = (it: Item, f: number, r: number) => {
+        const x = player.pos.x + fx0 * f + fz0 * r, z = player.pos.z + fz0 * f - fx0 * r;
+        br.ground.push({ uid: it.uid, item: it, pos: { x, y: views.ground(x, z), z }, yaw: f * 3 + r, born: sim.time });
+      };
+      drop(own(makeArmor('bascinet')), 0.9, 0.4); drop(own(makeArmor('greaves')), 1.2, -0.5); drop(own({ kind: 'bolts', uid: 0, n: 8 }), 0.7, -0.2);
+      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); }
+      br.groundVersion++;
+      player.eq.bag[0] = own(makeArmor('hauberk')); player.eq.bag[1] = own(makeWeapon('spear')); player.eq.armor.helmet = own(makeArmor('coif')); player.onArmorChanged();
+      if (params.has('inv')) br.open(player, c.id);
+      if (params.has('chao')) {
+        orbit.target.set(player.pos.x + fx0 * 1.1, player.pos.y + 0.2, player.pos.z + fz0 * 1.1);
+        orbit.yaw = player.yaw + Number(params.get('oy') ?? 2.4); orbit.pitch = Number(params.get('op') ?? 0.55); orbit.dist = Number(params.get('od') ?? 3.2);
+      }
     }
     if (params.has('rack')) {
       // armeiro n (ou baú com kind=chest) de perto, de frente

@@ -76,17 +76,20 @@ describe('caça (fuzz)', () => {
     }
   });
 
-  for (const how of ['chute', 'resvalo'] as const) it(`${how} no meio do saque larga o saque: não fica agachado e volta a saquear`, async () => {
+  for (const how of ['chute', 'resvalo'] as const) it(`${how} no meio do gesto de pegar: não fica agachado e a arma já é sua`, async () => {
+    // E no chão pega na hora (sem tempo de saque); o gesto de agachar é só pose e não pode ficar pendurado
     const sim = await Sim.create({ seed: 5, mode: 'br', world: flatWorld() });
     const k = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'gambeson', 'A');
     sim.addKnight({ x: 0, y: 0, z: 20 }, Math.PI, 'gambeson', 'B');
     sim.br!.setup();
     const ik = neutralInput(0), iv = neutralInput(Math.PI);
     sim.dropItem(makeWeapon('longsword'), v3(0.3, 0.3, 0.7), q4(), v3(0, 0, 0));
-    const loots: number[] = [];
-    const step = (n: number) => { for (let i = 0; i < n; i++) { sim.step([ik, iv]); for (const e of sim.events) if (e.type === 'loot') loots.push(sim.tick); } };
+    const picks: string[] = [];
+    const step = (n: number) => { for (let i = 0; i < n; i++) { sim.step([ik, iv]); for (const e of sim.events) if (e.type === 'pickup') picks.push(e.item); } };
     step(60);
     ik.buttons = BTN.INTERACT; step(1); ik.buttons = 0;
+    expect(k.eq.swords.some((w) => w?.type === 'longsword')).toBe(true);
+    expect(picks.length).toBe(1);
     expect(k.combat.act).toBe('loot');
     step(14);
     expect(k.combat.crouch).toBeGreaterThan(0.05);
@@ -96,11 +99,7 @@ describe('caça (fuzz)', () => {
     step(90);
     expect(k.combat.act).toBe('none');
     expect(k.combat.crouch).toBe(0);
-    // a arma continua no chão e dá para pegar de novo
-    ik.buttons = BTN.INTERACT; step(1); ik.buttons = 0;
-    expect(loots.length).toBe(2);
-    step(60);
-    expect(k.eq.swords.some((w) => w?.type === 'longsword')).toBe(true);
+    expect(sim.props.some((p) => p.kind === 'weapon')).toBe(false);
     sim.dispose();
   });
 

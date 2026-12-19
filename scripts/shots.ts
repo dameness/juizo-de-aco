@@ -124,6 +124,10 @@ export const SCENES: Record<string, string> = {
   // aviso da muralha: você dentro do fogo e, no avanço, perto da borda fora da próxima zona
   'br-fogo': 'shot=br&seed=4&at=70&fogo=8',
   'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
+  // painel de saque aberto num baú (bolsa, chão, comparação) em 1280×720 e na janela pequena; itens largados de perto
+  'saque-painel': 'shot=br&seed=4&at=6&inv=0',
+  'saque-painel-pequeno': 'shot=br&seed=4&at=6&inv=0&vw=1024&vh=576',
+  'saque-chao': 'shot=br&seed=4&at=6&chao=1&oy=1.6&op=0.45&od=2.0',
 };
 
 mkdirSync('shots', { recursive: true });
@@ -134,7 +138,9 @@ try {
     if (only && !name.includes(only)) continue;
     for (const preset of presets) {
       const t0 = Date.now();
-      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`);
+      // vw/vh na query: tamanho da janela (padrão 1280×720)
+      const qs = new URLSearchParams(q), size = qs.has('vw') ? { width: Number(qs.get('vw')), height: Number(qs.get('vh') ?? 720) } : undefined;
+      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, size);
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;

@@ -223,7 +223,7 @@ describe('online: reconexão na sala', () => {
     const log = new InputLog(3);
     const steps: WireInput[][] = [];
     for (let s = 0; s < 3700; s++) {
-      const st: WireInput[] = [0, 1, 2].map((k) => [s % 255 - 127, k ? -k : 0, s * 31 - 50000, k * 7, s ^ k, k - 1, (s + k) % 4 - 1] as WireInput);
+      const st: WireInput[] = [0, 1, 2].map((k) => [s % 255 - 127, k ? -k : 0, s * 31 - 50000, k * 7, s ^ k, k - 1, (s + k) % 4 - 1, (s * 5 + k) % 4096, s % 7 ? 0 : (1 << 24) + s] as WireInput);
       steps.push(st); log.push(st);
     }
     expect(log.steps).toBe(3700);

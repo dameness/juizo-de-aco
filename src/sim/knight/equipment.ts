@@ -33,6 +33,8 @@ export class Equipment {
   readonly armor: Record<Slot, ArmorItem | null> = { helmet: null, chest: null, arms: null, gauntlets: null, legs: null };
   readonly swords: (WeaponItem | null)[] = [null, null];
   dagger: WeaponItem | null = null;
+  /** bolsa do battle royale: armas e peças de armadura sobressalentes (não pesam no corpo nem protegem) */
+  readonly bag: (WeaponItem | ArmorItem | null)[] = [null, null, null, null, null, null];
   /** 0, 1 = espadas; 2 = adaga; -1 = desarmado */
   active = 2;
   bandages = 0;

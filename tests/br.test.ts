@@ -5,6 +5,23 @@ import { Match } from '../src/game/match.ts';
 import { BTN, neutralInput } from '../src/sim/input.ts';
 import { PIECES } from '../src/sim/data.ts';
 import { makeArmor, makeWeapon } from '../src/sim/knight/equipment.ts';
+import { planTake } from '../src/sim/br/loot.ts';
+import { L_AUTO, L_CONT, OP_CLOSE, OP_MOVE, packInv } from '../src/sim/br/inv.ts';
+import type { Match as M } from '../src/game/match.ts';
+
+/** Saqueia o painel aberto como um bot: arrasta, uma por vez, o que melhora o equipamento; depois fecha. */
+function takeAll(m: M) {
+  const br = m.sim.br!, p = m.player!, f = neutralInput(p.yaw);
+  const c = br.containers[br.panel(p)!.container];
+  let seq = 0;
+  for (let n = 0; n < 12; n++) {
+    const it = planTake(p, br.contents(c)).items[0];
+    if (!it) break;
+    f.inv = packInv(OP_MOVE, L_CONT, L_AUTO, seq++); f.invItem = it.uid; m.step(f);
+    f.inv = 0; m.step(f);
+  }
+  f.inv = packInv(OP_CLOSE, 0, 0, seq++); m.step(f);
+}
 import { ZONE_TOTAL } from '../src/sim/br/zone.ts';
 import { B } from '../src/sim/skeleton.ts';
 
@@ -15,10 +32,10 @@ describe('battle royale', () => {
     const m = await Match.create(brCfg(3, { allBots: true }));
     const sim = m.sim, br = sim.br!;
     expect(sim.knights.length).toBe(16);
-    let maxRag = 0, loots = 0, nan = false;
+    let maxRag = 0, loots = 0, picks = 0, nan = false;
     while (!br.over && sim.time < 15 * 60) {
       m.step(null);
-      for (const e of sim.events) if (e.type === 'loot') loots++;
+      for (const e of sim.events) { if (e.type === 'loot') loots++; else if (e.type === 'pickup') picks++; }
       if (sim.tick % 60 === 0) {
         maxRag = Math.max(maxRag, sim.lod!.active);
         if (sim.knights.some((k) => !Number.isFinite(k.pos.x) || !Number.isFinite(k.body.pos[0].y))) nan = true;
@@ -34,10 +51,12 @@ describe('battle royale', () => {
     expect(places).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
     expect(br.kills.reduce((a, b) => a + b, 0)).toBeGreaterThan(5);
     expect(loots).toBeGreaterThan(10);
+    // saque pelo painel (ações de inventário dos bots): pegaram coisa de verdade
+    expect(picks).toBeGreaterThan(20);
     // ragdolls completos limitados (4 + obrigatórios); os cadáveres congelam
     expect(maxRag).toBeLessThanOrEqual(12);
     expect(sim.knights.filter((k) => k.dead && k.frozen).length).toBeGreaterThan(8);
-    console.log(`BR: vencedor ${sim.knights[br.winner].name} em ${sim.time.toFixed(0)} s, ${loots} saques, ragdolls no máx. ${maxRag}`);
+    console.log(`BR: vencedor ${sim.knights[br.winner].name} em ${sim.time.toFixed(0)} s, ${loots} saques (${picks} itens), ragdolls no máx. ${maxRag}`);
     m.dispose();
   }, 240_000);
 
@@ -55,19 +74,15 @@ describe('battle royale', () => {
     const w0 = p.weight;
     const f = neutralInput(); f.buttons = BTN.INTERACT;
     m.step(f);
+    // abre na hora, e a mão esquerda vai ao baú (gesto)
+    expect(br.panel(p)?.container).toBe(c.id);
     expect(p.combat.act).toBe('loot');
-    // F8: dá um passo até o baú e a mão esquerda entra nele
-    const d0 = Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z);
-    let handIn = Infinity;
-    for (let i = 0; i < 40; i++) m.step(neutralInput());
-    for (let i = 0; i < 20; i++) { m.step(neutralInput()); const h = p.body.pos[B.HandL]; handIn = Math.min(handIn, Math.hypot(h.x - c.pos.x, h.z - c.pos.z)); }
-    expect(Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z)).toBeLessThan(d0 - 0.3);
-    expect(handIn).toBeLessThan(0.6);
-    for (let i = 0; i < 180; i++) m.step(neutralInput());
+    takeAll(m);
     expect(p.eq.armor.chest?.piece).toBe('cuirass');
     expect(p.eq.bandages).toBe(2);
     expect(p.weight).toBeGreaterThan(w0);
     expect(c.items.some((it) => it.kind === 'armor' && PIECES[it.piece].slot === 'chest' && it.piece === 'hauberk')).toBe(true);
+    expect(br.panel(p)).toBeNull();
     m.dispose();
   }, 60_000);
 
@@ -93,7 +108,8 @@ describe('battle royale', () => {
       for (let i = 0; i < 20; i++) m.step(neutralInput());
       const f = neutralInput(); f.buttons = BTN.INTERACT;
       m.step(f);
-      for (let i = 0; i < 240; i++) m.step(neutralInput());
+      takeAll(m);
+      for (let i = 0; i < 30; i++) m.step(neutralInput());
     };
     // arco enferrujado (vale menos) e montante bastarda; achou uma espada longa: sai a bastarda, não o arco
     p.eq.swords[0] = makeWeapon('bow', 'rusty'); p.eq.swords[1] = makeWeapon('bastard');
@@ -164,6 +180,7 @@ describe('battle royale', () => {
         expect(br.hint(p)).toBeNull();
         m.step(press);
         expect(p.combat.act).not.toBe('loot');
+        expect(br.panel(p)).toBeNull();
       }
     }
     // de onde se alcança, todo recipiente aparece (bots e jogador continuam saqueando)

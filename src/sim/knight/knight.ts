@@ -153,7 +153,7 @@ export class Knight {
   mountT = 0;
   mountDir = 0;
   readonly mountFrom = v3();
-  private readonly mountIn: InputFrame = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, lockTarget: -1, slot: -1 };
+  private readonly mountIn: InputFrame = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, lockTarget: -1, slot: -1, inv: 0, invItem: 0 };
   /** arremesso do agarrão ainda não aplicado no ragdoll (LOD cria o ragdoll depois) */
   private readonly throwVel = v3();
   private throwPending = false;

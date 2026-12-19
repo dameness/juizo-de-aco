@@ -36,10 +36,15 @@ export interface InputFrame {
   lockTarget: number;
   /** Slot de arma desejado (0..2) ou -1 para manter. */
   slot: number;
+  /** Ação de inventário (battle royale) empacotada (src/sim/br/inv.ts); 0 = nenhuma. Vale quando muda de um passo
+   *  para o outro (repetida igual não conta de novo: o servidor repete a última entrada quando falta uma). */
+  inv: number;
+  /** uid do item da ação de inventário. */
+  invItem: number;
 }
 
 export function neutralInput(yaw = 0): InputFrame {
-  return { moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0, lockTarget: -1, slot: -1 };
+  return { moveX: 0, moveZ: 0, yaw, pitch: 0, buttons: 0, lockTarget: -1, slot: -1, inv: 0, invItem: 0 };
 }
 
 export function cloneInput(i: InputFrame): InputFrame { return { ...i }; }
@@ -50,6 +55,6 @@ export function quantizeInput(i: InputFrame): InputFrame {
   return {
     moveX: q(i.moveX, 127), moveZ: q(i.moveZ, 127),
     yaw: q(i.yaw, 10000), pitch: q(i.pitch, 10000),
-    buttons: i.buttons | 0, lockTarget: i.lockTarget | 0, slot: i.slot | 0,
+    buttons: i.buttons | 0, lockTarget: i.lockTarget | 0, slot: i.slot | 0, inv: i.inv | 0, invItem: i.invItem | 0,
   };
 }

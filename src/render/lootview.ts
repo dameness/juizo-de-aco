@@ -8,6 +8,7 @@ import { surfaceMaterial, worldBoxGeometry } from './materials.ts';
 import { buildSwordObject } from './knight/view.ts';
 import { WEAPONS } from '../sim/data.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GroundItemsView } from './grounditems.ts';
 
 const CHEST_KINDS = new Set(['chest', 'keep', 'house', 'camp']);
 const VIEW_DIST = 85;
@@ -29,10 +30,13 @@ export class LootView {
   private readonly darkWood = surfaceMaterial('wood', { scale: 1, tint: 0x3a2a20 });
   private readonly iron = surfaceMaterial('metal', { scale: 1, tint: 0x2a2724 });
   private readonly brass = surfaceMaterial('metal', { scale: 1, tint: 0x8a6a2a });
+  /** peças de armadura, aljavas e bandagens largadas no chão */
+  private readonly ground: GroundItemsView;
 
   constructor(scene: THREE.Scene, br: BattleRoyale) {
     this.br = br;
     scene.add(this.group);
+    this.ground = new GroundItemsView(this.group, br);
     for (const c of br.containers) {
       if (c.knight >= 0) continue;
       if (CHEST_KINDS.has(c.kind)) this.entries.push(this.chest(c));
@@ -131,6 +135,7 @@ export class LootView {
   }
 
   update(dt: number, cam: THREE.Vector3) {
+    this.ground.update(cam);
     for (const e of this.entries) {
       const d = Math.hypot(e.c.pos.x - cam.x, e.c.pos.z - cam.z);
       e.root.visible = d < VIEW_DIST;
@@ -145,6 +150,7 @@ export class LootView {
   }
 
   dispose() {
+    this.ground.dispose(); // as malhas do chão ficam no cache (não descartar aqui)
     this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
     this.group.removeFromParent();
     this.entries = [];

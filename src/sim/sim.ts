@@ -260,7 +260,11 @@ export class Sim {
       const r = h.rider >= 0 ? this.knights[h.rider] : null;
       h.step(r && !r.dead && r.mountT >= 1 && r.mountDir === 0 ? inputs[r.id] ?? NEUTRAL : null, r);
     }
-    for (let i = 0; i < this.knights.length; i++) this.knights[i].preStep(inputs[i] ?? NEUTRAL);
+    for (let i = 0; i < this.knights.length; i++) {
+      const k = this.knights[i], inp = inputs[i] ?? NEUTRAL;
+      // battle royale: a ação de inventário da entrada e o painel de saque aberto (só anda devagar) vêm antes do passo
+      k.preStep(this.br ? this.br.preInput(k, inp) : inp);
+    }
     this.phys.step(DT);
     for (const k of this.knights) k.postStep();
     this.hits.step();

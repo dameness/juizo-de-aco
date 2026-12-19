@@ -1,6 +1,7 @@
 // Teclado + mouse (pointer lock) -> InputFrame do jogador. A câmera escreve yaw/pitch aqui.
 import { BTN, STANCE, neutralInput, withStance, type InputFrame } from '../sim/input.ts';
 import { FreeControl, type FreeAim, type FreeKnight } from './freecam.ts';
+import { OP_CLOSE, OP_OPEN, packInv } from '../sim/br/inv.ts';
 
 const KEYMAP: Record<string, number> = {
   Space: BTN.ROLL, ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.THRUST, KeyQ: BTN.KICK, KeyF: BTN.GRIP,
@@ -66,11 +67,24 @@ export class PlayerInput {
   private swT = 0;
   private flickY = 0;
   private readonly el: HTMLElement;
+  /** Battle royale: inventário disponível (I abre) e o painel aberto agora (a sim diz; o main atualiza). */
+  invEnabled = false;
+  invOpen = false;
+  /** Ações de inventário esperando a vez (uma por passo da sim). */
+  private invQ: [number, number][] = [];
+  private invSeq = 0;
 
   constructor(el: HTMLElement) {
     this.el = el;
     window.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
+      // inventário: I abre/fecha; com o painel aberto, Esc e Tab só fecham (não pausam nem travam alvo)
+      if (this.invEnabled && e.code === 'KeyI') { e.preventDefault(); if (!e.repeat) this.queueInv(this.invOpen ? OP_CLOSE : OP_OPEN); return; }
+      if (this.invOpen && (e.code === 'Escape' || e.code === 'Tab')) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) this.queueInv(OP_CLOSE);
+        return;
+      }
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.lockToggle = true; }
       if (e.code === 'Digit1') this.wheelSlot = 0;
       if (e.code === 'Digit2') this.wheelSlot = 1;
@@ -90,6 +104,7 @@ export class PlayerInput {
     window.addEventListener('blur', () => { this.keys.clear(); this.mouse = 0; if (this.freeLook) this.endLook(); });
     el.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
+      if (!this.locked && this.invEnabled) { lockPointer(el); return; } // o clique que prende o mouse não vira golpe
       if (!this.locked) lockPointer(el);
       if (e.button === 1) { e.preventDefault(); this.lockToggle = true; }
       this.mouse |= 1 << e.button;
@@ -158,11 +173,22 @@ export class PlayerInput {
     else this.free.reset();
     f.slot = this.wheelSlot;
     this.wheelSlot = -1;
+    // uma ação de inventário por passo (a sim conta quando o valor muda; a sequência separa duas iguais)
+    const a = this.invQ.shift();
+    if (a) { f.inv = a[0]; f.invItem = a[1]; } else { f.inv = 0; f.invItem = 0; }
     return f;
   }
 
+  /** Pede uma ação de inventário (vai na entrada do próximo passo). */
+  queueInv(op: number, src = 0, dst = 0, uid = 0) {
+    if (this.invQ.length < 8) this.invQ.push([packInv(op, src, dst, this.invSeq++), uid]);
+  }
+
+  /** Solta só os botões (o painel abriu: o clique segurado não fica preso). */
+  releaseButtons() { this.mouse = 0; }
+
   /** Solta tudo (ao pausar/voltar: o clique que trava o mouse não vira golpe). */
-  clear() { this.keys.clear(); this.mouse = 0; this.lockToggle = false; this.zoom = 0; this.stance = STANCE.top; this.flickX = this.flickY = 0; this.lockSwitch = 0; this.freeLook = false; this.lookReturn = 0; this.swX = 0; this.free.reset(); }
+  clear() { this.invQ.length = 0; this.keys.clear(); this.mouse = 0; this.lockToggle = false; this.zoom = 0; this.stance = STANCE.top; this.flickX = this.flickY = 0; this.lockSwitch = 0; this.freeLook = false; this.lookReturn = 0; this.swX = 0; this.free.reset(); }
 
   isDown(code: string) { return this.keys.has(code); }
   get element() { return this.el; }

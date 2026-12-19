@@ -72,7 +72,7 @@ class Bot {
 
 describe('online', () => {
   it('entrada vai e volta exata; código de sala legível', () => {
-    const f: InputFrame = { moveX: 0.37, moveZ: -1, yaw: 2.123456, pitch: -0.3, buttons: BTN.ATTACK | BTN.GUARD, lockTarget: 3, slot: 1 };
+    const f: InputFrame = { moveX: 0.37, moveZ: -1, yaw: 2.123456, pitch: -0.3, buttons: BTN.ATTACK | BTN.GUARD, lockTarget: 3, slot: 1, inv: 0x2a5c6, invItem: (1 << 24) + 77 };
     expect(decodeInput(encodeInput(f))).toEqual(quantizeInput(f));
     expect(decodeInput(encodeInput(decodeInput(encodeInput(f))))).toEqual(quantizeInput(f));
     expect(roomCode(12345)).toMatch(/^[A-HJKMNP-Z]{4}$/);

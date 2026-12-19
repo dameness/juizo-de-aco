@@ -7,7 +7,8 @@ import { WEAPONS } from '../data.ts';
 import { Rng } from '../rng.ts';
 import { DuelBot, rangedPick, type Difficulty } from './duelist.ts';
 import { executable } from '../combat/execution.ts';
-import { corpseItems, lootValue, weaponScore } from '../br/loot.ts';
+import { lootValue, planTake, weaponScore } from '../br/loot.ts';
+import { L_AUTO, L_CONT, OP_CLOSE, OP_MOVE, packInv } from '../br/inv.ts';
 import { isRanged } from '../knight/equipment.ts';
 import { LOOT } from '../data.ts';
 import { Obstacles } from '../world/obstacles.ts';
@@ -89,7 +90,7 @@ export class BrBot {
   goal: BrGoal = 'wander';
   readonly dest = { x: 0, z: 0 };
   private targetId = -1;
-  private lootTarget: { kind: 'container' | 'prop'; id: number } | null = null;
+  private lootTarget: { kind: 'container' | 'prop' | 'ground'; id: number } | null = null;
   private readonly searched = new Set<string>();
   private readonly unreachable = new Set<string>();
   private tick = 0;
@@ -102,6 +103,11 @@ export class BrBot {
   private pressed = false;
   private lootStarted = false;
   private waitT = 0;
+  /** painel aberto: tempo até a próxima ação (um humano leva um instante por item), ações feitas, sequência */
+  private invT = 0;
+  private invN = 0;
+  private invSeq = 0;
+  private lastTake = -1;
   private sprinting = true;
   /** quem me feriu por último (também de longe: flecha, virote, brasa) e até quando isso pesa na decisão */
   private threatId = -1;
@@ -127,9 +133,11 @@ export class BrBot {
   think(sim: Sim, out: InputFrame): InputFrame {
     const k = this.k;
     this.tick++;
-    out.moveX = 0; out.moveZ = 0; out.buttons = 0; out.slot = -1; out.lockTarget = -1; out.pitch = 0;
+    out.moveX = 0; out.moveZ = 0; out.buttons = 0; out.slot = -1; out.lockTarget = -1; out.pitch = 0; out.inv = 0; out.invItem = 0;
     if (k.dead || !sim.br) return out;
     const c = k.combat;
+    // painel de saque aberto fora do saque (a luta chamou): fecha antes de tudo
+    if (sim.br.panel(k) && this.goal !== 'loot') { this.invAct(out, OP_CLOSE); }
     // ferido agora: lembra de quem foi por uns segundos e decide já (um tiro de longe não pode passar batido)
     if (k.hurtT > this.lastHurt) {
       this.lastHurt = k.hurtT;
@@ -138,8 +146,8 @@ export class BrBot {
         this.threatId = k.killer; this.threatUntil = sim.time + 7;
       }
     }
-    // saque/bandagem em curso: espera (se apanhar, a ação é interrompida e a luta assume)
-    if (c.act === 'loot' || c.act === 'bandage') { this.lootStarted ||= c.act === 'loot'; out.yaw = k.yaw; return out; }
+    // bandagem em curso: espera (se apanhar, a ação é interrompida e a luta assume)
+    if (c.act === 'bandage') { out.yaw = k.yaw; return out; }
     if (this.tick >= this.nextDecide) { this.decide(sim); this.nextDecide = this.tick + 18 + (k.id % 5); }
     switch (this.goal) {
       case 'fight': {
@@ -265,6 +273,8 @@ export class BrBot {
         set('hunt'); return;
       }
     }
+    // saqueando de painel aberto: termina este antes de escolher outro
+    if (prevGoal === 'loot' && this.lootTarget && br.panel(k)) { set('loot'); return; }
     // saquear: o melhor recipiente/cadáver/arma pelo valor e distância
     const pick = this.bestLoot(sim, gear, tier);
     if (pick) {
@@ -281,11 +291,11 @@ export class BrBot {
     set('wander');
   }
 
-  private bestLoot(sim: Sim, gear: number, tier: number): { kind: 'container' | 'prop'; id: number; x: number; z: number } | null {
+  private bestLoot(sim: Sim, gear: number, tier: number): { kind: 'container' | 'prop' | 'ground'; id: number; x: number; z: number } | null {
     const k = this.k, br = sim.br!, z = br.zone;
     const need = clamp((4 - gear) / 4 * 0.7 + (tier < 2 ? 0.45 : tier < 3 ? 0.15 : 0) + (k.eq.bandages < 2 ? 0.2 : 0), 0, 1.4) * this.greed;
-    let best: { kind: 'container' | 'prop'; id: number; x: number; z: number } | null = null, bu = 6;
-    const consider = (kind: 'container' | 'prop', id: number, x: number, zz: number, value: number) => {
+    let best: { kind: 'container' | 'prop' | 'ground'; id: number; x: number; z: number } | null = null, bu = 6;
+    const consider = (kind: 'container' | 'prop' | 'ground', id: number, x: number, zz: number, value: number) => {
       const key = `${kind}${id}`;
       if (this.unreachable.has(key) || this.searched.has(key)) return;
       // dá tempo de saquear e voltar para dentro do próximo anel?
@@ -299,7 +309,7 @@ export class BrBot {
     for (const c of br.containers) {
       let v: number;
       if (c.knight >= 0) {
-        v = lootValue(k, [...corpseItems(sim.knights[c.knight]), ...c.items]);
+        v = lootValue(k, br.contents(c));
         if (v > 0) this.searched.delete(`container${c.id}`);
       } else if (c.opened) v = lootValue(k, c.items);
       else v = (LOOT.kinds[c.kind]?.value ?? 1) * 55 * need;
@@ -312,36 +322,72 @@ export class BrBot {
       const v = lootValue(k, [p.item]);
       if (v > 0) consider('prop', p.id, p.pos.x, p.pos.z, v);
     }
+    for (const g of br.ground) {
+      const v = lootValue(k, [g.item]);
+      if (v > 0) consider('ground', g.uid, g.pos.x, g.pos.z, v);
+    }
     return best;
   }
 
   // ---------------------------------------------------------------- saque
+  /** Ação de inventário neste passo (vale um passo; a sim só conta quando muda). */
+  private invAct(out: InputFrame, op: number, src = 0, dst = 0, uid = 0) {
+    out.inv = packInv(op, src, dst, this.invSeq++);
+    out.invItem = uid;
+  }
+
   private doLoot(sim: Sim, out: InputFrame) {
-    const k = this.k, t = this.lootTarget;
+    const k = this.k, t = this.lootTarget, br = sim.br!;
     if (!t) { this.nextDecide = 0; return; }
-    const key = `${t.kind}${t.id}`;
-    // terminou (ou tentou e não havia nada): marca e decide de novo
-    if (this.lootStarted && k.combat.act === 'none') { this.searched.add(key); this.lootStarted = false; this.lootTarget = null; this.nextDecide = 0; return; }
+    let key = `${t.kind}${t.id}`;
+    const done = () => { this.searched.add(key); this.lootStarted = false; this.lootTarget = null; this.nextDecide = 0; this.waitT = 0; };
+    const pan = br.panel(k);
+    // E abriu outro recipiente (o mais perto): saqueia esse
+    if (pan && pan.container >= 0 && (t.kind !== 'container' || pan.container !== t.id) && !this.lootStarted) { t.kind = 'container'; t.id = pan.container; key = `container${t.id}`; }
+    if (t.kind === 'container' && pan && pan.container === t.id) {
+      // painel aberto no alvo: uma peça por vez, com a pausa de quem arrasta; nada mais que preste, fecha
+      this.lootStarted = true;
+      out.yaw = k.yaw;
+      this.invT -= DT;
+      if (this.invT > 0) return;
+      const c = br.containers[t.id];
+      const want = planTake(k, br.contents(c)).items[0];
+      if (!want || this.invN >= 14 || want.uid === this.lastTake) { this.invAct(out, OP_CLOSE); done(); return; }
+      this.invAct(out, OP_MOVE, L_CONT, L_AUTO, want.uid);
+      this.lastTake = want.uid;
+      this.invN++;
+      this.invT = this.rng.range(0.35, 0.6);
+      return;
+    }
+    // pegou do chão (o item sumiu) ou o painel fechou: terminou
+    if (this.lootStarted) { if (pan) this.invAct(out, OP_CLOSE); done(); return; }
     let px: number, pz: number;
     if (t.kind === 'prop') {
       const p = sim.props.find((q) => q.id === t.id);
       if (!p) { this.lootTarget = null; this.nextDecide = 0; return; }
       px = p.pos.x; pz = p.pos.z; this.dest.x = px; this.dest.z = pz;
+    } else if (t.kind === 'ground') {
+      const g = br.ground.find((q) => q.uid === t.id);
+      if (!g) { this.lootTarget = null; this.nextDecide = 0; return; }
+      px = g.pos.x; pz = g.pos.z; this.dest.x = px; this.dest.z = pz;
     } else {
-      const c = sim.br!.containers[t.id];
+      const c = br.containers[t.id];
       px = c.pos.x; pz = c.pos.z;
       if (c.knight >= 0) { this.dest.x = px; this.dest.z = pz; }
     }
     const dReach = DM.hypot(this.dest.x - k.pos.x, this.dest.z - k.pos.z);
     const dObj = DM.hypot(px - k.pos.x, pz - k.pos.z);
-    if (dReach < 0.7 || dObj < (t.kind === 'prop' ? 1.2 : 1.5)) {
+    if (dReach < 0.7 || dObj < (t.kind === 'container' ? 1.5 : 1.2)) {
       out.yaw = DM.atan2(px - k.pos.x, pz - k.pos.z);
       this.waitT += DT;
-      if (!this.pressed && k.combat.act === 'none') { out.buttons |= BTN.INTERACT; this.pressed = true; }
-      else this.pressed = false;
-      // apertou e nada começou (nada útil ou longe demais): desiste deste
-      if (this.waitT > 0.6 && k.combat.act !== 'loot') { this.searched.add(key); this.lootTarget = null; this.nextDecide = 0; this.waitT = 0; }
-      if (k.combat.act === 'loot') this.lootStarted = true;
+      if (!this.pressed && k.combat.act === 'none') {
+        out.buttons |= BTN.INTERACT; this.pressed = true;
+        this.invT = this.rng.range(0.3, 0.55); this.invN = 0; this.lastTake = -1;
+      } else this.pressed = false;
+      // item do chão: E pega na hora
+      if (t.kind !== 'container' && this.waitT > 0.1 && (t.kind === 'prop' ? !sim.props.some((q) => q.id === t.id) : !br.ground.some((q) => q.uid === t.id))) { done(); return; }
+      // apertou e nada abriu (longe demais, nada a pegar): desiste deste
+      if (this.waitT > 0.6) done();
       return;
     }
     this.waitT = 0;

@@ -1,15 +1,18 @@
 // Regras do battle royale na sim: muralha de fogo, saque, cadáveres, colocação, abates e fim da partida.
 // Determinístico pela seed; render/UI só leem (zone, containers, placements, kills, winner).
 import { DT } from '../constants.ts';
-import { ARROW, BOLT, LOOT, PIECES } from '../data.ts';
-import { v3, vCopy } from '../math.ts';
+import { ARROW, BOLT, LOOT, PIECES, SLOTS } from '../data.ts';
+import { v3, vCopy, type V3 } from '../math.ts';
+import { BTN, STANCE_SHIFT, type InputFrame } from '../input.ts';
 import { Rng } from '../rng.ts';
 import { B, type Region } from '../skeleton.ts';
-import type { Item, WeaponItem } from '../knight/equipment.ts';
+import type { ArmorItem, Item, WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
-import { corpseItems, itemName, lootDuration, makeContainers, planTake, weaponScore, weaponSlot, type Container } from './loot.ts';
+import { autoDest, corpseItems, freeBag, itemName, makeContainers, planTake, type Container } from './loot.ts';
+import { ARMOR_LOC, INV_REACH, L_ARMOR, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN,
+  isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
 import { DM } from '../dmath.ts';
 import { reachClear } from '../combat/grapple.ts';
 
@@ -30,10 +33,30 @@ export interface BrOpts {
 /** Altura do peito acima dos pés: de onde se vê o que vai saquear. */
 const LOS_Y = 1.3;
 
-type LootTarget = { kind: 'container'; id: number } | { kind: 'prop'; id: number };
+type LootTarget = { kind: 'container'; id: number } | { kind: 'prop'; id: number } | { kind: 'ground'; id: number };
 
 /** O que o cavaleiro pode fazer com E agora (HUD). */
-export interface InteractHint { kind: 'container' | 'corpse' | 'prop'; id: number; label: string; useful: boolean }
+export interface InteractHint { kind: 'container' | 'corpse' | 'prop' | 'ground'; id: number; label: string; useful: boolean }
+
+/** Painel de saque aberto: baú/cadáver (-1 = só as proximidades) e quando abriu. */
+export interface Panel { container: number; t: number }
+/** Item largado no chão que não é arma (arma solta é objeto físico em sim.props): peça de armadura, aljava, bandagem. */
+export interface GroundItem { uid: number; item: Item; pos: V3; yaw: number; born: number }
+/** Item solto ao alcance (Proximidades): arma física (prop = id do objeto) ou item largado (prop = -1). */
+export interface GroundRef { uid: number; item: Item; d: number; prop: number }
+
+/** Com o painel aberto o cavaleiro anda a esta fração do passo. */
+const PANEL_WALK = 0.5;
+/** Gesto de revistar/pegar (só pose; não segura nada). */
+const RUMMAGE = 0.5;
+/** Itens largados no chão (não armas): os mais velhos somem além disto. */
+const MAX_GROUND = 48;
+/** Uids da partida começam aqui (longe do contador global, que só serve ao render). */
+const UID_BASE = 1 << 24;
+/** Onde largar no chão: (frente, lado) em m, do primeiro lugar livre em diante. */
+const SPOTS: [number, number][] = [[0.6, 0], [0.6, 0.35], [0.6, -0.35], [0.9, 0.15], [0.9, -0.2], [0.35, 0.45], [0.35, -0.45], [1.1, 0.4], [1.1, -0.4], [0.3, 0]];
+/** Verbo do prompt por tipo de recipiente. */
+const OPEN_VERB: Record<string, string> = { barrel: 'Revistar', house: 'Abrir', cart: 'Revistar', camp: 'Revistar', chest: 'Abrir', rack: 'Ver', keep: 'Abrir' };
 
 export class BattleRoyale {
   readonly sim: Sim;
@@ -46,7 +69,15 @@ export class BattleRoyale {
   winner = -1;
   over = false;
   endTime = 0;
-  private readonly looting = new Map<number, LootTarget>();
+  /** Itens largados no chão (armas soltas ficam em sim.props) e a versão (render). */
+  readonly ground: GroundItem[] = [];
+  groundVersion = 0;
+  private readonly panels: (Panel | null)[] = [];
+  private readonly lastInv: number[] = [];
+  private readonly rawPrev: number[] = [];
+  private readonly swallow: number[] = [];
+  private readonly masked: InputFrame[] = [];
+  private nextUid = UID_BASE;
   private readonly burnVoice: number[] = [];
   private readonly rng: Rng;
   private started = false;
@@ -63,6 +94,14 @@ export class BattleRoyale {
 
   /** Prepara os cavaleiros (gibão, adaga, bandagem) — chamado depois de adicionar todos. */
   setup() {
+    // uids da partida (iguais no servidor e nos clientes; o contador global depende do que o processo já criou)
+    const re = (it: Item | null) => { if (it) it.uid = this.newUid(); };
+    for (const c of this.containers) c.items.forEach(re);
+    for (const k of this.sim.knights) {
+      const e = k.eq;
+      for (const s of SLOTS) re(e.armor[s]);
+      e.swords.forEach(re); re(e.dagger); e.bag.forEach(re);
+    }
     for (const k of this.sim.knights) {
       k.eq.bandages = LOOT.start.bandages;
       this.kills[k.id] = 0;
@@ -118,8 +157,16 @@ export class BattleRoyale {
         this.placements[e.knight] = { place: alive + deaths, killer: e.killer, cause: e.cause, region: e.region, time: sim.time };
         if (e.killer >= 0 && e.killer !== e.knight) this.kills[e.killer]++;
         const dk = sim.knights[e.knight];
-        this.containers.push({ id: this.containers.length, kind: 'corpse', pos: vCopy(v3(), dk.body.pos[B.Pelvis]), yaw: dk.yaw, reach: { x: dk.pos.x, z: dk.pos.z }, items: [], opened: false, knight: dk.id, version: 0 });
-        this.looting.delete(e.knight);
+        // o corpo vira um baú: a armadura e as armas continuam nele (visíveis) até alguém tirar; bandagens e munição
+        // viram itens do recipiente
+        const items: Item[] = [];
+        const de = dk.eq;
+        for (let i = 0; i < de.bandages; i++) items.push({ kind: 'bandage', uid: this.newUid() });
+        if (de.arrows > 0) items.push({ kind: 'arrows', uid: this.newUid(), n: de.arrows });
+        if (de.bolts > 0) items.push({ kind: 'bolts', uid: this.newUid(), n: de.bolts });
+        de.bandages = 0; de.arrows = 0; de.bolts = 0;
+        this.containers.push({ id: this.containers.length, kind: 'corpse', pos: vCopy(v3(), dk.body.pos[B.Pelvis]), yaw: dk.yaw, reach: { x: dk.pos.x, z: dk.pos.z }, items, opened: false, knight: dk.id, version: 0 });
+        this.panels[e.knight] = null;
       }
     }
     for (const c of this.containers) {
@@ -150,10 +197,17 @@ export class BattleRoyale {
     }
   }
 
-  // ---------------------------------------------------------------- saque
-  private itemsOf(c: Container): Item[] {
+  // ---------------------------------------------------------------- saque (inventário estilo PUBG)
+  /** Tudo o que o recipiente tem: o cadáver ainda veste a armadura e segura as armas até alguém tirar. */
+  contents(c: Container): Item[] {
     return c.knight >= 0 ? [...corpseItems(this.sim.knights[c.knight]), ...c.items] : c.items;
   }
+
+  /** Painel aberto do cavaleiro (null = fechado). */
+  panel(k: Knight): Panel | null { return this.panels[k.id] ?? null; }
+
+  /** Uid novo, da partida (o contador global do equipamento difere entre servidor e cliente). */
+  newUid(): number { return this.nextUid++; }
 
   /** Altura do tampo de cada recipiente (raio de cima para baixo no centro dele; cadáver: -1, usa a pelve). */
   private readonly tops: number[] = [];
@@ -167,21 +221,27 @@ export class BattleRoyale {
     return t + 0.2;
   }
 
+  /** Distância até onde se alcança o recipiente (o centro dele ou o ponto de onde se revista). */
+  private reachDist(k: Knight, c: Container): number {
+    const d = DM.hypot(c.pos.x - k.pos.x, c.pos.z - k.pos.z);
+    const dr = DM.hypot(c.reach.x - k.pos.x, c.reach.z - k.pos.z);
+    return Math.min(d, dr + 0.6);
+  }
+
   /** O que está ao alcance de E (o mais perto) e à vista do peito: nada de saquear através de parede ou cerca. */
-  private findTarget(k: Knight): { t: LootTarget; d: number } | null {
+  private findTarget(k: Knight, onlyContainers = false): { t: LootTarget; d: number } | null {
     let best: { t: LootTarget; d: number } | null = null;
     for (const c of this.containers) {
       const dy = Math.abs(c.pos.y - k.pos.y);
       if (dy > 1.8) continue;
-      const d = DM.hypot(c.pos.x - k.pos.x, c.pos.z - k.pos.z);
-      const dr = DM.hypot(c.reach.x - k.pos.x, c.reach.z - k.pos.z);
-      const dd = Math.min(d, dr + 0.6);
+      const dd = this.reachDist(k, c);
       if (dd > (c.knight >= 0 ? 2.0 : 1.9)) continue;
       if (c.knight >= 0 && !this.sim.knights[c.knight].dead) continue;
       if (best && dd >= best.d) continue;
       if (!reachClear(k, c.pos.x, this.topOf(c), c.pos.z, LOS_Y)) continue;
       best = { t: { kind: 'container', id: c.id }, d: dd };
     }
+    if (onlyContainers) return best;
     for (const p of this.sim.props) {
       if (p.kind !== 'weapon' || !p.item) continue;
       const d = DM.hypot(p.pos.x - k.pos.x, p.pos.z - k.pos.z);
@@ -190,139 +250,368 @@ export class BattleRoyale {
       if (!reachClear(k, p.pos.x, p.pos.y + 0.3, p.pos.z, LOS_Y)) continue;
       best = { t: { kind: 'prop', id: p.id }, d };
     }
+    for (const g of this.ground) {
+      const d = DM.hypot(g.pos.x - k.pos.x, g.pos.z - k.pos.z);
+      if (d > 1.6 || Math.abs(g.pos.y - k.pos.y) > 1.6) continue;
+      if (best && d >= best.d) continue;
+      if (!reachClear(k, g.pos.x, g.pos.y + 0.25, g.pos.z, LOS_Y)) continue;
+      best = { t: { kind: 'ground', id: g.uid }, d };
+    }
     return best;
   }
 
   private propOf(id: number): Prop | undefined { return this.sim.props.find((p) => p.id === id); }
 
-  hint(k: Knight): InteractHint | null {
-    if (k.dead) return null;
-    const f = this.findTarget(k);
-    if (!f) return null;
-    if (f.t.kind === 'prop') {
-      const p = this.propOf(f.t.id)!;
-      const it = p.item as WeaponItem;
-      return { kind: 'prop', id: p.id, label: `Pegar ${itemName(it)}`, useful: planTake(k, [it]).items.length > 0 };
+  /** Itens soltos no chão ao alcance da mão e à vista (armas físicas e as outras coisas largadas): "Proximidades". */
+  nearGround(k: Knight, reach = INV_REACH): GroundRef[] {
+    const out: GroundRef[] = [];
+    for (const p of this.sim.props) {
+      if (p.kind !== 'weapon' || !p.item) continue;
+      const d = DM.hypot(p.pos.x - k.pos.x, p.pos.z - k.pos.z);
+      if (d > reach || Math.abs(p.pos.y - k.pos.y) > 1.8) continue;
+      if (!reachClear(k, p.pos.x, p.pos.y + 0.3, p.pos.z, LOS_Y)) continue;
+      out.push({ uid: p.item.uid, item: p.item, d, prop: p.id });
     }
-    const c = this.containers[f.t.id];
-    const items = this.itemsOf(c);
-    const plan = planTake(k, items);
-    const name = c.knight >= 0 ? `Saquear ${this.sim.knights[c.knight].name}` : `Revistar ${LOOT.kinds[c.kind]?.name ?? c.kind}`;
-    return { kind: c.knight >= 0 ? 'corpse' : 'container', id: c.id, label: c.opened && !items.length ? `${name} (vazio)` : name, useful: plan.items.length > 0 || !c.opened };
+    for (const g of this.ground) {
+      const d = DM.hypot(g.pos.x - k.pos.x, g.pos.z - k.pos.z);
+      if (d > reach || Math.abs(g.pos.y - k.pos.y) > 1.8) continue;
+      if (!reachClear(k, g.pos.x, g.pos.y + 0.25, g.pos.z, LOS_Y)) continue;
+      out.push({ uid: g.uid, item: g.item, d, prop: -1 });
+    }
+    out.sort((a, b) => a.d - b.d || a.uid - b.uid);
+    return out;
   }
 
+  /** O que E faria agora (HUD). */
+  hint(k: Knight): InteractHint | null {
+    if (k.dead || this.panels[k.id]) return null;
+    const f = this.findTarget(k);
+    if (!f) return null;
+    if (f.t.kind === 'container') {
+      const c = this.containers[f.t.id];
+      const items = this.contents(c);
+      const name = c.knight >= 0 ? `Revistar ${this.sim.knights[c.knight].name}` : `${OPEN_VERB[c.kind] ?? 'Abrir'} ${(LOOT.kinds[c.kind]?.name ?? c.kind).toLowerCase()}`;
+      return { kind: c.knight >= 0 ? 'corpse' : 'container', id: c.id, label: c.opened && !items.length ? `${name} (vazio)` : name, useful: !c.opened || items.length > 0 };
+    }
+    const g = f.t.kind === 'prop' ? this.propOf(f.t.id)?.item : this.ground.find((x) => x.uid === f.t.id)?.item;
+    if (!g) return null;
+    const dst = autoDest(k, g, L_GROUND);
+    let label = `Pegar ${itemName(g)}`;
+    const old = dst >= 0 ? this.ownAt(k, dst) : null;
+    if (dst < 0) label += ' (cheio)';
+    else if (isBagLoc(dst)) label += ' (bolsa)';
+    else if (old) label += ` (larga ${itemName(old)})`;
+    return { kind: f.t.kind === 'prop' ? 'prop' : 'ground', id: f.t.id, label, useful: dst >= 0 && planTake(k, [g]).items.length > 0 };
+  }
+
+  /** E sem execução: abre o baú/cadáver no painel, ou pega direto o item do chão. */
   interact(k: Knight): boolean {
-    if (this.looting.has(k.id) || k.dead) return false;
+    if (k.dead || this.panels[k.id]) return false;
     const f = this.findTarget(k);
     if (!f) return false;
-    let dur: number;
-    let kind: string;
-    let at: { x: number; y: number; z: number };
-    let stand: { x: number; z: number } | undefined;
-    if (f.t.kind === 'prop') {
-      const p = this.propOf(f.t.id)!;
-      const plan = planTake(k, [p.item!]);
-      if (!plan.items.length) return false;
-      dur = 0.55; kind = 'weapon'; at = p.pos;
-    } else {
-      const c = this.containers[f.t.id];
-      const plan = planTake(k, this.itemsOf(c));
-      if (!plan.items.length && c.opened) return false;
-      dur = lootDuration(plan) + (c.opened ? 0 : 0.3);
-      kind = c.knight >= 0 ? 'corpse' : c.kind;
-      c.opened = true; c.version++;
-      at = c.pos; stand = c.reach;
+    if (f.t.kind === 'container') return this.open(k, f.t.id);
+    const uid = f.t.kind === 'prop' ? this.propOf(f.t.id)?.item?.uid : f.t.id;
+    const it = f.t.kind === 'prop' ? this.propOf(f.t.id)?.item : this.ground.find((x) => x.uid === f.t.id)?.item;
+    if (uid === undefined || !it) return false;
+    const dst = autoDest(k, it, L_GROUND);
+    if (dst < 0) return false;
+    return this.move(k, L_GROUND, dst, uid, false);
+  }
+
+  /** Antigo fim do saque com tempo: o saque agora é pelo painel (a ação 'loot' do combate só anima o gesto). */
+  finishLoot(_k: Knight) {}
+  cancelLoot(_k: Knight) {}
+
+  /**
+   * Antes do passo do cavaleiro: aplica a ação de inventário da entrada, fecha o painel quando precisa (E, golpe, longe
+   * do baú, caído, montado) e devolve a entrada que o cavaleiro usa: com o painel aberto ele só anda devagar.
+   */
+  preInput(k: Knight, input: InputFrame): InputFrame {
+    const id = k.id;
+    const raw = input.buttons, edge = raw & ~(this.rawPrev[id] ?? 0);
+    this.rawPrev[id] = raw;
+    if ((input.inv | 0) !== (this.lastInv[id] ?? 0)) {
+      this.lastInv[id] = input.inv | 0;
+      if (input.inv) this.action(k, input.inv, input.invItem);
     }
-    this.looting.set(k.id, f.t);
-    k.combat.startLoot(dur, at, stand);
-    this.sim.emit({ type: 'loot', knight: k.id, kind, dur });
+    const p = this.panels[id];
+    if (p && (edge & BTN.INTERACT || this.mustClose(k, p))) this.close(k, raw);
+    const open = !!this.panels[id];
+    const sw = this.swallow[id] ?? 0;
+    if (!open && !sw) return input;
+    const m = (this.masked[id] ??= { ...input });
+    Object.assign(m, input);
+    if (open) {
+      // painel aberto: anda devagar, sem golpe, guarda, corrida, rolamento, troca de arma
+      m.buttons = raw & (3 << STANCE_SHIFT);
+      m.moveX *= PANEL_WALK; m.moveZ *= PANEL_WALK;
+      m.slot = -1;
+    } else {
+      // botões que estavam apertados ao fechar só voltam a valer depois de soltos (E que fechou não reabre nem executa)
+      m.buttons = raw & ~sw;
+      this.swallow[id] = sw & raw;
+    }
+    return m;
+  }
+
+  private mustClose(k: Knight, p: Panel): boolean {
+    if (k.dead || k.state !== 'stand' || k.mount >= 0) return true;
+    const a = k.combat.act;
+    if (a === 'held' || a === 'hold' || a === 'exec' || a === 'grab') return true;
+    if (k.hurtT > p.t) return true; // apanhou: larga o saque e se defende
+    if (p.container >= 0) {
+      const c = this.containers[p.container];
+      if (!c || this.reachDist(k, c) > INV_REACH + 0.3 || Math.abs(c.pos.y - k.pos.y) > 2) return true;
+    }
+    return false;
+  }
+
+  private close(k: Knight, held: number) {
+    if (!this.panels[k.id]) return;
+    this.panels[k.id] = null;
+    this.swallow[k.id] = held & ~(3 << STANCE_SHIFT);
+  }
+
+  /** Abre o painel: no recipiente `cid` (-2 = o que estiver ao alcance; -1 = só as proximidades). */
+  open(k: Knight, cid: number): boolean {
+    if (k.dead || k.state !== 'stand' || k.mount >= 0) return false;
+    const a = k.combat.act;
+    if (a !== 'none' && a !== 'loot' && a !== 'parried' && a !== 'recoil') return false;
+    if (cid === -2) cid = this.findTarget(k, true)?.t.id ?? -1;
+    const c = cid >= 0 ? this.containers[cid] : null;
+    if (c && (c.knight >= 0 && !this.sim.knights[c.knight].dead)) return false;
+    this.panels[k.id] = { container: c ? c.id : -1, t: this.sim.time };
+    if (c) {
+      c.opened = true; c.version++;
+      this.sim.emit({ type: 'loot', knight: k.id, kind: c.knight >= 0 ? 'corpse' : c.kind, dur: RUMMAGE });
+      this.rummage(k, c.pos);
+    }
     return true;
   }
 
-  cancelLoot(k: Knight) { this.looting.delete(k.id); }
+  /** Gesto de mexer no baú/cadáver/chão (só a pose: o item já mudou de lugar). */
+  private rummage(k: Knight, at: V3) {
+    if (k.combat.act === 'none') k.combat.startLoot(RUMMAGE, at);
+  }
 
-  finishLoot(k: Knight) {
-    const t = this.looting.get(k.id);
-    this.looting.delete(k.id);
-    if (!t || k.dead) return;
-    if (t.kind === 'prop') {
-      const p = this.propOf(t.id);
-      if (!p || !p.item) return;
-      const plan = planTake(k, [p.item]);
-      if (!plan.items.length) return;
-      const old = this.giveWeapon(k, p.item);
-      this.sim.removeProp(p.id);
-      if (old) k.host.dropItem(old, k.body.pos[B.HandR], k.body.rot[B.HandR], { x: 0, y: 0.5, z: 0 });
-      this.sim.emit({ type: 'pickup', knight: k.id, item: itemName(p.item) });
+  /** Aplica uma ação de inventário (já desempacotada da entrada). true se mudou algo. */
+  action(k: Knight, packed: number, uid: number): boolean {
+    const a = unpackInv(packed);
+    if (k.dead) return false;
+    if (a.op === OP_OPEN) return !this.panels[k.id] && this.open(k, -2);
+    if (a.op === OP_CLOSE) { this.close(k, this.rawPrev[k.id] ?? 0); return true; }
+    if (a.op === OP_MOVE) return this.move(k, a.src, a.dst, uid, true);
+    return false;
+  }
+
+  /** Item na vaga do próprio cavaleiro (armadura, arma, bolsa). Munição e bandagens não são vagas de item. */
+  ownAt(k: Knight, loc: number): WeaponItem | ArmorItem | null {
+    const e = k.eq;
+    if (isArmorLoc(loc)) return e.armor[SLOTS[loc - L_ARMOR]];
+    if (isSwordLoc(loc)) return e.swords[loc - L_SWORD0];
+    if (loc === L_DAGGER) return e.dagger;
+    if (isBagLoc(loc)) return e.bag[loc - L_BAG];
+    return null;
+  }
+
+  private setOwn(k: Knight, loc: number, it: WeaponItem | ArmorItem | null) {
+    const e = k.eq;
+    if (isArmorLoc(loc)) e.armor[SLOTS[loc - L_ARMOR]] = it as ArmorItem | null;
+    else if (isSwordLoc(loc)) e.swords[loc - L_SWORD0] = it as WeaponItem | null;
+    else if (loc === L_DAGGER) e.dagger = it as WeaponItem | null;
+    else if (isBagLoc(loc)) e.bag[loc - L_BAG] = it;
+  }
+
+  /** O item cabe nessa vaga? */
+  static fits(it: Item, loc: number): boolean {
+    if (isArmorLoc(loc)) return it.kind === 'armor' && ARMOR_LOC[PIECES[it.piece].slot] === loc;
+    if (isSwordLoc(loc)) return it.kind === 'weapon' && it.type !== 'dagger';
+    if (loc === L_DAGGER) return it.kind === 'weapon' && it.type === 'dagger';
+    if (isBagLoc(loc)) return it.kind === 'weapon' || it.kind === 'armor';
+    if (loc === L_ARROWS) return it.kind === 'arrows';
+    if (loc === L_BOLTS) return it.kind === 'bolts';
+    if (loc === L_BANDAGE) return it.kind === 'bandage';
+    return false;
+  }
+
+  /** Item `uid` no lugar de fora (baú aberto ou chão ao alcance). */
+  private worldItem(k: Knight, src: number, uid: number): Item | null {
+    if (src === L_CONT) {
+      const p = this.panels[k.id];
+      const c = p && p.container >= 0 ? this.containers[p.container] : null;
+      return c ? this.contents(c).find((it) => it.uid === uid) ?? null : null;
+    }
+    if (src === L_GROUND) return this.nearGround(k).find((g) => g.uid === uid)?.item ?? null;
+    return null;
+  }
+
+  /** Tira o item do lugar de fora. */
+  private takeFromWorld(k: Knight, src: number, it: Item) {
+    if (src === L_CONT) {
+      const c = this.containers[this.panels[k.id]!.container];
+      const dead = c.knight >= 0 ? this.sim.knights[c.knight] : null;
+      const i = c.items.indexOf(it);
+      if (i >= 0) c.items.splice(i, 1);
+      else if (dead) {
+        const e = dead.eq;
+        for (const s of SLOTS) if (e.armor[s] === it) e.armor[s] = null;
+        for (let j = 0; j < 2; j++) if (e.swords[j] === it) { e.swords[j] = null; if (e.active === j) e.active = -1; }
+        if (e.dagger === it) { e.dagger = null; if (e.active === 2) e.active = -1; }
+        for (let j = 0; j < e.bag.length; j++) if (e.bag[j] === it) e.bag[j] = null;
+        dead.gearVersion++;
+      }
+      c.version++;
+      this.rummage(k, c.pos);
       return;
     }
-    const c = this.containers[t.id];
-    const dead = c.knight >= 0 ? this.sim.knights[c.knight] : null;
-    const plan = planTake(k, this.itemsOf(c));
-    let armor = false;
-    for (const it of plan.items) {
-      this.removeFrom(c, dead, it);
-      if (it.kind === 'bandage') k.eq.bandages++;
-      else if (it.kind === 'arrows') {
-        // o que não cabe na aljava fica no lugar
-        const take = Math.min(it.n, ARROW.max - k.eq.arrows);
-        k.eq.arrows += take;
-        if (take < it.n) c.items.push({ kind: 'arrows', uid: 0, n: it.n - take });
-      } else if (it.kind === 'bolts') {
-        const take = Math.min(it.n, BOLT.max - k.eq.bolts);
-        k.eq.bolts += take;
-        if (take < it.n) c.items.push({ kind: 'bolts', uid: 0, n: it.n - take });
-      } else if (it.kind === 'armor') {
-        const slot = PIECES[it.piece].slot;
-        const old = k.eq.armor[slot];
-        k.eq.armor[slot] = it;
-        if (old) c.items.push(old);
-        armor = true;
+    const g = this.ground.findIndex((x) => x.item === it);
+    if (g >= 0) { this.rummage(k, this.ground[g].pos); this.ground.splice(g, 1); this.groundVersion++; return; }
+    const p = this.sim.props.find((x) => x.item === it);
+    if (p) { this.rummage(k, p.pos); this.sim.removeProp(p.id); }
+  }
+
+  /** Põe o item no baú aberto ou no chão perto do cavaleiro. */
+  private putWorld(k: Knight, dst: number, it: Item) {
+    if (dst === L_CONT) {
+      const c = this.containers[this.panels[k.id]!.container];
+      c.items.push(it); c.version++;
+      this.rummage(k, c.pos);
+      return;
+    }
+    if (it.kind === 'weapon') {
+      // arma: objeto físico, como a que se larga com G
+      const hp = k.body.pos[B.HandR], hr = k.body.rot[B.HandR];
+      this.sim.dropItem(it, hp, hr, { x: DM.sin(k.yaw) * 0.8, y: 0.4, z: DM.cos(k.yaw) * 0.8 });
+      return;
+    }
+    const pos = this.groundSpot(k);
+    this.ground.push({ uid: it.uid, item: it, pos, yaw: wrap(k.yaw + (it.uid % 7) * 0.9), born: this.sim.time });
+    while (this.ground.length > MAX_GROUND) this.ground.shift();
+    this.groundVersion++;
+    this.rummage(k, pos);
+  }
+
+  /** Lugar no chão à frente do cavaleiro, longe dos outros itens largados ali (sem atravessar parede). */
+  private groundSpot(k: Knight): V3 {
+    const fx = DM.sin(k.yaw), fz = DM.cos(k.yaw);
+    const rx = fz, rz = -fx;
+    for (let i = 0; i < SPOTS.length; i++) {
+      const [f, r] = SPOTS[i];
+      const x = k.pos.x + fx * f + rx * r, z = k.pos.z + fz * f + rz * r;
+      if (this.ground.some((g) => DM.hypot(g.pos.x - x, g.pos.z - z) < 0.32)) continue;
+      const y = this.sim.phys.groundHeight(x, z, k.pos.y + 1.2, k.pos.y);
+      if (Math.abs(y - k.pos.y) > 0.8) continue;
+      if (!reachClear(k, x, y + 0.2, z, LOS_Y)) continue;
+      return v3(x, y, z);
+    }
+    return v3(k.pos.x, this.sim.phys.groundHeight(k.pos.x, k.pos.z, k.pos.y + 1.2, k.pos.y), k.pos.z);
+  }
+
+  /**
+   * Move o item `uid` de `src` para `dst` (validado aqui: alcance, item ainda lá, vaga certa). A peça que estava na vaga
+   * volta para onde a nova estava (baú, chão, bolsa); munição e bandagens enchem até o máximo e o resto fica.
+   */
+  move(k: Knight, src: number, dst: number, uid: number, needPanel: boolean): boolean {
+    if (k.dead || k.state !== 'stand' || k.mount >= 0) return false;
+    if (needPanel && !this.panels[k.id]) return false;
+    const e = k.eq;
+    const own = isOwnLoc(src);
+    // origem
+    let it: Item | null;
+    if (src === L_ARROWS || src === L_BOLTS || src === L_BANDAGE) {
+      const n = src === L_ARROWS ? e.arrows : src === L_BOLTS ? e.bolts : e.bandages;
+      if (n <= 0) return false;
+      it = src === L_ARROWS ? { kind: 'arrows', uid: 0, n } : src === L_BOLTS ? { kind: 'bolts', uid: 0, n } : { kind: 'bandage', uid: 0 };
+    } else if (own) {
+      it = this.ownAt(k, src);
+      if (!it || it.uid !== uid) return false;
+    } else if (src === L_CONT || src === L_GROUND) it = this.worldItem(k, src, uid);
+    else return false;
+    if (!it) return false;
+    if (dst === L_AUTO) dst = autoDest(k, it, src);
+    if (dst < 0 || dst === src) return false;
+    const before = this.gearKey(k);
+    // para fora: larga no chão ou guarda no baú aberto
+    if (dst === L_CONT || dst === L_GROUND) {
+      if (!own) return false;
+      if (dst === L_CONT && (!this.panels[k.id] || this.panels[k.id]!.container < 0)) return false;
+      if (it.kind === 'arrows') { e.arrows = 0; it.uid = this.newUid(); }
+      else if (it.kind === 'bolts') { e.bolts = 0; it.uid = this.newUid(); }
+      else if (it.kind === 'bandage') { e.bandages--; it.uid = this.newUid(); }
+      else this.setOwn(k, src, null);
+      this.putWorld(k, dst, it);
+      this.afterChange(k, before);
+      return true;
+    }
+    if (!BattleRoyale.fits(it, dst)) return false;
+    // munição e bandagens: enchem o que falta
+    if (it.kind === 'arrows' || it.kind === 'bolts' || it.kind === 'bandage') {
+      if (own) return false;
+      if (it.kind === 'bandage') {
+        if (e.bandages >= LOOT.maxBandages) return false;
+        this.takeFromWorld(k, src, it);
+        e.bandages++;
       } else {
-        const old = this.giveWeapon(k, it);
-        if (old) c.items.push(old);
+        const max = it.kind === 'arrows' ? ARROW.max : BOLT.max, cur = it.kind === 'arrows' ? e.arrows : e.bolts;
+        const take = Math.min(it.n, max - cur);
+        if (take <= 0) return false;
+        if (take >= it.n) this.takeFromWorld(k, src, it);
+        else { it.n -= take; this.touch(k, src); }
+        if (it.kind === 'arrows') e.arrows += take; else e.bolts += take;
       }
       this.sim.emit({ type: 'pickup', knight: k.id, item: itemName(it) });
+      return true;
     }
-    if (armor) k.onArmorChanged();
-    if (dead) dead.gearVersion++;
-    c.version++;
+    const gear = it as WeaponItem | ArmorItem;
+    // vaga ocupada: a de antes vai para onde a nova estava (na bolsa, se não couber lá)
+    const old = this.ownAt(k, dst);
+    let oldTo = -1;
+    if (old) {
+      if (!own) oldTo = src;
+      else if (BattleRoyale.fits(old, src)) oldTo = src;
+      else { oldTo = freeBag(e); if (oldTo < 0) return false; }
+    }
+    if (own) this.setOwn(k, src, null); else this.takeFromWorld(k, src, gear);
+    this.setOwn(k, dst, gear);
+    if (old) {
+      if (isOwnLoc(oldTo)) this.setOwn(k, oldTo, old);
+      else this.putWorld(k, oldTo, old);
+    }
+    if (!own) this.sim.emit({ type: 'pickup', knight: k.id, item: itemName(gear) });
+    this.afterChange(k, before, gear);
+    return true;
   }
 
-  /** Tira o item da origem (cadáver ou recipiente). */
-  private removeFrom(c: Container, dead: Knight | null, it: Item) {
-    if (dead) {
-      const e = dead.eq;
-      if (it.kind === 'bandage' && e.bandages > 0) { e.bandages--; return; }
-      if (it.kind === 'arrows' && e.arrows > 0) { e.arrows = 0; return; }
-      if (it.kind === 'bolts' && e.bolts > 0) { e.bolts = 0; return; }
-      if (it.kind === 'armor') { const s = PIECES[it.piece].slot; if (e.armor[s] === it) { e.armor[s] = null; return; } }
-      if (it.kind === 'weapon') {
-        if (e.dagger === it) { e.dagger = null; if (e.active === 2) e.active = -1; return; }
-        const i = e.swords.indexOf(it);
-        if (i >= 0) { e.swords[i] = null; if (e.active === i) e.active = -1; return; }
-      }
-    }
-    const i = it.kind === 'bandage' ? c.items.findIndex((x) => x.kind === 'bandage') : c.items.indexOf(it);
-    if (i >= 0) c.items.splice(i, 1);
+  /** O item do lugar de fora mudou sem sair (munição que sobrou): avisa o render. */
+  private touch(k: Knight, src: number) {
+    if (src === L_CONT) { const p = this.panels[k.id]; if (p && p.container >= 0) this.containers[p.container].version++; }
+    else this.groundVersion++;
   }
 
-  /** Coloca a arma no cinto (vaga ou no lugar da pior) e empunha a melhor espada. Devolve a que saiu. */
-  private giveWeapon(k: Knight, w: WeaponItem): WeaponItem | null {
+  /** Assinatura do que o cavaleiro veste e empunha (para saber o que refazer). */
+  private gearKey(k: Knight): { armor: (ArmorItem | null)[]; wield: WeaponItem | null } {
+    return { armor: SLOTS.map((s) => k.eq.armor[s]), wield: k.eq.weapon };
+  }
+
+  /** Depois de mexer no equipamento: armadura mudou (peso, ragdoll), arma da mão (a de antes, a nova, ou a melhor que sobrou). */
+  private afterChange(k: Knight, before: { armor: (ArmorItem | null)[]; wield: WeaponItem | null }, placed?: WeaponItem | ArmorItem) {
     const e = k.eq;
-    let old: WeaponItem | null = null;
-    if (w.type === 'dagger') { old = e.dagger; e.dagger = w; }
-    else {
-      // a mesma vaga que o planTake escolheu (antes trocava sempre a de menor valor: um arco com flechas ia embora)
-      const i = weaponSlot(e, w);
-      old = e.swords[i];
-      e.swords[i] = w;
-    }
-    // empunha a melhor espada
-    const best = weaponScore(e.swords[0]) >= weaponScore(e.swords[1]) ? 0 : 1;
-    // sem a mão direita não empunha nada (a arma fica no cinto)
-    const next = k.severed[B.HandR] ? -1 : e.swords[best] ? best : e.dagger ? 2 : -1;
-    if (next !== e.active || old) { e.active = next; k.onWeaponChanged(); }
-    return old;
+    if (SLOTS.some((s, i) => e.armor[s] !== before.armor[i])) k.onArmorChanged();
+    const prevW = before.wield;
+    const idx = (w: WeaponItem | null) => (!w ? -1 : e.swords[0] === w ? 0 : e.swords[1] === w ? 1 : e.dagger === w ? 2 : -1);
+    let next: number;
+    if (k.severed[B.HandR]) next = -1;
+    else if (placed && placed.kind === 'weapon' && placed.type !== 'dagger' && idx(placed) >= 0 && (!prevW || prevW.type === 'dagger' || idx(prevW) < 0)) next = idx(placed);
+    else if (prevW && idx(prevW) >= 0) next = idx(prevW);
+    else next = e.swords[0] ? 0 : e.swords[1] ? 1 : e.dagger ? 2 : -1;
+    const nowW = next === 2 ? e.dagger : next >= 0 ? e.swords[next] : null;
+    if (nowW !== prevW) {
+      e.active = next;
+      if (k.combat.act !== 'none' && k.combat.act !== 'loot') k.combat.interrupt();
+      k.onWeaponChanged();
+    } else if (next !== e.active) { e.active = next; k.gearVersion++; }
+    else k.gearVersion++;
   }
 }
+
+const wrap = (a: number) => DM.atan2(DM.sin(a), DM.cos(a));

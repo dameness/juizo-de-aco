@@ -69,8 +69,7 @@ export class BrHud {
       <div class="br-announce"></div>
       <canvas class="br-map" width="200" height="200"></canvas>
       <div class="br-pick"></div>
-      <div class="br-prompt"><kbd>E</kbd><span></span></div>
-      <div class="br-loot"><i></i></div>
+      <div class="br-prompt"><kbd>E</kbd><span></span><em class="br-inv-k"><kbd>I</kbd> inventário</em></div>
       <div class="br-belt"><div data-s="0"><kbd>1</kbd><span></span></div><div data-s="1"><kbd>2</kbd><span></span></div><div data-s="2"><kbd>3</kbd><span></span></div></div>
       <div class="br-spec"></div>
       <div class="br-result hidden">
@@ -82,12 +81,11 @@ export class BrHud {
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     const q = (s: string) => r.querySelector(s) as HTMLElement;
-    for (const k of ['br-alive', 'br-kills', 'br-zone', 'br-zone-t', 'br-zone-dir', 'br-feed', 'br-announce', 'br-pick', 'br-prompt', 'br-loot', 'br-belt', 'br-spec', 'br-result', 'br-regions'])
+    for (const k of ['br-alive', 'br-kills', 'br-zone', 'br-zone-t', 'br-zone-dir', 'br-feed', 'br-announce', 'br-pick', 'br-prompt', 'br-belt', 'br-spec', 'br-result', 'br-regions'])
       this.els[k] = q(`.${k}`);
     this.els.dirArrow = q('.br-zone-dir i');
     this.els.dirText = q('.br-zone-dir b');
     this.els.promptText = q('.br-prompt span');
-    this.els.lootFill = q('.br-loot i');
     this.map = q('.br-map') as HTMLCanvasElement;
     r.addEventListener('click', (e) => {
       const a = (e.target as HTMLElement).closest('button')?.dataset.a;
@@ -227,16 +225,13 @@ export class BrHud {
     // mapa
     this.drawMap(sim, me);
 
-    // prompt de E e barra do saque (só o jogador vivo)
+    // prompt de E (só o jogador vivo; com o painel de saque aberto, o painel mostra tudo)
     const pl = player && !player.dead ? player : null;
-    const looting = pl && pl.combat.act === 'loot';
-    if (hint && pl && !looting) {
+    if (hint && pl && !sim.br?.panel(pl)) {
       this.els['br-prompt'].classList.remove('hidden');
       this.els['br-prompt'].classList.toggle('dim', !hint.useful);
       this.set('prompt', this.els.promptText, hint.label);
     } else this.els['br-prompt'].classList.add('hidden');
-    this.els['br-loot'].classList.toggle('hidden', !looting);
-    if (looting) this.els.lootFill.style.width = `${Math.min(100, (pl.combat.t / Math.max(0.01, pl.combat.dur)) * 100).toFixed(0)}%`;
 
     // cinto: 1/2 espadas, 3 adaga
     const belt = this.els['br-belt'];
