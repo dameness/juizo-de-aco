@@ -1,7 +1,7 @@
 // Saque: recipientes (casas, carroças, baús, armeiros, acampamentos), cadáveres e armas soltas no chão.
 // Quem saqueia leva o que melhora o equipamento; o que trocou fica no lugar (outro pode pegar).
 import { ARROW, BOLT, LOOT, PIECES, QUALITIES, WEAPONS, type QualityId, type WeaponTypeId } from '../data.ts';
-import { hasBow, hasCrossbow, isRanged, makeArmor, makeWeapon, type ArmorItem, type Item, type WeaponItem } from '../knight/equipment.ts';
+import { hasBow, hasCrossbow, isRanged, makeArmor, makeWeapon, type ArmorItem, type Equipment, type Item, type WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Rng } from '../rng.ts';
 import { B } from '../skeleton.ts';
@@ -99,6 +99,23 @@ export function corpseItems(dead: Knight): Item[] {
 
 export interface TakePlan { items: Item[]; armor: number; weapons: number; bandages: number; arrows: number; bolts: number }
 
+/** A arma de tiro ainda tem com o que atirar (flechas, virotes; o cajado não gasta munição)? */
+function rangedLoaded(e: Equipment, w: WeaponItem | null): boolean {
+  return w?.type === 'bow' ? e.arrows > 0 : w?.type === 'crossbow' ? e.bolts > 0 || !!w.loaded : w?.type === 'staff';
+}
+
+/** Em qual vaga do cinto entra a arma (mesma regra do planTake): vaga livre; a de tiro troca a do mesmo tipo;
+ *  a de corpo a corpo troca a pior, mas não a de tiro que ainda tem munição se houver outra arma. */
+export function weaponSlot(e: Equipment, w: WeaponItem): 0 | 1 {
+  const s = e.swords;
+  if (!s[0]) return 0;
+  if (!s[1]) return 1;
+  if (isRanged(w.type)) { const r = s.findIndex((x) => isRanged(x?.type)); if (r === 0 || r === 1) return r; }
+  let worst: 0 | 1 = weaponScore(s[0]) <= weaponScore(s[1]) ? 0 : 1;
+  if (!isRanged(w.type) && isRanged(s[worst]?.type) && rangedLoaded(e, s[worst])) worst = worst === 0 ? 1 : 0;
+  return worst;
+}
+
 /** O que o cavaleiro levaria desta lista (melhora o equipamento). */
 export function planTake(k: Knight, items: Item[]): TakePlan {
   const e = k.eq;
@@ -117,17 +134,20 @@ export function planTake(k: Knight, items: Item[]): TakePlan {
   // armas: as duas melhores espadas entre as atuais e as achadas; adaga se não tiver
   const swords = items.filter((it): it is WeaponItem => it.kind === 'weapon' && it.type !== 'dagger').sort((a, b) => weaponScore(b) - weaponScore(a));
   const have = e.swords.map((w) => weaponScore(w));
-  // arco ou besta (uma arma de tiro só)
+  // arco, besta ou cajado: uma arma de tiro só
   const bowAt = e.swords.map((w) => isRanged(w?.type));
-  const ammo = (w: WeaponItem | null) => (w?.type === 'bow' ? e.arrows : w?.type === 'crossbow' ? e.bolts + (w.loaded ? 1 : 0) : w?.type === 'staff' ? 1 : 0);
   for (const w of swords) {
     const isBow = isRanged(w.type);
-    // uma arma de tiro só, e nunca no lugar da única arma de corpo a corpo
-    if (isBow && bowAt.some(Boolean)) continue;
     let worst = have[0] <= have[1] ? 0 : 1;
-    if (isBow && have[0] > 0 && have[1] > 0) continue;
-    if (isBow && have[worst] > 0) worst = 1 - worst;
-    if (!isBow && bowAt[worst] && have[1 - worst] > 0 && ammo(e.swords[worst]) > 0) worst = 1 - worst;
+    if (isBow) {
+      // a de tiro que já tem só dá lugar a uma melhor do mesmo tipo (a munição continua servindo)
+      const r = bowAt.indexOf(true);
+      if (r >= 0) {
+        if (e.swords[r]?.type !== w.type) continue;
+        worst = r;
+      } else if (have[0] > 0 && have[1] > 0) continue; // nunca no lugar da única arma de corpo a corpo
+      else worst = have[0] === 0 ? 0 : 1;
+    } else if (bowAt[worst] && have[1 - worst] > 0 && rangedLoaded(e, e.swords[worst])) worst = 1 - worst;
     if ((weaponScore(w) > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { plan.items.push(w); plan.weapons++; have[worst] = weaponScore(w); bowAt[worst] = isBow; }
   }
   if (!e.dagger) {

@@ -9,7 +9,7 @@ import type { Item, WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
-import { corpseItems, itemName, lootDuration, makeContainers, planTake, weaponScore, type Container } from './loot.ts';
+import { corpseItems, itemName, lootDuration, makeContainers, planTake, weaponScore, weaponSlot, type Container } from './loot.ts';
 import { DM } from '../dmath.ts';
 
 export interface Placement {
@@ -79,12 +79,13 @@ export class BattleRoyale {
     }
     this.zone.step(DT, (e) => sim.emit(e));
     sim.weather.setProgress(this.zone.progress);
-    // fogo: fora do anel queima (a armadura não protege)
+    // fogo: fora do anel queima (a armadura não protege). Acabada a partida ele não fere mais: o vencedor
+    // não morre queimado na comemoração quando o anel já fechou de vez.
     const dps = this.zone.dps;
     for (const k of sim.knights) {
       if (k.dead) { k.burning = Math.max(0, k.burning - DT); continue; }
       const d = this.zone.inside(k.pos.x, k.pos.z);
-      if (d < 0) {
+      if (d < 0 && !this.over) {
         k.burning += DT;
         k.hp -= dps * DT * (1 + Math.min(1, -d / 40));
         this.burnVoice[k.id] -= DT;
@@ -126,8 +127,11 @@ export class BattleRoyale {
       if (alive.length <= 1) {
         let w = alive[0];
         if (!w) {
-          let best = -1e9;
-          for (const k of sim.knights) if (this.placements[k.id]?.time === sim.time && k.hp > best) { best = k.hp; w = k; }
+          // os que caíram juntos no último passo dividem as primeiras colocações por quem tinha mais vida
+          // (antes o vencedor herdava o 1º e o 1º de antes também ficava: dois primeiros, nenhum segundo)
+          const last = sim.knights.filter((k) => this.placements[k.id]?.time === sim.time).sort((a, b) => b.hp - a.hp || a.id - b.id);
+          w = last[0];
+          last.forEach((k, i) => { this.placements[k.id]!.place = i + 1; });
         }
         this.over = true;
         this.endTime = sim.time;
@@ -287,7 +291,8 @@ export class BattleRoyale {
     let old: WeaponItem | null = null;
     if (w.type === 'dagger') { old = e.dagger; e.dagger = w; }
     else {
-      const i = !e.swords[0] ? 0 : !e.swords[1] ? 1 : weaponScore(e.swords[0]) <= weaponScore(e.swords[1]) ? 0 : 1;
+      // a mesma vaga que o planTake escolheu (antes trocava sempre a de menor valor: um arco com flechas ia embora)
+      const i = weaponSlot(e, w);
       old = e.swords[i];
       e.swords[i] = w;
     }

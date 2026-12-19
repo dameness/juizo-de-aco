@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Match } from '../src/game/match.ts';
 import { BTN, neutralInput } from '../src/sim/input.ts';
 import { PIECES } from '../src/sim/data.ts';
-import { makeArmor } from '../src/sim/knight/equipment.ts';
+import { makeArmor, makeWeapon } from '../src/sim/knight/equipment.ts';
 import { ZONE_TOTAL } from '../src/sim/br/zone.ts';
 import { B } from '../src/sim/skeleton.ts';
 
@@ -81,6 +81,67 @@ describe('battle royale', () => {
     expect(burned).toBe(true);
     expect(p.dead).toBe(true);
     expect(br.placements[p.id]?.cause).toBe('fire');
+    m.dispose();
+  }, 60_000);
+  it('saque de armas: o arco com flechas fica no cinto, arco melhor troca o velho, besta não entra com arco', async () => {
+    const m = await Match.create(brCfg(5, { count: 2 }));
+    const sim = m.sim, br = sim.br!, p = m.player!;
+    sim.knights[1].teleport(p.pos.x + 80, p.pos.y + 5, p.pos.z);
+    const [a, b] = br.containers.filter((x) => x.kind === 'chest');
+    const loot = (c: typeof a) => {
+      p.teleport(c.reach.x, c.pos.y + 0.5, c.reach.z);
+      for (let i = 0; i < 20; i++) m.step(neutralInput());
+      const f = neutralInput(); f.buttons = BTN.INTERACT;
+      m.step(f);
+      for (let i = 0; i < 240; i++) m.step(neutralInput());
+    };
+    // arco enferrujado (vale menos) e montante bastarda; achou uma espada longa: sai a bastarda, não o arco
+    p.eq.swords[0] = makeWeapon('bow', 'rusty'); p.eq.swords[1] = makeWeapon('bastard');
+    p.eq.arrows = 12;
+    p.onWeaponChanged();
+    a.items = [makeWeapon('longsword')];
+    loot(a);
+    expect(p.eq.swords.map((w) => w?.type).sort()).toEqual(['bow', 'longsword']);
+    expect(a.items.some((it) => it.kind === 'weapon' && it.type === 'bastard')).toBe(true);
+    // arco fino no baú: troca o enferrujado (as flechas continuam); a besta ao lado fica
+    b.items = [makeWeapon('bow', 'fine'), makeWeapon('crossbow', 'fine')];
+    loot(b);
+    const bow = p.eq.swords.find((w) => w?.type === 'bow');
+    expect(bow?.quality).toBe('fine');
+    expect(p.eq.swords.some((w) => w?.type === 'longsword')).toBe(true);
+    expect(p.eq.arrows).toBe(12);
+    expect(b.items.map((it) => it.kind === 'weapon' && `${it.type}:${it.quality}`).sort()).toEqual(['bow:rusty', 'crossbow:fine']);
+    m.dispose();
+  }, 60_000);
+
+  it('dois morrem no mesmo passo: colocações 1 e 2, vence quem tinha mais vida', async () => {
+    const m = await Match.create(brCfg(9, { count: 2, allBots: true }));
+    const sim = m.sim, br = sim.br!;
+    for (let i = 0; i < 5; i++) m.step(null);
+    // o anel fecha de vez: os dois queimam no mesmo passo
+    br.zone.cur.r = 0;
+    sim.knights[0].hp = 0.005; sim.knights[1].hp = 0.01;
+    m.step(null);
+    expect(sim.knights.every((k) => k.dead)).toBe(true);
+    expect(br.over).toBe(true);
+    expect(br.winner).toBe(1);
+    expect(br.placements.map((pl) => pl!.place)).toEqual([2, 1]);
+    m.dispose();
+  }, 60_000);
+
+  it('acabou a partida: o fogo não mata o vencedor', async () => {
+    const m = await Match.create(brCfg(9, { count: 2, allBots: true }));
+    const sim = m.sim, br = sim.br!;
+    for (let i = 0; i < 5; i++) m.step(null);
+    // o anel fechou de vez (fogo no máximo em todo lugar)
+    br.zone.phase = 'closed'; br.zone.cur.r = 0;
+    sim.knights[0].hp = 0.005; sim.knights[1].hp = 30;
+    m.step(null);
+    expect(br.over).toBe(true);
+    expect(br.winner).toBe(1);
+    for (let i = 0; i < 60 * 5; i++) m.step(null);
+    expect(sim.knights[1].dead).toBe(false);
+    expect(br.placements[1]?.place).toBe(1);
     m.dispose();
   }, 60_000);
 });
