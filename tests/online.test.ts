@@ -58,6 +58,8 @@ class Bot {
   pump() {
     const m = this.m;
     if (!m) return;
+    // muito atrás (máquina carregada): alcança sem "desenhar", como o jogo
+    if (this.c.catching) { this.c.fastForward(m, 10); return; }
     for (let n = this.c.due(); n > 0; n--) {
       const f = this.c.next()!;
       m.stepNet(f);

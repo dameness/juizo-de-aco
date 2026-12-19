@@ -97,7 +97,7 @@ export class Room {
     const mem = this.members[i];
     // montando a partida, o assento já está nela: não tira da lista (os outros mudariam de assento), vira bot no fim
     if (!this.match && !this.starting) { this.members.splice(i, 1); this.lobby(); return; }
-    mem.peer = null; mem.queue.length = 0;
+    mem.peer = null; mem.queue.length = 0; mem.rejoining = false;
     if (this.match) this.botFor(i);
     this.broadcast({ t: 'left', seat: i, name: mem.name });
     this.lobby(); // quem espera a próxima no saguão vê quem saiu (e pode virar o anfitrião)
@@ -125,7 +125,7 @@ export class Room {
   /** O cavaleiro do assento passa a ser dirigido por um bot no servidor (as entradas dele vão para todos). */
   private botFor(i: number) {
     const m = this.match!, k = m.seatKnights[i];
-    if (!k || k.dead) return;
+    if (!k || k.dead || m.bots[k.id] || m.brBots[k.id]) return; // caiu de novo enquanto voltava: o mesmo bot segue
     const seed = m.cfg.seed * 13 + i;
     if (this.cfg.mode === 'br') m.brBots[k.id] = new BrBot(k, this.cfg.difficulty, seed);
     else m.bots[k.id] = new DuelBot(k, this.cfg.difficulty, seed);

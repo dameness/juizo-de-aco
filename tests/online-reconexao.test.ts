@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { NetServer } from '../src/net/server.ts';
 import { NetClient } from '../src/net/client.ts';
-import { HASH_EVERY, InputLog, simHash, type WireInput } from '../src/net/proto.ts';
+import { HASH_EVERY, InputLog, decodeInput, encodeInput, simHash, type WireInput } from '../src/net/proto.ts';
 import { Room, type Peer } from '../src/net/room.ts';
 import { Match, type MatchCfg } from '../src/game/match.ts';
 import { DuelBot } from '../src/sim/ai/duelist.ts';
@@ -49,13 +49,15 @@ class Player {
 /** Segura a guarda parado; mira marcada (o teste confere que o servidor usa a entrada dele depois de devolver o cavaleiro). */
 const guard = (pitch: number) => (m: Match) => {
   const k = m.player!, f = neutralInput(k.yaw);
-  f.pitch = pitch; f.lockTarget = m.foe?.id ?? -1; f.buttons = k.dead ? 0 : BTN.GUARD;
+  f.pitch = pitch; f.lockTarget = m.cfg.mode === 'duel' ? m.foe?.id ?? -1 : -1; f.buttons = k.dead ? 0 : BTN.GUARD;
   return f;
 };
 
 describe('online: reconexão', () => {
-  it('B cai no meio do duelo, A segue jogando, B volta: refaz a partida, recebe o cavaleiro do bot e os dois batem com o servidor', async () => {
-    const srv = new NetServer({ hz: 240, dist: null, log: () => {} });
+  // battle royale de 2: o bot de BR sai atrás de saque e a zona só fecha minutos depois (num duelo o bot mataria A antes
+  // do fim do teste numa máquina carregada, e a sala para de rodar 20 s depois do resultado)
+  it('B cai no meio da partida, A segue jogando, B volta: refaz a partida, recebe o cavaleiro do bot e os dois batem com o servidor', async () => {
+    const srv = new NetServer({ hz: 120, dist: null, log: () => {} });
     const port = await srv.listen(0);
     const url = `ws://127.0.0.1:${port}/ws`;
     const a = new Player(url, 'Ana', guard(0.05));
@@ -63,7 +65,7 @@ describe('online: reconexão', () => {
     const pump = setInterval(() => { a.pump(); b.pump(); }, 2);
     try {
       await until(() => a.c.connected && b.c.connected, 3000, 'conectar');
-      a.c.create({ mode: 'duel', difficulty: 'escudeiro', teamSize: 2, count: 2 }, 'fullplate');
+      a.c.create({ mode: 'br', difficulty: 'escudeiro', teamSize: 2, count: 2 }, 'fullplate');
       await until(() => !!a.c.lobby, 3000, 'sala');
       b.c.join(a.c.lobby!.code, 'fullplate');
       await until(() => (a.c.lobby?.players.length ?? 0) === 2 && !!b.c.token, 3000, 'entrar');
@@ -78,7 +80,7 @@ describe('online: reconexão', () => {
       const room = srv.rooms.get(code)!;
       const bk = room.match!.seatKnights[1];
       b.close();
-      await until(() => !!room.match!.bots[bk.id], 3000, 'bot');
+      await until(() => !!room.match!.brBots[bk.id], 3000, 'bot');
       const backs: string[] = [];
       a.c.onBack = (n) => backs.push(n);
       const at = a.c.stepped;
@@ -91,7 +93,7 @@ describe('online: reconexão', () => {
       await until(() => !!b.c.startCfg, 5000, 'start da volta');
       expect(b.c.catching).toBe(true);
       const live = b.c.catchTo;
-      expect(live).toBeGreaterThan(at + 500);
+      expect(live).toBeGreaterThan(at + 590);
       expect(b.c.startCfg!.me).toBe(1);
       // enquanto refaz, o bot ainda dirige e o cliente não manda entrada
       expect(room.members[1].rejoining).toBe(true);
@@ -100,11 +102,13 @@ describe('online: reconexão', () => {
       expect(backs).toEqual(['Bia']);
       // alcançou: a primeira entrada devolve o cavaleiro (o bot sai)
       await until(() => !room.members[1].rejoining, 5000, 'devolver');
-      expect(room.match!.bots[bk.id]).toBeNull();
+      expect(room.match!.brBots[bk.id]).toBeNull();
+      expect(room.match!.result).toBeNull();
       expect(b.m!.player!.name).toBe('Bia');
       expect(b.m!.player!.id).toBe(bk.id);
       const after = b.c.stepped;
-      await until(() => b.c.stepped >= after + 480 && a.c.stepped >= after + 480, 30000, 'jogar depois');
+      await until(() => b.c.stepped >= after + 480 && a.c.stepped >= after + 480, 30000,
+        `jogar depois (a ${a.c.stepped} b ${b.c.stepped} depois de ${after}; sala ${room.step}, resultado ${JSON.stringify(room.match!.result)})`);
       // o servidor usa a entrada de B (a mira marcada) de novo
       expect(room.match!.inputs[bk.id].pitch).toBeCloseTo(-0.1234, 3);
 
@@ -113,7 +117,6 @@ describe('online: reconexão', () => {
       expect(b.c.desyncAt).toBe(-1);
       expect(b.c.checked).toBeGreaterThanOrEqual(Math.floor((after + 480) / HASH_EVERY) - 2);
       const common = [...b.mine.keys()].filter((t) => a.mine.has(t));
-      if (process.env.DBG) console.log('vivo', { at, live, after, checked: b.c.checked, common: common.length });
       expect(common.length).toBeGreaterThan(Math.floor((after + 400) / HASH_EVERY) - 2);
       expect(common.some((t) => t > after)).toBe(true);
       for (const t of common) expect(b.mine.get(t), `passo ${t}`).toBe(a.mine.get(t));
@@ -160,7 +163,6 @@ describe('online: reconexão', () => {
       await until(() => !!b.c.startCfg, 5000, 'start da volta');
       expect(b.c.catchTo).toBeGreaterThanOrEqual(deadAt);
       await until(() => !b.c.catching && b.c.stepped >= b.c.catchTo + 120, 60000, 'alcançar');
-      if (process.env.DBG) console.log('morto', { deadAt, catchTo: b.c.catchTo, checked: b.c.checked, common: [...b.mine.keys()].filter((t) => a.mine.has(t)).length });
       const me = b.m!.player!;
       expect(me.id).toBe(bk.id);
       expect(me.dead).toBe(true);
@@ -229,4 +231,47 @@ describe('online: reconexão na sala', () => {
     expect(log.slice(3590, 3610)).toEqual(steps.slice(3590, 3610));
     expect(log.slice(3690, 9999)).toEqual(steps.slice(3690));
   });
+});
+
+describe('online: muito atrás do servidor', () => {
+  it('aba escondida (passos acumulados): alcança sem desenhar e volta ao ritmo normal, conferindo os resumos', async () => {
+    const cfg: MatchCfg = {
+      mode: 'duel', seed: 12, loadout: 'duelist', foe: 'mail', ai: 'bot', difficulty: 'escudeiro',
+      seats: [{ name: 'A', loadout: 'duelist', team: 0 }, { name: 'B', loadout: 'mail', team: 1 }],
+    };
+    // "servidor": 900 passos com entradas fixas e os resumos
+    const srv = await Match.create({ ...cfg, me: -1 });
+    const frames: WireInput[][] = [], hashes: number[] = [];
+    for (let s = 1; s <= 900; s++) {
+      const used = srv.sim.knights.map((k) => { const f = neutralInput(k.yaw); f.buttons = BTN.GUARD; return encodeInput(f); });
+      srv.stepNet(used.map((w) => decodeInput(w)));
+      frames.push(used);
+      if (s % HASH_EVERY === 0) hashes.push(simHash(srv.sim));
+    }
+    srv.dispose();
+    const sent: string[] = [];
+    const ws = { onopen: null as (() => void) | null, onmessage: null as ((ev: { data: unknown }) => void) | null, onclose: null, onerror: null,
+      send: (d: string) => { sent.push(d); }, close: () => {} };
+    const c = new NetClient(ws, 'A');
+    ws.onopen!();
+    const deliver = (m: ServerMsg) => ws.onmessage!({ data: JSON.stringify(m) });
+    deliver({ t: 'start', cfg, you: 0 });
+    const m = await Match.create(c.startCfg!);
+    deliver({ t: 'f', tick: 0, f: frames });
+    hashes.forEach((h, i) => deliver({ t: 'hash', tick: (i + 1) * HASH_EVERY, h }));
+    expect(c.due()).toBe(0);
+    expect(c.catching).toBe(true);
+    expect(c.catchKind).toBe('atraso');
+    c.sendInput(neutralInput());
+    expect(sent.some((x) => x.includes('"t":"in"'))).toBe(false); // sem entrada enquanto alcança
+    while (c.catching) c.fastForward(m, 50);
+    expect(c.buffered).toBeLessThanOrEqual(20);
+    for (let n = 0; n < 200 && c.buffered; n++) for (let k = c.due(); k > 0; k--) { m.stepNet(c.next()!); c.check(m.sim); }
+    expect(c.stepped).toBe(900);
+    expect(c.checked).toBe(15);
+    expect(c.desyncAt).toBe(-1);
+    c.sendInput(neutralInput());
+    expect(sent.some((x) => x.includes('"t":"in"'))).toBe(true);
+    m.dispose();
+  }, 60000);
 });

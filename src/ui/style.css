@@ -390,6 +390,9 @@ label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-c
 #net.warn { color: #d9a441; }
 #net b { color: var(--dim); font-weight: 600; }
 #net { max-width: 440px; }
+/* voltando de uma queda: a partida é refeita sem desenhar; o aviso fica no meio da tela até alcançar o servidor */
+#net-catch { position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%); padding: 14px 28px; font: 22px var(--font);
+  letter-spacing: 0.12em; color: var(--ink); background: rgba(8, 7, 6, 0.72); border: 1px solid rgba(168, 152, 127, 0.35); pointer-events: none; z-index: 5; }
 /* no battle royale o canto de cima à direita é dos vivos/abates: o aviso do online desce para o meio, embaixo da muralha */
 body.br-on #net { top: 124px; right: auto; left: 50%; transform: translateX(-50%); text-align: center; }
 /* times: o placar fica no alto; o adversário desce para baixo dele */

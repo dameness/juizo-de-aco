@@ -28,6 +28,8 @@ export const PLAYOUT_MAX = 6;
 export const PLAYOUT_CALM = 600;
 /** Reconexão: com até tantos passos na fila, o alcance sem desenhar termina (o due() dá o resto, até 10 por quadro). */
 export const CATCH_DONE = 20;
+/** Atrás do servidor mais que isto (aba escondida, PC travou): alcança do mesmo jeito, sem desenhar (10 s). */
+export const CATCH_BEHIND = 600;
 
 declare const __SIM_ID__: string | undefined;
 /** Impressão digital da sim deste jogo (posta pelo `npm run build`). */
@@ -49,10 +51,16 @@ export class NetClient {
   private head = 0;
   /** ficha de reconexão que o servidor deu nesta sala ('' = nenhuma) */
   token = '';
+  /** código da sala pedida ou em que está */
+  code = '';
   /** reconexão: refazendo a partida sem desenhar até alcançar o servidor (sem mandar entrada: o bot segue com o cavaleiro) */
   catching = false;
   /** reconexão: passo em que a partida estava quando o servidor aceitou a volta */
   catchTo = 0;
+  /** passo em que o alcance começou (para a porcentagem) */
+  private catchFrom = 0;
+  /** por que está alcançando: voltou de uma queda, ou ficou muito para trás (aba escondida) */
+  catchKind: 'volta' | 'atraso' = 'volta';
   /** hora (performance.now) da última mensagem do servidor */
   lastRecv = 0;
   private ended = false;
@@ -115,7 +123,11 @@ export class NetClient {
   }
   create(cfg: RoomCfg, loadout: string) { this.send({ t: 'create', cfg, loadout }); }
   /** tok: a ficha de uma partida em que você caiu (volta ao mesmo cavaleiro); sem ela, entra como novo */
-  join(code: string, loadout: string, tok?: string) { this.send(tok ? { t: 'join', code, loadout, tok } : { t: 'join', code, loadout }); }
+  join(code: string, loadout: string, tok?: string) {
+    this.code = code.toUpperCase();
+    if (tok) this.token = tok;
+    this.send(tok ? { t: 'join', code, loadout, tok } : { t: 'join', code, loadout });
+  }
   close() { this.closed = true; this.ws.close(); }
   /** O servidor sumiu sem fechar a conexão (cabo, Wi-Fi): conta como queda e fecha. */
   drop() {
@@ -132,12 +144,13 @@ export class NetClient {
       case 'lobby':
         this.lobby = { code: m.code, cfg: m.cfg, players: m.players, you: m.you, running: m.running };
         if (m.tok) this.token = m.tok;
+        this.code = m.code;
         this.onLobby(this.lobby);
         break;
       case 'start':
         this.frames.length = 0; this.head = 0; this.recvTick = 0; this.stepped = 0; this.hashes.clear(); this.mine.clear(); this.desyncAt = -1; this.playing = false;
         this.outbox = []; this.seq = 0; this.lastSent = null;
-        this.catching = typeof m.live === 'number'; this.catchTo = Math.max(0, m.live ?? 0);
+        this.catching = typeof m.live === 'number'; this.catchTo = Math.max(0, m.live ?? 0); this.catchFrom = 0; this.catchKind = 'volta';
         this.startCfg = { ...m.cfg, me: m.you };
         this.onStart(this.startCfg);
         break;
@@ -166,7 +179,7 @@ export class NetClient {
 
   /** Entrada deste passo do jogador (vai junto com a do passo seguinte se o servidor estiver longe). */
   sendInput(f: InputFrame) {
-    if (this.catching) return; // refazendo a partida: o bot ainda dirige; a primeira entrada é o sinal de que alcançou
+    if (this.catching || !this.startCfg) return; // fora de partida não manda; refazendo a partida: o bot ainda dirige; a primeira entrada é o sinal de que alcançou
     this.lastSent = { ...f };
     this.outbox.push(encodeInput(f));
     this.send({ t: 'in', seq: this.seq, f: this.outbox });
@@ -187,7 +200,7 @@ export class NetClient {
   get buffered() { return this.frames.length - this.head; }
 
   /** Reconexão: quanto da partida já foi refeito (0 a 1). */
-  get catchProgress() { return this.recvTick ? Math.min(1, this.stepped / this.recvTick) : 0; }
+  get catchProgress() { const n = this.recvTick - this.catchFrom; return n > 0 ? Math.min(1, (this.stepped - this.catchFrom) / n) : 0; }
 
   /** Reconexão: dá os passos que chegaram, sem desenhar (descarta os eventos), por até `budgetMs`; quando alcança o
    *  servidor volta ao ritmo normal e passa a mandar entrada (o servidor devolve o cavaleiro na primeira). */
@@ -209,6 +222,12 @@ export class NetClient {
   due(): number {
     if (this.catching) return 0;
     const n = this.buffered;
+    if (n > CATCH_BEHIND) {
+      // muito para trás (a aba ficou escondida: o navegador parou o jogo, as entradas seguiram chegando): dez passos por
+      // quadro levariam o mesmo tempo de novo; refaz sem desenhar, como na volta de uma queda
+      this.catching = true; this.catchKind = 'atraso'; this.catchFrom = this.stepped; this.catchTo = this.recvTick;
+      return 0;
+    }
     if (!this.playing) { if (n < this.target) return 0; this.playing = true; }
     if (n === 0) {
       // secou: junta de novo antes de seguir (evita tremer) e guarda um passo a mais daqui em diante
