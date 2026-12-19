@@ -6,7 +6,7 @@ import { courtyardWorld, sandboxWorld, tiltyardWorld } from '../sim/world/arenas
 import { RiderBot } from '../sim/ai/rider.ts';
 import { valleyWorld } from '../sim/world/valley.ts';
 import { LOADOUTS } from '../sim/data.ts';
-import { DuelBot, type Difficulty } from '../sim/ai/duelist.ts';
+import { DIFFICULTIES, DuelBot, type Difficulty } from '../sim/ai/duelist.ts';
 import { BrBot } from '../sim/ai/brbot.ts';
 import { Rng } from '../sim/rng.ts';
 import { LOOT } from '../sim/data.ts';
@@ -293,8 +293,14 @@ export class Match {
       const fx = DM.sin(k.yaw), fz = DM.cos(k.yaw);
       const h = sim.addHorse({ x: k.pos.x - fz * 1.2, y: k.pos.y, z: k.pos.z + fx * 1.2 }, k.yaw);
       sim.mountHorse(k, h);
-      if (this.bots[k.id]) this.riders[k.id] = new RiderBot(k, this.cfg.seed * 3 + k.id, DIFF_SKILL[this.cfg.difficulty] ?? 0.6);
+      if (this.bots[k.id]) this.riders[k.id] = this.riderFor(k, this.cfg.difficulty);
     }
+  }
+
+  /** IA montada com a habilidade e o tempo de reação da dificuldade (os mesmos do bot a pé). */
+  private riderFor(k: Knight, diff: Difficulty): RiderBot {
+    const d = DIFFICULTIES[diff] ?? DIFFICULTIES.cavaleiro;
+    return new RiderBot(k, this.cfg.seed * 3 + k.id, DIFF_SKILL[diff] ?? 0.6, 50, 24, d.reaction, d.pace ?? 1, d.error);
   }
 
   /** Cavalos soltos: no BR, à beira das estradas do vale; nos outros, um ao lado do jogador (times: dois atrás de cada linha). */
@@ -340,7 +346,11 @@ export class Match {
     const p = this.player;
     if (!p) return;
     if (this.cfg.mode === 'br') this.brBots[p.id] ??= new BrBot(p, diff, this.cfg.seed * 2 + 1);
-    else if (!this.bots[p.id]) this.bots[p.id] = new DuelBot(p, diff, this.cfg.seed * 2 + 1);
+    else if (!this.bots[p.id]) {
+      this.bots[p.id] = new DuelBot(p, diff, this.cfg.seed * 2 + 1);
+      // montado (duelo a cavalo): o piloto automático também investe a galope
+      if (p.mount >= 0) this.riders[p.id] = this.riderFor(p, diff);
+    }
   }
   get autopiloted() { return !!(this.player && (this.bots[this.player.id] || this.brBots[this.player.id])); }
 
