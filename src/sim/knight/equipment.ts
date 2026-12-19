@@ -1,6 +1,7 @@
 // Equipamento: 5 slots de armadura, 2 espadas + adaga, bandagens. Camadas por região para o dano.
 import { ARROW, BOLT, LAYERS, SPELL, LOADOUTS, PIECES, QUALITIES, SLOTS, WEAPONS, type ArmorPiece, type GapId, type LayerId, type QualityId, type Slot, type WeaponTypeId } from '../data.ts';
 import { BONES, BONE_COUNT, REGIONS, type Region } from '../skeleton.ts';
+import { widenNumbers } from '../shapes.ts';
 
 let uidCounter = 1;
 export function resetUids(n = 1) { uidCounter = n; }
@@ -16,8 +17,12 @@ export interface ArmorItem {
 export type Item = WeaponItem | ArmorItem | { kind: 'bandage'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
 
 export function makeWeapon(type: WeaponTypeId, quality: QualityId = 'common'): WeaponItem {
-  return { kind: 'weapon', uid: uidCounter++, type, quality, integrity: WEAPONS[type].durability * QUALITIES[quality].durability };
+  // loaded sempre presente e integrity já como número real: todas as armas com a mesma forma para o JIT (ver shapes.ts)
+  const w: WeaponItem = { kind: 'weapon', uid: uidCounter++, type, quality, integrity: WEAPONS[type].durability * QUALITIES[quality].durability, loaded: false };
+  widenNumbers(w, WEAPON_REAL);
+  return w;
 }
+const WEAPON_REAL = ['integrity'] as const;
 export function makeArmor(piece: string): ArmorItem {
   const def = PIECES[piece];
   if (!def) throw new Error(`peça desconhecida: ${piece}`);

@@ -57,6 +57,48 @@ const _a = v3(), _b = v3(), _p = v3(), _q = v3(), _v = v3(), _n = v3(), _l = v3(
 const _iq = { x: 0, y: 0, z: 0, w: 1 };
 const _pa = v3(), _pb = v3(), _qa = v3(), _qb = v3();
 
+/** z de cada ponto da lâmina no osso da mão, por arma (calculado uma vez). Lido de um Float64Array: com as
+ *  constantes importadas (GUARD_Z) misturadas às contas no laço, o V8 guardava z como objeto a cada ponto. */
+const zsCache = new Map<object, Float64Array>();
+function bladeZs(wt: (typeof WEAPONS)[keyof typeof WEAPONS]): Float64Array {
+  let zs = zsCache.get(wt);
+  if (!zs) {
+    zs = new Float64Array(N_PTS);
+    for (let i = 0; i < N_PTS; i++) zs[i] = i < N_BLADE ? BLADE_START + (wt.bladeLength * (i + 1)) / N_BLADE : i === IDX_GUARD ? GUARD_Z : -wt.gripLength + 0.02;
+    zsCache.set(wt, zs);
+  }
+  return zs;
+}
+/** Pontos da lâmina (agora e no passo anterior) a partir da mão H. */
+function bladePoints(bl: Blade, k: Knight, H: number, wt: (typeof WEAPONS)[keyof typeof WEAPONS], rev: boolean) {
+  const S = wt.bladeLength - 0.13;
+  // besta: girada 180° em X na mão (ver handSwordShape)
+  const flip = wt.head === 'crossbow';
+  const rc = k.body.rot[H], pc = k.body.pos[H], rp = k.prevBody.rot[H], pp = k.prevBody.pos[H];
+  const zs = bladeZs(wt);
+  for (let i = 0; i < N_PTS; i++) {
+    const z = zs[i];
+    _l.x = GRIP_LOCAL.x; _l.y = GRIP_LOCAL.y; _l.z = GRIP_LOCAL.z + (rev ? S - z : flip ? -z : z);
+    qRot(_p, rc, _l);
+    const c = bl.cur[i]; c.x = _p.x + pc.x; c.y = _p.y + pc.y; c.z = _p.z + pc.z;
+    qRot(_p, rp, _l);
+    const q = bl.prev[i]; q.x = _p.x + pp.x; q.y = _p.y + pp.y; q.z = _p.z + pp.z;
+  }
+}
+/** Velocidade de cada ponto (o mesmo que DM.hypot / DT) e a maior, com a do passo anterior. */
+function bladeSpeeds(bl: Blade, wasOk: boolean) {
+  let mx = 0;
+  for (let i = 0; i < N_PTS; i++) {
+    const c = bl.cur[i], p = bl.prev[i];
+    const dx = c.x - p.x, dy = c.y - p.y, dz = c.z - p.z;
+    const s = wasOk ? Math.sqrt(dx * dx + dy * dy + dz * dz) / DT : 0;
+    bl.spd[i] = s;
+    if (s > mx) mx = s;
+    if (bl.lastSpd[i] > mx) mx = bl.lastSpd[i];
+  }
+  bl.maxSpd = mx;
+}
+
 /** Distância extra da armadura sobre a cápsula de carne. */
 export const PAD = { plate: 0.035, mail: 0.022, gambeson: 0.016 } as const;
 
@@ -125,36 +167,17 @@ export class HitSystem {
     // arco: na mão esquerda (ver animator, bowLeft)
     const H = k.anim.bowLeft ? B.HandL : B.HandR;
     const rev = k.combat.grip === 'mordschlag';
-    const S = wt.bladeLength - 0.13;
-    // besta: girada 180° em X na mão (ver handSwordShape)
-    const flip = wt.head === 'crossbow';
     const wasOk = bl.ok;
-    // campos escritos direto (sem vSet nem fechamento por passo): número passado a função não embutida vira objeto
-    const rc = k.body.rot[H], pc = k.body.pos[H], rp = k.prevBody.rot[H], pp = k.prevBody.pos[H];
-    for (let i = 0; i < N_PTS; i++) {
-      const z = i < N_BLADE ? BLADE_START + (wt.bladeLength * (i + 1)) / N_BLADE : i === IDX_GUARD ? GUARD_Z : -wt.gripLength + 0.02;
-      _l.x = GRIP_LOCAL.x; _l.y = GRIP_LOCAL.y; _l.z = GRIP_LOCAL.z + (rev ? S - z : flip ? -z : z);
-      qRot(_p, rc, _l);
-      const c = bl.cur[i]; c.x = _p.x + pc.x; c.y = _p.y + pc.y; c.z = _p.z + pc.z;
-      qRot(_p, rp, _l);
-      const q = bl.prev[i]; q.x = _p.x + pp.x; q.y = _p.y + pp.y; q.z = _p.z + pp.z;
-    }
-    let mx = 0;
-    for (let i = 0; i < N_PTS; i++) {
-      const c = bl.cur[i], p = bl.prev[i];
-      // DM.hypot escrito aqui (a mesma conta): chamado de dentro do step, fica sem embutir e cada número vira objeto
-      const dx = c.x - p.x, dy = c.y - p.y, dz = c.z - p.z;
-      const s = wasOk ? Math.sqrt(dx * dx + dy * dy + dz * dz) / DT : 0;
-      bl.spd[i] = s;
-      if (s > mx) mx = s;
-      if (bl.lastSpd[i] > mx) mx = bl.lastSpd[i];
-    }
-    bl.maxSpd = mx;
+    // (em partes: esta função roda 16 vezes por passo e, inteira, passava do quanto o V8 embute; números soltos
+    // entre funções não embutidas viram objetos no heap)
+    bladePoints(bl, k, H, wt, rev);
+    bladeSpeeds(bl, wasOk);
     qRot(bl.dir, k.body.rot[H], vSet(_l, 0, 0, rev ? -1 : 1));
     qRot(bl.edge, k.body.rot[H], vSet(_l, 0, -1, 0));
     bl.reversed = rev;
     bl.ok = true;
   }
+
 
   // ---------------------------------------------------------------- choque de lâminas
   private clash(a: Knight, b: Knight) {

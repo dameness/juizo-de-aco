@@ -69,28 +69,36 @@ export function makeContainers(spots: LootSpot[], rng: Rng): Container[] {
 
 // ---------------------------------------------------------------- valor dos itens
 // A IA avalia o saque de tudo à volta várias vezes por segundo: as contas abaixo não criam listas nem objetos por
-// chamada (listas e o plano de rascunho são do módulo). A ordem dos itens e das somas é a mesma de antes.
+// chamada (listas e o plano de rascunho são do módulo, reaproveitados sem encolher) e as notas (armorScore,
+// weaponScore) saem num campo fixo (sc) em vez de número devolvido, que vira objeto no heap quando o V8 não embute a
+// função. A ordem dos itens e das somas é a mesma de antes, número a número.
 /** Object.keys(def.covers) de cada peça, guardado (mesma ordem) */
 const coverKeys = new Map<string, string[]>();
-export function integrityFrac(a: ArmorItem): number {
+/** saídas das contas de valor: f = integrityFrac, v = nota */
+const sc = { f: 0, v: 0 };
+function integrityFracIO(a: ArmorItem): void {
   const def = PIECES[a.piece];
   let keys = coverKeys.get(a.piece);
   if (!keys) coverKeys.set(a.piece, (keys = Object.keys(def.covers)));
   let s = 0, n = 0;
   for (const r of keys) { s += Math.max(0, (a.integrity as Record<string, number>)[r] ?? 0) / def.integrity; n++; }
-  return n ? s / n : 0;
+  sc.f = n ? s / n : 0;
 }
-export function armorScore(a: ArmorItem | null): number {
-  if (!a) return 0;
-  const f = integrityFrac(a);
-  return f <= 0.02 ? 0 : (PIECES[a.piece].level * 100 + 20) * (0.35 + 0.65 * f);
+export function integrityFrac(a: ArmorItem): number { integrityFracIO(a); return sc.f; }
+function armorScoreIO(a: ArmorItem | null): void {
+  if (!a) { sc.v = 0; return; }
+  integrityFracIO(a);
+  const f = sc.f;
+  sc.v = f <= 0.02 ? 0 : (PIECES[a.piece].level * 100 + 20) * (0.35 + 0.65 * f);
 }
-export function weaponScore(w: WeaponItem | null): number {
-  if (!w) return 0;
+export function armorScore(a: ArmorItem | null): number { armorScoreIO(a); return sc.v; }
+function weaponScoreIO(w: WeaponItem | null): void {
+  if (!w) { sc.v = 0; return; }
   const wt = WEAPONS[w.type];
   const q = w.quality === 'fine' ? 45 : w.quality === 'rusty' ? -35 : 0;
-  return wt.tier * 100 + 60 + q + 20 * Math.min(1, w.integrity / (wt.durability * QUALITIES[w.quality].durability));
+  sc.v = wt.tier * 100 + 60 + q + 20 * Math.min(1, w.integrity / (wt.durability * QUALITIES[w.quality].durability));
 }
+export function weaponScore(w: WeaponItem | null): number { weaponScoreIO(w); return sc.v; }
 
 /** O que o morto ainda carrega no corpo: armadura que ainda presta, armas e a bolsa. Bandagens e munição vão para o
  *  recipiente do cadáver na hora da morte (viram itens com uid). */
@@ -131,87 +139,146 @@ export function weaponSlot(e: Equipment, w: WeaponItem): 0 | 1 {
 
 /** O que o cavaleiro levaria desta lista (melhora o equipamento). */
 export function planTake(k: Knight, items: Item[]): TakePlan {
-  return planInto(k, items, { items: [], armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 });
+  const buf: PlanBuf = { items: [], n: 0, armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 };
+  planInto(k, items, buf);
+  return { items: buf.items, armor: buf.armor, weapons: buf.weapons, bandages: buf.bandages, arrows: buf.arrows, bolts: buf.bolts };
 }
 
-// rascunhos do planInto (nada aqui sobrevive à chamada)
-const _slotK: string[] = [], _slotI: ArmorItem[] = [], _swords: WeaponItem[] = [], _have: number[] = [], _bowAt: boolean[] = [];
-const byScoreDesc = (a: WeaponItem, b: WeaponItem) => weaponScore(b) - weaponScore(a);
+/** Plano em construção: items[0..n) valem (o resto da lista é sobra de uma chamada anterior). */
+interface PlanBuf { items: Item[]; n: number; armor: number; weapons: number; bandages: number; arrows: number; bolts: number }
+// rascunhos do planInto (nada aqui sobrevive à chamada; as listas não encolhem, para não realocar)
+const _slotK: string[] = [], _slotI: ArmorItem[] = [], _swords: WeaponItem[] = [];
+let _swScore = new Float64Array(8);
+const _have = new Float64Array(2), _bowAt: boolean[] = [false, false];
+
+/**
+ * O mesmo que lista.sort((a, b) => weaponScore(b) - weaponScore(a)) em _swords[0..n), com as notas já calculadas em
+ * _swScore: a ordenação do V8 para listas curtas (menos de 64), passo a passo (sequência inicial, invertida se
+ * descendente, e inserção binária; comparação NaN vale 0), para dar exatamente a mesma ordem sem alocar.
+ */
+function sortSwords(n: number): void {
+  const a = _swords, s = _swScore;
+  if (n < 2) return;
+  // cmp(x, y) = nota(y) - nota(x)
+  let order = s[0] - s[1];
+  if (order !== order) order = 0;
+  const desc = order < 0;
+  let run = 2;
+  for (let i = 2; i < n; i++) {
+    order = s[i - 1] - s[i];
+    if (order !== order) order = 0;
+    if (desc ? order >= 0 : order < 0) break;
+    run++;
+  }
+  if (desc) for (let i = 0, j = run - 1; i < j; i++, j--) { const t = a[i]; a[i] = a[j]; a[j] = t; const u = s[i]; s[i] = s[j]; s[j] = u; }
+  for (let start = run; start < n; start++) {
+    const pivot = a[start], ps = s[start];
+    let left = 0, right = start;
+    while (left < right) {
+      const mid = left + ((right - left) >> 1);
+      let o = s[mid] - ps;
+      if (o !== o) o = 0;
+      if (o < 0) right = mid; else left = mid + 1;
+    }
+    for (let p = start; p > left; p--) { a[p] = a[p - 1]; s[p] = s[p - 1]; }
+    a[left] = pivot; s[left] = ps;
+  }
+}
+
+function push(plan: PlanBuf, it: Item) { plan.items[plan.n++] = it; }
 
 /** planTake escrevendo em plan (zerado antes). */
-function planInto(k: Knight, items: Item[], plan: TakePlan): TakePlan {
+function planInto(k: Knight, items: Item[], plan: PlanBuf): void {
   const e = k.eq;
-  plan.items.length = 0; plan.armor = 0; plan.weapons = 0; plan.bandages = 0; plan.arrows = 0; plan.bolts = 0;
+  plan.n = 0; plan.armor = 0; plan.weapons = 0; plan.bandages = 0; plan.arrows = 0; plan.bolts = 0;
   // armadura: a melhor peça por slot, se for melhor que a vestida (slots na ordem em que aparecem)
-  _slotK.length = 0; _slotI.length = 0;
+  let nSlot = 0;
   for (const it of items) {
     if (it.kind !== 'armor') continue;
     const slot = PIECES[it.piece].slot;
-    const j = _slotK.indexOf(slot);
-    if (j < 0) { _slotK.push(slot); _slotI.push(it); } else if (armorScore(it) > armorScore(_slotI[j])) _slotI[j] = it;
+    let j = 0;
+    while (j < nSlot && _slotK[j] !== slot) j++;
+    if (j === nSlot) { _slotK[nSlot] = slot; _slotI[nSlot] = it; nSlot++; continue; }
+    armorScoreIO(it); const a = sc.v;
+    armorScoreIO(_slotI[j]);
+    if (a > sc.v) _slotI[j] = it;
   }
-  for (let j = 0; j < _slotK.length; j++) {
+  for (let j = 0; j < nSlot; j++) {
     const it = _slotI[j];
-    if (armorScore(it) > armorScore(e.armor[_slotK[j] as keyof typeof e.armor]) + 8) { plan.items.push(it); plan.armor++; }
+    armorScoreIO(it); const a = sc.v;
+    armorScoreIO(e.armor[_slotK[j] as keyof typeof e.armor]);
+    if (a > sc.v + 8) { push(plan, it); plan.armor++; }
   }
   // armas: as duas melhores espadas entre as atuais e as achadas; adaga se não tiver
-  _swords.length = 0;
-  for (const it of items) if (it.kind === 'weapon' && it.type !== 'dagger') _swords.push(it);
-  if (_swords.length > 1) _swords.sort(byScoreDesc);
+  let nSw = 0;
+  for (const it of items) if (it.kind === 'weapon' && it.type !== 'dagger') {
+    if (nSw >= _swScore.length) { const t = new Float64Array(_swScore.length * 2); t.set(_swScore); _swScore = t; }
+    weaponScoreIO(it); _swScore[nSw] = sc.v; _swords[nSw++] = it;
+  }
+  if (nSw >= 64) { // (nunca numa lista de saque; aqui só para a ordem continuar a do sort do motor)
+    const l = _swords.slice(0, nSw).sort((a, b) => weaponScore(b) - weaponScore(a));
+    for (let i = 0; i < nSw; i++) { _swords[i] = l[i]; weaponScoreIO(l[i]); _swScore[i] = sc.v; }
+  } else sortSwords(nSw);
   const have = _have, bowAt = _bowAt;
-  have.length = 0; bowAt.length = 0;
-  for (const w of e.swords) { have.push(weaponScore(w)); bowAt.push(isRanged(w?.type)); }
+  weaponScoreIO(e.swords[0]); have[0] = sc.v; bowAt[0] = isRanged(e.swords[0]?.type);
+  weaponScoreIO(e.swords[1]); have[1] = sc.v; bowAt[1] = isRanged(e.swords[1]?.type);
   // arco, besta ou cajado: uma arma de tiro só
-  for (const w of _swords) {
+  for (let i = 0; i < nSw; i++) {
+    const w = _swords[i], ws = _swScore[i];
     const isBow = isRanged(w.type);
     let worst = have[0] <= have[1] ? 0 : 1;
     if (isBow) {
       // a de tiro que já tem só dá lugar a uma melhor do mesmo tipo (a munição continua servindo)
-      const r = bowAt.indexOf(true);
+      const r = bowAt[0] ? 0 : bowAt[1] ? 1 : -1;
       if (r >= 0) {
         if (e.swords[r]?.type !== w.type) continue;
         worst = r;
       } else if (have[0] > 0 && have[1] > 0) continue; // nunca no lugar da única arma de corpo a corpo
       else worst = have[0] === 0 ? 0 : 1;
     } else if (bowAt[worst] && have[1 - worst] > 0 && rangedLoaded(e, e.swords[worst])) worst = 1 - worst;
-    if ((weaponScore(w) > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { plan.items.push(w); plan.weapons++; have[worst] = weaponScore(w); bowAt[worst] = isBow; }
+    if ((ws > have[worst] + 10 || (isBow && have[worst] === 0)) && !k.severed[B.HandR]) { push(plan, w); plan.weapons++; have[worst] = ws; bowAt[worst] = isBow; }
   }
   if (!e.dagger && !k.severed[B.HandR]) {
     let d: WeaponItem | null = null;
     for (const it of items) if (it.kind === 'weapon' && it.type === 'dagger') { d = it; break; }
-    if (d) { plan.items.push(d); plan.weapons++; }
+    if (d) { push(plan, d); plan.weapons++; }
   }
   // bandagens até o máximo
   let room = LOOT.maxBandages - e.bandages;
-  for (const it of items) if (it.kind === 'bandage' && room > 0) { plan.items.push(it); plan.bandages++; room--; }
+  for (const it of items) if (it.kind === 'bandage' && room > 0) { push(plan, it); plan.bandages++; room--; }
   // flechas: só com arco (no cinto, na bolsa ou o que vai levar), até encher a aljava
   const bow = ammoUsable(e, 'arrows') || planHas(plan, 'bow');
   let quiver = ARROW.max - e.arrows;
-  for (const it of items) if (it.kind === 'arrows' && bow && quiver > 0) { plan.items.push(it); plan.arrows++; quiver -= it.n; }
+  for (const it of items) if (it.kind === 'arrows' && bow && quiver > 0) { push(plan, it); plan.arrows++; quiver -= it.n; }
   // virotes: só com besta
   const xbow = ammoUsable(e, 'bolts') || planHas(plan, 'crossbow');
   let pouch = BOLT.max - e.bolts;
-  for (const it of items) if (it.kind === 'bolts' && xbow && pouch > 0) { plan.items.push(it); plan.bolts++; pouch -= it.n; }
-  return plan;
+  for (const it of items) if (it.kind === 'bolts' && xbow && pouch > 0) { push(plan, it); plan.bolts++; pouch -= it.n; }
 }
-function planHas(plan: TakePlan, type: WeaponTypeId): boolean {
-  for (const it of plan.items) if (it.kind === 'weapon' && it.type === type) return true;
+function planHas(plan: PlanBuf, type: WeaponTypeId): boolean {
+  for (let i = 0; i < plan.n; i++) { const it = plan.items[i]; if (it.kind === 'weapon' && it.type === type) return true; }
   return false;
 }
 
-const _plan: TakePlan = { items: [], armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 };
+const _plan: PlanBuf = { items: [], n: 0, armor: 0, weapons: 0, bandages: 0, arrows: 0, bolts: 0 };
 /** Valor de uma lista para quem procura (IA): soma do quanto melhoraria. */
 export function lootValue(k: Knight, items: Item[]): number {
-  const p = planInto(k, items, _plan);
+  const p = _plan;
+  planInto(k, items, p);
   let v = 0;
-  for (const it of p.items) {
+  for (let i = 0; i < p.n; i++) {
+    const it = p.items[i];
     if (it.kind === 'bandage') v += 25 * Math.max(0, 1 - k.eq.bandages / 3);
     else if (it.kind === 'arrows') v += Math.min(it.n, ARROW.max - k.eq.arrows) * 4;
     else if (it.kind === 'bolts') v += Math.min(it.n, BOLT.max - k.eq.bolts) * 7;
-    else if (it.kind === 'armor') v += armorScore(it) - armorScore(k.eq.armor[PIECES[it.piece].slot]);
-    else v += Math.max(0, weaponScore(it) - Math.min(weaponScore(k.eq.swords[0]), weaponScore(k.eq.swords[1]))) * 0.9;
+    else if (it.kind === 'armor') { armorScoreIO(it); const a = sc.v; armorScoreIO(k.eq.armor[PIECES[it.piece].slot]); v += a - sc.v; }
+    else {
+      weaponScoreIO(it); const w = sc.v;
+      weaponScoreIO(k.eq.swords[0]); const s0 = sc.v;
+      weaponScoreIO(k.eq.swords[1]);
+      v += Math.max(0, w - Math.min(s0, sc.v)) * 0.9;
+    }
   }
-  p.items.length = 0;
   return v;
 }
 
