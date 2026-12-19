@@ -222,9 +222,9 @@ export class Menu {
             <h3>Sala <b class="n-room"></b> <button class="go quiet n-copy" data-a="ncopy" title="Copia o código para mandar aos amigos">Copiar código</button></h3>
             <p class="n-mode"></p>
             <ol class="n-players"></ol>
-            <div class="row-go"><button class="go" data-a="nstart">Começar</button><button class="go quiet" data-a="nready">Estou pronto</button><button class="go quiet" data-a="nteam">Trocar de time</button><button class="go quiet" data-a="nleave">Sair da sala</button></div>
             <h3>Sua armadura e arma</h3>
             <div class="cards grid compact n-classes">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
+            <div class="row-go stick-go"><button class="go" data-a="nstart">Começar</button><button class="go quiet" data-a="nready">Estou pronto</button><button class="go quiet" data-a="nteam">Trocar de time</button><button class="go quiet" data-a="nleave">Sair da sala</button></div>
           </div>
         </section>
         <section class="panel" data-panel="training">
@@ -381,7 +381,7 @@ export class Menu {
     q('.n-mode').textContent = `${modes[l.cfg.mode]} · bots ${DIFFICULTIES[l.cfg.difficulty]?.name ?? ''} · ${l.players.length} de ${cap} (o resto, bots)`;
     const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     q('.n-players').innerHTML = l.players.map((p) => `<li class="${p.seat === l.you ? 'me' : ''}${p.ready ? ' ready' : ''}">`
-      + `<span class="n-ok" title="${p.ready ? 'pronto' : 'ainda não marcou pronto'}">${p.ready ? '✓' : '·'}</span> ${esc(p.name)} · ${LOADOUT_INFO[p.loadout]?.name ?? p.loadout}`
+      + `<span class="n-ok" title="${p.host ? 'começa a partida' : p.ready ? 'pronto' : 'ainda não marcou pronto'}">${p.host ? '' : p.ready ? '✓' : '·'}</span> ${esc(p.name)} · ${LOADOUT_INFO[p.loadout]?.name ?? p.loadout}`
       + `${l.cfg.mode === 'team' ? ` · <i class="team t${p.team}">${p.team ? 'azul' : 'vermelho'}</i>` : ''}${p.host ? ' · anfitrião' : ''}`
       + `${!p.online ? ' · caiu' : p.ping >= 0 ? ` · <i class="ping${p.ping > 150 ? ' slow' : ''}">${p.ping} ms</i>` : ''}</li>`).join('');
     const others = l.players.filter((p) => p.online && p.seat !== l.you), ready = others.filter((p) => p.ready).length;

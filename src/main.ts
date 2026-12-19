@@ -1344,7 +1344,9 @@ async function boot() {
     tv = null;
     if (hud.visible) {
       const ch = m.cfg.champion ? championById(m.cfg.champion) : undefined;
-      const diff = m.cfg.mode !== 'duel' ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
+      // online: o adversário humano não tem dificuldade (antes aparecia "Ana · Escudeiro")
+      const humanFoe = !!m.cfg.seats && !!m.foe && m.seatKnights.includes(m.foe);
+      const diff = m.cfg.mode !== 'duel' || humanFoe ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
       hud.update(dt, camK, scene === 'br' || scene === 'team' ? brFoe(camK) : m.foe, diff);
       let shown = false, lx = 0, ly = 0;
       const markId = m.lockTarget >= 0 ? m.lockTarget : bowTrack;
