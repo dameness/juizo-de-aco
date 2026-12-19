@@ -46,7 +46,9 @@ export function keyRows(c: HintCtx): Row[] {
   if (cb.act === 'hold') {
     const ex = !!findExecVictim(me);
     g = 'Segurando';
-    add('Esq', 'derrubar'); add('Dir', 'desarmar'); add('R', 'pomo no rosto'); add('Q', 'empurrar'); add('E', 'executar', ex, ex);
+    // a técnica só se escolhe enquanto segura (armado); depois dela, só resta executar quem caiu
+    if (cb.phase === 'wind') { add('Esq', 'derrubar'); add('Dir', 'desarmar'); add('R', 'pomo no rosto'); add('Q', 'empurrar'); }
+    add('E', 'executar', ex, ex);
     return rows;
   }
   if (cb.act === 'exec') return rows;

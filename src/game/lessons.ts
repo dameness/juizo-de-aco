@@ -71,7 +71,7 @@ const hitOnMe = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.victim === 
 
 export const LESSONS: LessonDef[] = [
   {
-    id: 'guarda', title: 'Guarda', goal: 'Segure o botão direito e segure 4 golpes na guarda.', keys: 'Botão direito', need: 4,
+    id: 'guarda', title: 'Guarda', goal: 'Segure o botão direito e pare 4 golpes na guarda.', keys: 'Botão direito', need: 4,
     loadout: 'duelist', foe: 'mail', dist: 2.6, drive: attacker(1.6),
     counts: (e, c) => (e.type === 'clash' && e.blocker === c.me.id && !e.parry) || (e.type === 'parry' && e.knight === c.me.id),
     tip: (e, c) => hitOnMe(e, c) ? 'Entrou. Segure o direito antes do golpe sair: a guarda vai sozinha para a linha dele.' : null,

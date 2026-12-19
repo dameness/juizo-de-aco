@@ -357,6 +357,8 @@ export class Hud {
   toast(text: string, sec = 1.1) {
     const t = this.els.toast;
     t.textContent = text;
+    // a animação do CSS dura o tempo pedido (antes ficava sempre em 1,15 s e os avisos longos sumiam cedo)
+    t.style.animationDuration = `${Math.max(0.6, sec + 0.05).toFixed(2)}s`;
     t.classList.remove('on'); void t.offsetWidth; t.classList.add('on');
     this.toastT = sec;
   }

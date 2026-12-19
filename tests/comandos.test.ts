@@ -186,7 +186,12 @@ describe('painel de teclas: só o que a tecla faz de verdade', () => {
     const r = await one('duelist');
     r.me.combat.act = 'loot';
     expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['Q', 'Espaço']);
-    r.me.combat.act = 'none';
+    // segurando: as técnicas só antes de escolher; depois, só executar
+    r.me.combat.act = 'hold'; r.me.combat.phase = 'wind';
+    expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['Esq', 'Dir', 'R', 'Q', 'E']);
+    r.me.combat.phase = 'strike';
+    expect(keyRows(r.ctx).map((x) => x.k)).toEqual(['E']);
+    r.me.combat.act = 'none'; r.me.combat.phase = 'wind';
     r.sim.dispose();
     // na sim: enfaixando, Espaço rola e para; Q chuta e para
     for (const btn of [BTN.ROLL, BTN.KICK]) {

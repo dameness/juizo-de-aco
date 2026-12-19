@@ -271,7 +271,7 @@ async function boot() {
   const stats = new StatsOverlay();
   if (params.has('stats')) stats.toggle(true);
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
-  tuner.onPresetChange = (p) => { env.applyShadowPreset(); menu.setPreset(p); if (p === 'minimo' || p === 'baixo') hud.toast(`Gráficos: ${PRESETS[p].label} (o jogo estava lento; dá para mudar em Opções)`); };
+  tuner.onPresetChange = (p) => { env.applyShadowPreset(); menu.setPreset(p); if (p === 'minimo' || p === 'baixo') hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 2.5); };
   let audio: AudioEngine | null = null;
 
   const applySettings = (s: Settings) => {
