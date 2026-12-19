@@ -22,6 +22,10 @@ const _hA = v3(), _hB = v3(), _hC = v3(), _hD = v3();
 export const HAFT_POWER = 0.35;
 /** folga (m) somada ao raio do corpo nos cortes de verdade (a estocada fica precisa: é ela que acha as frestas) */
 export const HIT_SLACK = 0.05;
+/** folga da estocada e do mordschlag: a física (contato especulativo, ~2 cm) para a ponta um pouco antes da carne,
+ *  e sem isto a estocada que encosta de verdade num alvo sem placa não contava. Pequena: o ponto de contato (e as
+ *  frestas) continua sendo o da superfície. */
+export const THRUST_SLACK = 0.025;
 const N_PTS = N_BLADE + 2;
 const IDX_GUARD = N_BLADE, IDX_POMMEL = N_BLADE + 1;
 
@@ -260,6 +264,8 @@ export class HitSystem {
     const striking = c.striking || (c.act === 'thrust' && c.phase === 'recover' && c.t < 0.05);
     if (striking && c.hitVictims.has(v.id)) return;
     if (!striking && (c.pairCooldown.has(v.id) || bl.maxSpd < DMG.incidental.minSpeed || c.phase === 'wind' || c.act === 'parried')) return;
+    // a volta do mesmo golpe não acerta de novo quem ele já acertou (ou quem o aparou)
+    if (!striking && c.phase === 'recover' && (c.act === 'cut' || c.act === 'thrust' || c.act === 'mord') && c.hitVictims.has(v.id)) return;
     const pads = this.padsFor(v);
     let best = -1, bestBone = -1, bestScore = 0, bestS = 0, bestT = 0;
     for (let b = 0; b < BONE_COUNT; b++) {
@@ -269,7 +275,7 @@ export class HitSystem {
       qRot(_a, br, bd.capA); _a.x += bp.x; _a.y += bp.y; _a.z += bp.z;
       qRot(_b, br, bd.capB); _b.x += bp.x; _b.y += bp.y; _b.z += bp.z;
       // golpe de verdade (não o encostar da lâmina): um pouco de folga para o acerto não depender de milímetros
-      const r = bd.radius + pads[b] + (striking && c.act === 'cut' ? HIT_SLACK : 0);
+      const r = bd.radius + pads[b] + (striking ? (c.act === 'cut' ? HIT_SLACK : THRUST_SLACK) : 0);
       for (let i = 0; i < N_PTS; i++) {
         // mordschlag: só guarda e pomo batem; no normal o pomo só bate se a lâmina estiver parada
         if (bl.reversed && i < N_BLADE) continue;

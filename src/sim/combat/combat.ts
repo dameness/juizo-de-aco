@@ -40,6 +40,8 @@ const BUFFERED = BTN.ATTACK | BTN.THRUST | BTN.KICK;
 export const BUFFER_SEC = 0.35;
 /** depois da cambalhota: corte com armado curto */
 export const ROLL_CUT_SEC = 0.4;
+/** depois do golpe que acertou (ou foi aparado): sem acerto acidental na mesma vítima por este tempo */
+export const AFTER_SWING_SEC = 0.35;
 /** investida (golpe correndo): força e vigor a mais */
 export const DASH = { power: 1.25, stamina: 6, speed: 1.6 };
 /**
@@ -179,6 +181,8 @@ export class Combat {
   /** mão esquerda no agarrão: alvo no referencial de yaw e quanto vale (0..1) */
   readonly grabL = v3();
   grabAmt = 0;
+  /** botão que soltou o golpe em curso (segurá-lo carrega): o clique ou o R, conforme a arma */
+  atkBtn: number = BTN.ATTACK;
   /** fila de comando (golpe/chute apertado cedo) e quanto falta para expirar */
   buf = 0;
   bufT = 0;
@@ -229,7 +233,10 @@ export class Combat {
     lerpSword(this.from, this.out, this.out, 0);
     this.phase = phase; this.t = 0; this.dur = dur;
   }
-  private end() { lerpSword(this.from, this.out, this.out, 0); this.draw = 0; this.act = 'none'; this.t = 0; this.dur = 0; this.holding = false; this.rip = false; this.dash = false; }
+  private end() {
+    // a lâmina que ficou encostada em quem o golpe acertou não conta um acerto acidental ao se soltar
+    if (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord') for (const id of this.hitVictims) this.pairCooldown.set(id, Math.max(this.pairCooldown.get(id) ?? 0, AFTER_SWING_SEC));
+    lerpSword(this.from, this.out, this.out, 0); this.draw = 0; this.act = 'none'; this.t = 0; this.dur = 0; this.holding = false; this.rip = false; this.dash = false; }
 
   /** Interrompe a ação (golpe recebido, queda). */
   interrupt() {
@@ -304,6 +311,9 @@ export class Combat {
     const st = k.stamina < 20 ? lerp(0.78, 1, k.stamina / 20) : 1;
     this.speed = (wt ? wt.speed * QUALITIES[w!.quality].speed : 1.1) * (1 - 0.06 * k.weight) * st * (this.riposte > 0 || this.rip ? 1.15 : 1);
     this.riposte = Math.max(0, this.riposte - DT);
+    // pausa de impacto: conta mesmo caído ou atordoado (senão sobra e congela o começo do próximo golpe)
+    const frozen = this.hitstop > 0;
+    if (frozen) this.hitstop = Math.max(0, this.hitstop - DT);
     this.shotT += DT;
     this.trackThreat();
     this.guardBreak = Math.max(0, this.guardBreak - DT);
@@ -389,10 +399,11 @@ export class Combat {
           k.host.emit({ type: 'cast', knight: k.id, spell: 'wave' });
         }
       } else if (want & BTN.ATTACK) {
+        this.atkBtn = BTN.ATTACK;
         if (this.grip === 'mordschlag') this.startMord();
         else if (this.grip === 'half' || spear) this.startThrust(input.pitch);
         else this.startCut(input);
-      } else if (want & BTN.THRUST && this.grip !== 'mordschlag') { if (spear) this.startCut(input); else this.startThrust(input.pitch); }
+      } else if (want & BTN.THRUST && this.grip !== 'mordschlag') { this.atkBtn = BTN.THRUST; if (spear) this.startCut(input); else this.startThrust(input.pitch); }
     }
     if (this.buf & BTN.KICK && (this.act === 'none' || (this.phase === 'recover' && (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord' || this.act === 'kick' || this.act === 'bandage' || this.act === 'loot')))) {
       this.buf = 0; this.bufT = 0;
@@ -401,10 +412,9 @@ export class Combat {
     this.guard = guardHeld && this.act === 'none';
 
     // tempo da ação (parado durante o hitstop)
-    if (this.hitstop > 0) this.hitstop -= DT;
-    else if (this.act !== 'none') {
+    if (!frozen && this.act !== 'none') {
       // carga: segurando o botão no fim do armado
-      const holdBtn = this.act === 'cut' || this.act === 'mord' ? BTN.ATTACK : this.act === 'thrust' ? (this.grip === 'half' ? BTN.ATTACK : BTN.THRUST) : 0;
+      const holdBtn = this.act === 'cut' || this.act === 'mord' || this.act === 'thrust' ? this.atkBtn : 0;
       if (this.phase === 'wind' && this.t >= this.dur && holdBtn && input.buttons & holdBtn && this.charge < DMG.charge.maxSec && !this.rip) {
         this.charge += DT;
         if (this.charge >= DMG.charge.maxSec) k.staminaDelay = Math.max(k.staminaDelay, 0.3);
@@ -597,6 +607,7 @@ export class Combat {
     const k = this.k;
     const wt = WEAPONS[k.eq.weapon!.type];
     if (!this.cost(13 * wt.stamina)) return;
+    this.chainStep(this.act !== 'none');
     const rip = this.riposte > 0 && this.act === 'none';
     this.start('mord', 'wind', (rip ? DMG.parry.riposteWind * 1.6 : 0.4) / this.speed);
     this.charge = 0; this.power = 1;
@@ -634,7 +645,7 @@ export class Combat {
           lerpSword(tgt, this.from, _tmp, smoothstep(0, 1, u));
           const tw = cutTwist(this.cut, 0);
           yaw = tw.yaw * u * (1 + this.charge); pitch = tw.pitch * u;
-          if (u >= 1 && (this.rip || !(input.buttons & BTN.ATTACK && this.charge < DMG.charge.maxSec))) this.beginStrike(0.36 / this.speed);
+          if (u >= 1 && (this.rip || !(input.buttons & this.atkBtn && this.charge < DMG.charge.maxSec))) this.beginStrike(0.36 / this.speed);
           chase = 30;
         } else if (this.phase === 'strike') {
           const s = 0.5 - 0.5 * DM.cos(Math.PI * u);
@@ -658,7 +669,7 @@ export class Combat {
           thrustPose(_tmp, this.thrustH, 0, half);
           lerpSword(tgt, this.from, _tmp, smoothstep(0, 1, u));
           yaw = -5 * u; pitch = -4 * u;
-          if (u >= 1 && (this.rip || !(input.buttons & (half ? BTN.ATTACK : BTN.THRUST) && this.charge < DMG.charge.maxSec))) this.beginStrike((half ? 0.15 : 0.17) / this.speed);
+          if (u >= 1 && (this.rip || !(input.buttons & this.atkBtn && this.charge < DMG.charge.maxSec))) this.beginStrike((half ? 0.15 : 0.17) / this.speed);
           chase = 30;
         } else if (this.phase === 'strike') {
           thrustPose(tgt, this.thrustH, u, half);
@@ -678,7 +689,7 @@ export class Combat {
           mordPose(_tmp, 0);
           lerpSword(tgt, this.from, _tmp, smoothstep(0, 1, u));
           pitch = -10 * u; yaw = -8 * u;
-          if (u >= 1 && (this.rip || !(input.buttons & BTN.ATTACK && this.charge < DMG.charge.maxSec))) this.beginStrike(0.3 / this.speed);
+          if (u >= 1 && (this.rip || !(input.buttons & this.atkBtn && this.charge < DMG.charge.maxSec))) this.beginStrike(0.3 / this.speed);
           chase = 30;
         } else if (this.phase === 'strike') {
           mordPose(tgt, 0.5 - 0.5 * DM.cos(Math.PI * u));
