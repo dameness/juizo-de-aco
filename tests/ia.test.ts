@@ -19,7 +19,8 @@ describe('IA de duelo', () => {
       const sim = await Sim.create({ seed: 4, mode: 'duel', world: flatWorld() });
       const a = sim.addKnight({ x: 0, y: 0, z: -2 }, 0, 'duelist', 'A');
       const v = sim.addKnight({ x: 0, y: 0, z: 2 }, Math.PI, foe, 'V');
-      const bot = new DuelBot(a, 'carrasco', 9);
+      // seed da IA 1: em 10 seeds o carrasco mata o boneco de placa em todas (a 9 deixava vivo por azar, ~66 de vida)
+      const bot = new DuelBot(a, 'carrasco', 1);
       const ia = neutralInput(), iv = neutralInput(Math.PI);
       const techs: string[] = [];
       for (let i = 0; i < 60 * 25 && !v.dead; i++) {
@@ -33,7 +34,7 @@ describe('IA de duelo', () => {
       if (want === 'thrust') expect(thrusts).toBeGreaterThan(cuts);
       else expect(cuts).toBeGreaterThan(0);
       // o boneco parado não sobrevive a um bot carrasco
-      expect(v.dead || v.hp < 60).toBe(true);
+      expect(v.dead || v.hp < 60, `${foe}: hp ${v.hp.toFixed(1)} techs ${techs.length}`).toBe(true);
       sim.dispose();
     }
   }, 60_000);

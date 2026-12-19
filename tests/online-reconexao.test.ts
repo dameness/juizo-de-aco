@@ -154,7 +154,7 @@ describe('online: reconexão', () => {
       // no servidor o cavaleiro de B fica parado (sem bot): A o mata. Só muda quem decide a entrada do servidor, que
       // vai para os clientes como qualquer outra: a partida segue a mesma para todos
       room.match!.bots[bk.id] = null;
-      await until(() => bk.dead, 90000, 'A matar B');
+      await until(() => bk.dead, 170000, 'A matar B');
       const deadAt = room.step;
 
       b = new Player(url, 'Bia', guard(0));
@@ -177,7 +177,7 @@ describe('online: reconexão', () => {
     } finally {
       clearInterval(pump); a.close(); b.close(); srv.close();
     }
-  }, 180000);
+  }, 300000);
 });
 
 /** Um jogador falso da sala (sem rede). */

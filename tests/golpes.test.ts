@@ -106,9 +106,10 @@ describe('golpes', () => {
     // subia no armado: ela entrava por baixo da mão, ficava presa e a estocada raspava o antebraço (antes, contra a
     // espada de armas: espada longa 5 de 12 no corpo, montante 2 de 12; agora 12 e 8)
     const tally = await thrustTally(['duelist', 'brute'], ['mail', 'duelist'], [1.25, 1.4, 1.55], [0, 0.12]);
+    // (com a mão esquerda do adversário de duas mãos agora no cabo, ~19 de 24: ela cobre um pouco o peito)
     // depois: espada longa ~22 de 24 no corpo (antes ~17, 7 no braço); montante ~12 (antes ~9, 11 no braço; a 1,25 m a
     // ponta dele não tem como erguer sem roçar as pernas de quem está tão perto)
-    for (const [att, minBody, maxArms] of [['duelist', 0.8, 0.15], ['brute', 0.4, 0.25]] as const) {
+    for (const [att, minBody, maxArms] of [['duelist', 0.75, 0.15], ['brute', 0.35, 0.25]] as const) {
       const all = tally.filter((r) => r.att === att);
       const body = all.filter((r) => /^(torso|neck|groin)$/.test(r.region)).length;
       const arms = all.filter((r) => /^(arm|forearm|hand)/.test(r.region)).length;

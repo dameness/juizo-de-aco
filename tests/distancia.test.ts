@@ -78,7 +78,7 @@ describe('armas de longe: desgaste da armadura', () => {
       // o alvo não morre nem sangra: só a couraça interessa
       r.v.hp = 100; r.v.bleed = 0; r.a.eq.bolts = 10;
       if (!r.a.eq.weapon?.loaded) r.press(0.05, 0, 170);
-      r.press(0.4, -0.05, 40);
+      r.press(0.4, -0.02, 40);
       torso = of(r.ev, 'hit').filter((h) => h.victim === r.v.id && h.region === 'torso' && h.armorLayer === 'plate').length;
     }
     expect(torso).toBe(3);
@@ -98,7 +98,9 @@ describe('armas de longe: fogo amigo', () => {
     sim.mountHorse(rider, h);
     r.run(90);
     const hp = h.hp;
-    for (let i = 0; i < 3; i++) r.press(1.0, -0.06, 60);
+    // mira na garupa (a perna do cavaleiro cobre o meio do flanco)
+    r.ia.yaw = -0.1;
+    for (let i = 0; i < 3; i++) r.press(1.0, -0.05, 60);
     const hits = of(r.ev, 'horseHit').filter((e) => e.horse === h.id).length;
     const out = { hits, lost: hp - h.hp, shots: of(r.ev, 'arrowShot').length };
     sim.dispose();
