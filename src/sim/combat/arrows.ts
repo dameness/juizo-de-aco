@@ -104,6 +104,7 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
   }
   for (const h of w.horses ?? []) {
     if (h.state === 'dead' || h.rider === shooter.id) continue;
+    if (h.rider >= 0 && w.knights[h.rider]?.isAlly(shooter)) continue; // a flecha passa pelo cavalo do aliado
     const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
     vSet(_a, h.pos.x - fx * 0.8, y + 1.12, h.pos.z - fz * 0.8); vSet(_d, h.pos.x + fx * 0.55, y + 1.2 + h.rear * 0.3, h.pos.z + fz * 0.55);
     if (segSegDistSq(from, _ae, _a, _d, _ss) < 0.36 * 0.36 && _ss.s * max < best) { best = _ss.s * max; out.knight = null; }
@@ -214,8 +215,11 @@ export class ArrowSystem {
       }
     }
     // cavalos (tronco e pescoço)
+    const owner = this.host.knights[a.owner];
     for (const h of this.host.horses ?? []) {
       if (h.state === 'dead' || (h.rider === a.owner && a.t < 0.4)) continue;
+      // cavalo montado por um aliado: a flecha passa (como passa pelo aliado)
+      if (h.rider >= 0 && h.rider !== a.owner && owner && this.host.knights[h.rider]?.isAlly(owner)) continue;
       const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
       vSet(_a, h.pos.x - fx * 0.8, y + 1.12, h.pos.z - fz * 0.8); vSet(_d, h.pos.x + fx * 0.55, y + 1.2 + h.rear * 0.3, h.pos.z + fz * 0.55);
       let d2 = segSegDistSq(a.pos, _b, _a, _d, _ss);

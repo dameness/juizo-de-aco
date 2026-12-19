@@ -87,3 +87,52 @@ describe('armas de longe: desgaste da armadura', () => {
     r.sim.dispose();
   });
 });
+
+describe('armas de longe: fogo amigo', () => {
+  async function horseShot(ally: boolean) {
+    const r = await setup('archer', 'gambeson', 40);
+    const sim = r.sim;
+    const rider = sim.addKnight({ x: 0.6, y: 0, z: 9 }, Math.PI / 2, 'gambeson', 'R');
+    const h = sim.addHorse(v3(0, 0, 9), Math.PI / 2);
+    r.a.team = 1; rider.team = ally ? 1 : 2; r.v.team = 2;
+    sim.mountHorse(rider, h);
+    r.run(90);
+    const hp = h.hp;
+    for (let i = 0; i < 3; i++) r.press(1.0, -0.06, 60);
+    const hits = of(r.ev, 'horseHit').filter((e) => e.horse === h.id).length;
+    const out = { hits, lost: hp - h.hp, shots: of(r.ev, 'arrowShot').length };
+    sim.dispose();
+    return out;
+  }
+  it('a flecha passa pelo cavalo de um aliado montado (e acerta o do inimigo)', async () => {
+    const foe = await horseShot(false);
+    expect(foe.shots).toBe(3);
+    expect(foe.hits).toBeGreaterThan(0);
+    const friend = await horseShot(true);
+    expect(friend.shots).toBe(3);
+    expect(friend.hits).toBe(0);
+    expect(friend.lost).toBe(0);
+  });
+});
+
+describe('feiticeiro: essência', () => {
+  it('repulsão cortada no armado não gasta a essência; a que sai gasta', async () => {
+    const r = await setup('sorcerer', 'gambeson', 3);
+    const full = r.a.eq.essence;
+    r.run(1, (inp) => { inp.buttons = BTN.THRUST; });
+    r.ia.buttons = 0;
+    r.run(3);
+    expect(r.a.combat.act).toBe('wave');
+    r.a.combat.interrupt();
+    r.run(40);
+    expect(of(r.ev, 'wave').length).toBe(0);
+    expect(r.a.eq.essence).toBeGreaterThanOrEqual(full);
+    r.run(1, (inp) => { inp.buttons = BTN.THRUST; });
+    r.ia.buttons = 0;
+    r.run(40);
+    expect(of(r.ev, 'wave').length).toBe(1);
+    expect(r.a.eq.essence).toBeLessThanOrEqual(full - 40 + 1);
+    expect(r.a.eq.essence).toBeGreaterThanOrEqual(0);
+    r.sim.dispose();
+  });
+});
