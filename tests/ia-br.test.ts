@@ -124,3 +124,22 @@ describe('IA: armas e ameaças', () => {
     }
   }, 60_000);
 });
+
+describe('bot de lança', () => {
+  it('troca os botões: estocada no clique, varrida no R', async () => {
+    const { DuelBot } = await import('../src/sim/ai/duelist.ts');
+    const { Sim } = await import('../src/sim/sim.ts');
+    const { BTN } = await import('../src/sim/input.ts');
+    const { flatWorld } = await import('../src/sim/world/arenas.ts');
+    const sim = await Sim.create({ seed: 1, mode: 'sandbox', world: flatWorld() });
+    const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'spearman', 'A');
+    const b = sim.addKnight({ x: 3, y: 0, z: 0 }, 0, 'duelist', 'B');
+    const sb = new DuelBot(a, 'campeao', 1) as unknown as { spearBtn(b: number): number };
+    const db = new DuelBot(b, 'campeao', 1) as unknown as { spearBtn(b: number): number };
+    expect(sb.spearBtn(BTN.THRUST)).toBe(BTN.ATTACK);
+    expect(sb.spearBtn(BTN.ATTACK)).toBe(BTN.THRUST);
+    expect(sb.spearBtn(BTN.KICK)).toBe(BTN.KICK);
+    expect(db.spearBtn(BTN.THRUST)).toBe(BTN.THRUST);
+    sim.dispose();
+  });
+});

@@ -562,3 +562,34 @@
 - Saque: cajado em acampamento, baú e tesouro da torre. IA: mantém distância e lança brasas em linha reta com antecipação;
   perto usa a repulsão; sem essência luta de bordão (no BR o cajado conta como arma de corpo a corpo também).
 - Besta: golpe que fere agora interrompe a recarga (antes só a rolagem). Testes em mago.test.ts.
+
+## Polimento geral (10 frentes em paralelo)
+Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes verdes, cenas sem erro no console.
+- Corpo a corpo: estocada em quem não tem armadura parava 2 cm antes do corpo e não contava (folga de 2,5 cm); um golpe não
+  conta mais duas vezes na volta; segurar carrega também a lança; pausa de impacto não congela o golpe seguinte depois de queda;
+  alcance dourado da lança 2,65 m (campo `stepIn`).
+- Defesa: agarrão sem técnica escolhida não trava mais o agarrador; não se agarra nem executa através de cerca/muro nem cavaleiro
+  montado; guarda direcional só bloqueia sozinha do lado marcado; aparado não rola para fugir do contra-golpe e cair encerra o
+  aparado; a mão esquerda solta corda/agarrão depois de atordoado; agarrado no meio da recarga para o som da manivela.
+- Distância: tiro encostado num muro fino não sai do outro lado; flecha que resvala gasta menos a placa (couraça aguenta ~17
+  flechas, era 4; virote ×0,5); flecha e brasa não ferem o cavalo de aliado; repulsão só gasta essência quando sai.
+- Cavalos: cavalo morto derruba o cavaleiro; ninguém monta no cavalo de quem está descendo; descer junto ao muro escolhe o lado
+  livre; cabeça do cavalo não entra no muro; empinar não derruba aliado; rolar escapa do atropelo; sem fôlego trota até 15;
+  bot da liça arma o golpe antes da passagem (~16 de 20 acertos, era ~1).
+- Bots: arqueiro/besteiro/feiticeiro sem munição ou encurralado saca a espada do outro slot; sem troca de arma em laço; bot sob
+  flechas avança ou foge em vez de enfaixar parado; ferido não foge no fim do BR; bot de lança usa clique para estocar e R para varrer.
+- Online: Alt+Tab solta as teclas (e o servidor solta após 1,5 s sem notícias); checagem de sincronia cobre todos os ossos,
+  cavalos, projéteis e o dado; queda de conexão para a luta com aviso; entrar na sala entre partidas; servidor não cai com
+  endereço torto; entrada da rede limitada; folga maior depois de engasgo do Wi-Fi.
+- Battle royale: casas não nascem sobre a forca/igreja; barris e carroças fora de casas e cercas; ninguém nasce no rio ou dentro
+  de árvore; arco melhor substitui o arco e mantém as flechas; empate na última morte dá 1º e 2º; fogo não queima o vencedor.
+- Interface: painel de teclas conferido com o que cada tecla faz (F, R na meia-espada/mordschlag, Q/C com armas de longe, Espaço
+  para parar de saquear, teclas quando agarrado); rótulo da mira diz o golpe real; Reiniciar no treino/lição reinicia o modo;
+  painéis não aparecem por cima da pausa; grade de classes; tela de Controles com as teclas novas; nome escapado no BR.
+- Desempenho: trocar de preset no meio da partida não quebra shaders e aplica grama/LOD/sombras; no Mínimo sem luzes pontuais;
+  vazamentos de material entre partidas; céu/névoa sem objetos por quadro; árvores e baús com menos malhas; raio da câmera
+  ~3–8× mais barato; sons inaudíveis não criam nós de áudio (74% a menos num BR). scripts/bench-sim.ts e scripts/prof-br.ts.
+- Geral: lição da bandagem com janela de 2–5 s; som de manivela e de bandagem; save de torneio além do último campeão;
+  liça reinicia montada; memória de gráficos liberada entre partidas.
+- Pendentes: estocada de espada longa/montante a ~1,4 m raspa no antebraço (pose da guarda); cavalo ainda atravessa cabeça de
+  outro cavalo; reentrar numa partida online em andamento; besta recarrega a galope; sim ~2,2 ms/passo (60% na física).

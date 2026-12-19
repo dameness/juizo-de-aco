@@ -621,6 +621,13 @@ export class DuelBot {
     this.pressAt = this.tick + Math.round(this.rng.range(0.9, 3.4) * (1.4 - a) / DT);
   }
 
+  /** Lança: o clique estoca e o R varre; os golpes do bot pedem estocada/corte, então os botões trocam. */
+  private spearBtn(btn: number): number {
+    const w = this.k.eq.weapon;
+    if (!w || WEAPONS[w.type].head !== 'spear') return btn;
+    return btn === BTN.THRUST ? BTN.ATTACK : btn === BTN.ATTACK ? BTN.THRUST : btn;
+  }
+
   private chargeWanted(s: Snap): boolean {
     return s.state !== 'stand' || s.stun > 0.4 || s.guardBreak > 0.3;
   }
@@ -637,6 +644,7 @@ export class DuelBot {
       case 'kick': btn = BTN.KICK; break;
       case 'grab': btn = BTN.GRAB; break;
     }
+    btn = this.spearBtn(btn);
     out.buttons = (out.buttons & ~BTN.GUARD) | btn;
     out.pitch = pitch;
     this.attackDist = t.dist * this.reachScale();
@@ -662,7 +670,7 @@ export class DuelBot {
     for (let i = t0 + 1; i < cancel; i++) this.script.push({ tick: i, buttons: 0, pitch: fakePitch, moveX: 0 });
     this.script.push({ tick: cancel, buttons: BTN.GUARD, pitch: fakePitch, moveX: 0 });
     const pitch = real.pitch + this.rng.gauss() * e * 0.12;
-    const btn = real.kind === 'thrust' ? BTN.THRUST : BTN.ATTACK;
+    const btn = this.spearBtn(real.kind === 'thrust' ? BTN.THRUST : BTN.ATTACK);
     this.script.push({ tick: cancel + 1, buttons: 0, pitch, moveX: 0 });
     this.script.push({ tick: cancel + 2, buttons: btn, pitch, moveX: real.kind === 'cut' ? -out.moveX : 0 });
     this.script.push({ tick: cancel + 3, buttons: 0, pitch, moveX: 0 });
