@@ -123,7 +123,7 @@ class Views {
   readonly bodyFire: BodyFire | null = null;
   readonly loot: LootView | null = null;
   /** sombra falsa sob cada um quando não há mapa de sombra (Mínimo) */
-  readonly blobs: BlobShadows | null = null;
+  blobs: BlobShadows | null = null;
   readonly ground: (x: number, z: number) => number;
   private heightTex: THREE.DataTexture | null = null;
   constructor(gfx: Gfx, m: Match) {
@@ -150,6 +150,8 @@ class Views {
     if (pr.shadowCascades === 0) this.blobs = new BlobShadows(gfx.scene);
     this.arrows = new ArrowsView(gfx.scene);
     this.horses = new HorsesView(gfx.scene);
+    this.horses.cam = gfx.camera.position;
+    this.horses.detailDist = 45 * pr.lodBias;
     this.fx = new Fx(gfx);
     this.gore = new Gore(gfx, w.statics);
     this.gore.groundAt = this.ground;
@@ -159,6 +161,22 @@ class Views {
       this.bodyFire = new BodyFire(gfx.scene);
       this.loot = new LootView(gfx.scene, m.sim.br);
     }
+  }
+  /** O preset mudou no meio da partida (Opções ou o autoajuste que desce quando está lento): aplica já o que dá
+   *  sem recarregar (distância de desenho, LOD, densidade da grama, sombra falsa), em vez de só na próxima partida. */
+  applyPreset(gfx: Gfx) {
+    const pr = gfx.preset;
+    this.wv.drawDistance = pr.drawDistance;
+    if (this.terrain) this.terrain.lodBias = pr.lodBias;
+    if (this.trees) { this.trees.nearDist = 30 + 70 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
+    this.horses.detailDist = 45 * pr.lodBias;
+    // luzes pontuais (clarão das faíscas, muralha de fogo): no Mínimo saem da cena; apagadas, pesariam em todo pixel
+    const lights = pr.maxPointLights > 0;
+    this.fx.setLight(gfx.scene, lights);
+    if (this.wall) { if (lights) this.wall.group.add(this.wall.light); else this.wall.light.removeFromParent(); }
+    this.grass?.setCount(Math.round(9000 * pr.vegetationDensity));
+    if (pr.shadowCascades === 0 && !this.blobs) this.blobs = new BlobShadows(gfx.scene);
+    else if (pr.shadowCascades > 0 && this.blobs) { this.blobs.dispose(); this.blobs = null; }
   }
   /** Por quadro: LOD do terreno, árvores visíveis, grama e fumaça seguindo a câmera. */
   update(cam: THREE.PerspectiveCamera, rain: number, wind: number, m: Match, dt: number, t: number) {
@@ -271,7 +289,7 @@ async function boot() {
   const stats = new StatsOverlay();
   if (params.has('stats')) stats.toggle(true);
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
-  tuner.onPresetChange = (p) => { env.applyShadowPreset(); menu.setPreset(p); if (p === 'minimo' || p === 'baixo') hud.toast(`Gráficos: ${PRESETS[p].label} (o jogo estava lento; dá para mudar em Opções)`); };
+  tuner.onPresetChange = (p) => { env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); if (p === 'minimo' || p === 'baixo') hud.toast(`Gráficos: ${PRESETS[p].label} (o jogo estava lento; dá para mudar em Opções)`); };
   let audio: AudioEngine | null = null;
 
   const applySettings = (s: Settings) => {
@@ -618,7 +636,7 @@ async function boot() {
   brhud.onNew = rematch;
   brhud.onMenu = () => void toMenu();
   brhud.onWatch = brWatch;
-  menu.onPreset = (p) => { tuner.cancel(); savePreset(p); gfx.setPreset(p); env.applyShadowPreset(); };
+  menu.onPreset = (p) => { tuner.cancel(); savePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
   menu.onSettings = (st) => {
     applySettings(st);
     // prévia: o cavaleiro ao fundo passa a ser a classe escolhida

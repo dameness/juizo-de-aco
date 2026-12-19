@@ -159,6 +159,8 @@ interface Entry {
   mane: THREE.Group[];
   tail: THREE.Group[];
   strands: Strand[];
+  /** mechas da cauda visíveis (perto da câmera) */
+  fine: boolean;
   legs: Leg[];
   eyes: THREE.MeshBasicNodeMaterial | null;
   cloth: THREE.Mesh | null;
@@ -176,6 +178,9 @@ const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _nm = new THREE.Matrix
 
 export class HorsesView {
   readonly group = new THREE.Group();
+  /** posição da câmera (para o nível de detalhe) e a distância até onde as mechas finas aparecem (m) */
+  cam: THREE.Vector3 | null = null;
+  detailDist = 45;
   private entries: Entry[] = [];
   private readonly geos: THREE.BufferGeometry[] = [];
   private readonly mats: THREE.Material[] = [];
@@ -562,7 +567,7 @@ export class HorsesView {
     }
 
     this.group.add(root);
-    return { h, coat, root, fall, pivot, neck, neck2, head, ears, mane, tail, strands, legs, eyes, cloth, tailA: 0.2, tailV: 0, tailS: 0, tailSV: 0, lastT: -1 };
+    return { h, coat, root, fall, pivot, neck, neck2, head, ears, mane, tail, strands, fine: true, legs, eyes, cloth, tailA: 0.2, tailV: 0, tailS: 0, tailSV: 0, lastT: -1 };
   }
 
   /** Por quadro: posição e pose de cada cavalo (alpha interpola entre os dois últimos passos da sim). */
@@ -648,7 +653,11 @@ export class HorsesView {
         prev = abs;
         e.tail[i].rotation.z = e.tailS * (i === 1 ? 0.6 : 0.3) + Math.sin(t * (1.7 + sp * 0.3) - i * 1.1 + h.id) * (0.03 + 0.05 * flow) * k;
       }
-      for (const st of e.strands) {
+      // mechas soltas da cauda (12 malhas de 1 cm de largura): longe viram menos de um pixel, então somem e não
+      // custam desenho, sombra nem conta por quadro
+      const cam = this.cam, fine = !cam || (e.root.position.x - cam.x) ** 2 + (e.root.position.z - cam.z) ** 2 < this.detailDist * this.detailDist;
+      if (fine !== e.fine) { e.fine = fine; for (const st of e.strands) st.o.visible = fine; }
+      if (fine) for (const st of e.strands) {
         st.o.rotation.x = Math.sin(t * (wf * 1.3) + st.ph) * (0.05 + 0.18 * streamK) + streamK * 0.15;
         st.o.rotation.z = Math.cos(st.a) * (0.12 + 0.1 * streamK) + Math.sin(t * 2.1 + st.ph * 1.3) * 0.06 * (0.3 + flow);
       }

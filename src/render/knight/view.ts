@@ -125,7 +125,9 @@ class KnightVisual {
   /** espada dentro do grupo da mão (invertida no mordschlag) */
   swordInner: THREE.Group | null = null;
   swordKey = '';
-  armorKey = '';
+  /** uids da armadura vestida na malha atual (-1 = sem peça; NaN = ainda nada) e a versão do equipamento */
+  readonly armorIds: number[] = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+  armorVer = -1;
   marksVer = -1;
   grip = '';
   private stumps: { bone: number; onBody: THREE.Group; onPiece: THREE.Group; axis: THREE.Quaternion; axisInv: THREE.Quaternion }[] = [];
@@ -345,8 +347,7 @@ export class KnightsView {
     for (const k of sim.knights) {
       let v = this.views.get(k.id);
       if (!v) { v = new KnightVisual(this.group); this.views.set(k.id, v); }
-      const ak = armorKey(k);
-      if (ak !== v.armorKey) { v.armorKey = ak; v.rebuild(k); }
+      if (armorChanged(v, k)) v.rebuild(k);
       // mão decepada leva a espada junto: mantém a malha presa ao osso da mão
       const sk = k.severed[B.HandR] ? v.swordKey : k.eq.weapon ? `${k.eq.weapon.uid}` : '';
       if (sk !== v.swordKey) { v.swordKey = sk; v.rebuildSword(k); }
@@ -461,6 +462,15 @@ export class KnightsView {
   dispose() { if (this.warm) { for (const g of this.warm.geos) g.dispose(); this.warm.bow.dispose(); this.warm.xbow.dispose(); this.warm.staff.dispose(); this.warm = null; } for (const v of this.views.values()) v.dispose(); this.views.clear(); this.group.removeFromParent(); this.trails.dispose(); }
 }
 
-function armorKey(k: Knight): string {
-  return Object.values(k.eq.armor).map((a) => (a ? `${a.uid}` : '-')).join(',') + '|' + MAT_IDS.length + '|' + k.gearVersion;
+/** A armadura mudou desde a última malha? Compara os uids das peças e a versão do equipamento (sem montar string por quadro). */
+function armorChanged(v: KnightVisual, k: Knight): boolean {
+  const ids = v.armorIds, armor = k.eq.armor;
+  let i = 0, changed = v.armorVer !== k.gearVersion;
+  for (const slot in armor) {
+    const a = armor[slot as keyof typeof armor], id = a ? a.uid : -1;
+    if (ids[i] !== id) { ids[i] = id; changed = true; }
+    i++;
+  }
+  v.armorVer = k.gearVersion;
+  return changed;
 }

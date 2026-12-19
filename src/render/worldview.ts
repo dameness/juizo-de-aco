@@ -9,6 +9,7 @@ import { buildSwordObject } from './knight/view.ts';
 type Bucket = { mat: SurfaceMat; tint: number; scale: number; shadow: boolean; geos: THREE.BufferGeometry[] };
 const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _p4 = new THREE.Vector3(), _s4 = new THREE.Vector3(1, 1, 1);
 const CELL = 128;
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 
 /** Tons por uso (multiplicam a textura). */
 const TINT = { timber: 0x4e3e33, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
@@ -350,9 +351,9 @@ export class WorldView {
         p.prevPos.y + (p.pos.y - p.prevPos.y) * alpha,
         p.prevPos.z + (p.pos.z - p.prevPos.z) * alpha,
       );
-      const qa = new THREE.Quaternion(p.prevRot.x, p.prevRot.y, p.prevRot.z, p.prevRot.w);
-      const qb = new THREE.Quaternion(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
-      m.quaternion.copy(qa.slerp(qb, alpha));
+      _qa.set(p.prevRot.x, p.prevRot.y, p.prevRot.z, p.prevRot.w);
+      _qb.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w);
+      m.quaternion.copy(_qa.slerp(_qb, alpha));
     }
     // arma recolhida do chão (saque): some
     if (this.propMeshes.size > sim.props.length) {

@@ -31,9 +31,13 @@ export class Environment {
   fillBoost = 0;
   readonly sky: THREE.Mesh;
   private uSky = { zenith: uniform(new THREE.Color()), horizon: uniform(new THREE.Color()), night: uniform(0), flash: uniform(0) };
-  private torches: { def: LightDef; light: THREE.PointLight | null; flame: THREE.Sprite; seed: number; glow: THREE.Mesh[]; gI: UniformF }[] = [];
+  private torches: Torch[] = [];
+  /** tochas com a distância à câmera (reaproveitado: ordenado por quadro sem alocar) */
+  private sorted: { tt: Torch; d: number }[] = [];
   private pool: THREE.PointLight[] = [];
   private csm: any = null;
+  private envRT: THREE.RenderTarget | null = null;
+  private prevEnvRT: THREE.RenderTarget | null = null;
   private fires: Fires | null = null;
   readonly fog: THREE.FogExp2;
 
@@ -81,7 +85,9 @@ export class Environment {
     s.mapSize.set(p.shadowMapSize, p.shadowMapSize);
     s.bias = -0.0004;
     s.normalBias = 0.03;
-    if (this.csm) { this.csm.dispose?.(); this.csm = null; (s as any).shadowNode = null; }
+    // sem a CSM a sombra volta à padrão: a propriedade tem de sumir (o three testa `!== undefined`; com null o shader
+    // saía com "* null" e não compilava ao trocar de preset no meio da partida, ex. Alto → Mínimo → Baixo)
+    if (this.csm) { this.csm.dispose?.(); this.csm = null; delete (s as any).shadowNode; }
     if (p.shadowCascades > 1) {
       try {
         s.camera.near = 1; s.camera.far = 400;
@@ -122,13 +128,24 @@ export class Environment {
     }
     const pmrem = new THREE.PMREMGenerator(this.gfx.renderer);
     const rt = pmrem.fromScene(envScene, 0.02);
+    // a cada partida (e mudança de clima) nascia um alvo novo e a cena de apoio ficava na memória da GPU. Libera o
+    // de duas trocas atrás (o anterior ainda pode estar preso a algum material neste quadro) e a cena de apoio.
+    this.prevEnvRT?.dispose();
+    this.prevEnvRT = this.envRT;
+    this.envRT = rt;
     this.gfx.scene.environment = rt.texture;
     this.gfx.scene.environmentIntensity = 0.7 - n * 0.35;
     pmrem.dispose();
+    envScene.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
+    m.dispose(); warm.dispose();
   }
 
   setLights(defs: LightDef[]) {
-    for (const t of this.torches) { this.gfx.scene.remove(t.flame); for (const g of t.glow) { this.gfx.scene.remove(g); g.geometry.dispose(); } }
+    for (const t of this.torches) {
+      this.gfx.scene.remove(t.flame); (t.flame.material as THREE.Material).dispose();
+      for (const g of t.glow) { this.gfx.scene.remove(g); g.geometry.dispose(); }
+      (t.glow[0]?.material as THREE.Material | undefined)?.dispose(); // as manchas de uma tocha dividem o material
+    }
     this.torches = [];
     this.fires?.dispose();
     this.fires = new Fires(this.gfx.scene, defs, this.gfx.preset.particleScale);
@@ -145,6 +162,7 @@ export class Environment {
       const glow = def.kind === 'window' ? [] : this.makeGlow(def, gI);
       this.torches.push({ def, light: null, flame, seed: i * 1.37, glow, gI });
     });
+    this.sorted = this.torches.map((tt) => ({ tt, d: 0 }));
   }
 
   /**
@@ -183,42 +201,47 @@ export class Environment {
   /** Atualiza clima, céu, sombra, tochas (as mais próximas da câmera ganham luz real). */
   update(t: number, camPos: THREE.Vector3, cam?: THREE.Camera) {
     if (cam && this.fires) this.fires.update(cam);
-    const w = this.weather, n = w.night;
-    const lerpC = (a: number, b: number) => new THREE.Color(a).lerp(new THREE.Color(b), n);
-    this.uSky.zenith.value.copy(lerpC(DUSK.sky, NIGHT.sky));
-    this.uSky.horizon.value.copy(lerpC(DUSK.horizon, NIGHT.horizon));
+    const w = this.weather, n = w.night, C = COL;
+    // cores sem alocar por quadro (eram ~20 THREE.Color novas por quadro)
+    this.uSky.zenith.value.copy(C.duskSky).lerp(C.nightSky, n);
+    this.uSky.horizon.value.copy(C.duskHorizon).lerp(C.nightHorizon, n);
     this.uSky.night.value = n;
     this.uSky.flash.value = w.lightning;
-    this.fog.color.copy(lerpC(DUSK.fog, NIGHT.fog)).lerp(new THREE.Color(0x8890a8), w.lightning * 0.5);
+    this.fog.color.copy(C.duskFog).lerp(C.nightFog, n).lerp(C.flash, w.lightning * 0.5);
     this.fog.density = w.fogDensity * (1 + w.rain * 0.4);
-    this.hemi.color.copy(lerpC(DUSK.hemiSky, NIGHT.hemiSky));
-    this.hemi.groundColor.copy(lerpC(DUSK.hemiGround, NIGHT.hemiGround));
+    this.hemi.color.copy(C.duskHemiSky).lerp(C.nightHemiSky, n);
+    this.hemi.groundColor.copy(C.duskHemiGround).lerp(C.nightHemiGround, n);
     this.hemi.intensity = DUSK.hemiI + (NIGHT.hemiI - DUSK.hemiI) * n + w.lightning * 3;
-    this.sun.color.copy(lerpC(DUSK.sun, NIGHT.sun));
+    this.sun.color.copy(C.duskSun).lerp(C.nightSun, n);
     this.sun.intensity = DUSK.sunI + (NIGHT.sunI - DUSK.sunI) * n + w.lightning * 6;
     // sol acompanha a câmera (sombra simples)
-    const off = new THREE.Vector3(-40, 34, -25);
     this.sun.target.position.copy(camPos);
-    this.sun.position.copy(camPos).add(off);
+    this.sun.position.copy(camPos).add(SUN_OFF);
     this.sky.position.copy(camPos);
     // preenchimento: de trás e acima da câmera para onde ela olha
     if (cam) cam.getWorldDirection(this.fwd); else this.fwd.set(0, 0, -1);
     this.fwd.y = 0; if (this.fwd.lengthSq() < 1e-6) this.fwd.set(0, 0, -1); this.fwd.normalize();
-    this.fill.position.copy(camPos).addScaledVector(this.fwd, -6).add(new THREE.Vector3(this.fwd.z * 3, 7, -this.fwd.x * 3));
+    this.fill.position.copy(camPos).addScaledVector(this.fwd, -6);
+    this.fill.position.x += this.fwd.z * 3; this.fill.position.y += 7; this.fill.position.z += -this.fwd.x * 3;
     this.fill.target.position.copy(camPos).addScaledVector(this.fwd, 8);
     this.fill.intensity = 0.12 + 0.62 * n + this.fillBoost;
 
     // tochas: escolhe as mais próximas para luzes reais
     const maxL = this.gfx.preset.maxPointLights;
-    const sorted = this.torches.map((tt) => ({ tt, d: camPos.distanceToSquared(tt.flame.position) })).sort((a, b) => a.d - b.d);
+    const sorted = this.sorted;
+    for (let i = 0; i < sorted.length; i++) sorted[i].d = camPos.distanceToSquared(sorted[i].tt.flame.position);
+    sorted.sort(byDist);
     while (this.pool.length < maxL) {
       const l = new THREE.PointLight(0xff8a3a, 0, 12, 2);
       l.castShadow = false;
       this.gfx.scene.add(l);
       this.pool.push(l);
     }
+    // o preset desceu (Opções ou o autoajuste): luz a mais sai da cena; apagada, ela ainda pesava em todo pixel iluminado
+    while (this.pool.length > maxL) this.pool.pop()!.removeFromParent();
     for (const l of this.pool) l.intensity = 0;
-    sorted.forEach(({ tt }, i) => {
+    for (let i = 0; i < sorted.length; i++) {
+      const tt = sorted[i].tt;
       const flick = 0.78 + 0.22 * (Math.sin(t * 13 + tt.seed * 7) * 0.5 + Math.sin(t * 7.3 + tt.seed) * 0.3 + Math.sin(t * 23 + tt.seed * 3) * 0.2);
       tt.flame.scale.setScalar((tt.def.kind === 'brazier' ? 1.3 : 0.6) * (0.85 + flick * 0.3));
       const fake = i >= maxL;
@@ -232,7 +255,18 @@ export class Environment {
         l.intensity = tt.def.intensity * flick * (0.6 + n * 0.6);
         l.castShadow = this.gfx.preset.torchShadows && i < 2;
       }
-    });
+    }
   }
 }
 
+type Torch = { def: LightDef; light: THREE.PointLight | null; flame: THREE.Sprite; seed: number; glow: THREE.Mesh[]; gI: UniformF };
+const byDist = (a: { d: number }, b: { d: number }) => a.d - b.d;
+const SUN_OFF = new THREE.Vector3(-40, 34, -25);
+const COL = {
+  duskSky: new THREE.Color(DUSK.sky), nightSky: new THREE.Color(NIGHT.sky),
+  duskHorizon: new THREE.Color(DUSK.horizon), nightHorizon: new THREE.Color(NIGHT.horizon),
+  duskFog: new THREE.Color(DUSK.fog), nightFog: new THREE.Color(NIGHT.fog), flash: new THREE.Color(0x8890a8),
+  duskHemiSky: new THREE.Color(DUSK.hemiSky), nightHemiSky: new THREE.Color(NIGHT.hemiSky),
+  duskHemiGround: new THREE.Color(DUSK.hemiGround), nightHemiGround: new THREE.Color(NIGHT.hemiGround),
+  duskSun: new THREE.Color(DUSK.sun), nightSun: new THREE.Color(NIGHT.sun),
+};
