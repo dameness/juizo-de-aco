@@ -210,7 +210,8 @@ export class Menu {
           <p>Chão de terra, caixas e um boneco que só se defende. Bom para treinar à vontade.</p>
           <button class="go" data-a="train">Entrar</button>
           <h3>Liça a cavalo</h3>
-          <p>Campo grande e cercado, você montado e um boneco a cavalo para treinar investida, golpe a galope e atropelo.</p>
+          <p>Campo grande e cercado, você montado e um boneco a cavalo, parado, para treinar a investida e o golpe a galope.
+          Vai com a sua classe se ela luta a cavalo; arco, besta, cajado e adaga vão de Duelista (espada longa).</p>
           <button class="go" data-a="horsetrain">Entrar na liça</button>
         </section>
         <section class="panel" data-panel="options">

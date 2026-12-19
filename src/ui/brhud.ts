@@ -186,7 +186,8 @@ export class BrHud {
     if (!this.shown) return;
     const br = sim.br!;
     const z = br.zone;
-    const alive = sim.knights.filter((k) => !k.dead).length;
+    // acabou com um vencedor: ele é o "1 de pé" mesmo que sangre até morrer depois do fim
+    const alive = Math.max(sim.knights.filter((k) => !k.dead).length, br.over && br.winner >= 0 ? 1 : 0);
     this.set('alive', this.els['br-alive'], `${alive} de pé`);
     this.set('kills', this.els['br-kills'], `${br.kills[me?.id ?? -1] ?? 0} abate${(br.kills[me?.id ?? -1] ?? 0) === 1 ? '' : 's'}`);
 
@@ -385,9 +386,12 @@ export class BrHud {
     (r.querySelector('[data-a=watch]') as HTMLElement).classList.toggle('hidden', br.over);
     r.classList.remove('hidden');
     this.resultShown = true;
+    // o resto do HUD do vale (vivos, muralha, "Assistindo", mapa) sai de baixo da tela de resultado
+    this.root.classList.add('result-on');
+    document.body.classList.add('br-result-on');
   }
 
-  hideResult() { this.els['br-result'].classList.add('hidden'); this.resultShown = false; }
+  hideResult() { this.els['br-result'].classList.add('hidden'); this.resultShown = false; this.root.classList.remove('result-on'); document.body.classList.remove('br-result-on'); }
 }
 
 /**

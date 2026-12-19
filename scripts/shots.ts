@@ -46,6 +46,8 @@ export const SCENES: Record<string, string> = {
   'junta-malha': 'scene=sandbox&shot=lineup&ox=-3.125&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-placa': 'scene=sandbox&shot=lineup&ox=-0.625&oh=1.0&od=1.8&oy=0.6&op=0.05',
   'junta-golpe': 'scene=sandbox&shot=impact&foe=duelist',
+  // liça a cavalo como o jogador entra (sem shot: o jogo roda): o boneco à frente com a marca, o painel do que fazer
+  lica: 'scene=sandbox&mounted&seed=2',
   'cav-hud': 'shot=cavalo&look=0&gait=3&seed=2&play&at=5&atk=1.2',
   'cav-golpe': 'shot=cavalo&look=2&gait=2&seed=2&dy=-0.6&od=3.6&oh=0.2&atk=0.5',
   'duelo-lanca': 'scene=duel&shot=duelo&loadout=spearman&foe=fullplate&diff=campeao&seed=3&min=4',
@@ -124,6 +126,9 @@ export const SCENES: Record<string, string> = {
   // aviso da muralha: você dentro do fogo e, no avanço, perto da borda fora da próxima zona
   'br-fogo': 'shot=br&seed=4&at=70&fogo=8',
   'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
+  // tela de resultado do BR no fim (morto, outro venceu), na janela pequena: nada do HUD do vale por baixo
+  'br-resultado-540': 'shot=br&seed=4&at=60&result=dead&vp=960x540',
+  'br-vitoria-540': 'shot=br&seed=4&at=900&zs=0.25&result&vp=960x540',
 };
 
 mkdirSync('shots', { recursive: true });
@@ -134,7 +139,9 @@ try {
     if (only && !name.includes(only)) continue;
     for (const preset of presets) {
       const t0 = Date.now();
-      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`);
+      // vp=LxA: outro tamanho de janela (ex.: 960x540, a tela pequena)
+      const vp = /(?:^|&)vp=(\d+)x(\d+)/.exec(q);
+      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined);
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;

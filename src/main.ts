@@ -33,24 +33,24 @@ import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, type Settings } from './ui/menu.ts';
 import { Hud } from './ui/hud.ts';
-import { KeyHints, BOW_TAB_RANGE } from './ui/keyhints.ts';
+import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
 import { B, BONE_COUNT } from './sim/skeleton.ts';
 import { ReplayBuffer, BONE_F } from './render/replay.ts';
 import type { Knight } from './sim/knight/knight.ts';
 import type { Sim } from './sim/sim.ts';
-import { SPELL } from './sim/data.ts';
+import { SPELL, WEAPONS } from './sim/data.ts';
 import { dummyInput, type DummyMode } from './sim/ai/dummy.ts';
 import { DIFFICULTIES, type Difficulty } from './sim/ai/duelist.ts';
 import { EXEC } from './sim/combat/execution.ts';
 import { attackLine, strikeReach } from './sim/combat/combat.ts';
 import { AudioEngine } from './audio/engine.ts';
-import { Match, LOADOUT_INFO, type MatchCfg } from './game/match.ts';
+import { Match, LOADOUT_INFO, saddleLoadout, type MatchCfg } from './game/match.ts';
 import { grabPilot } from './game/grabpilot.ts';
 import { CHAMPIONS, afterBout, championById, championDiff, currentChampion, newTourney, parseTourney, type TourneyState } from './game/tourney.ts';
 import { TourneyBanner } from './ui/tourneyui.ts';
-import { TeamHud, TEAM_NAMES } from './ui/teamhud.ts';
+import { TeamHud, TEAM_NAMES, markVisible } from './ui/teamhud.ts';
 import { NetClient } from './net/client.ts';
 import { rayPick, zoneOf, aimLabel, strikeKind, swingName, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
 import { lockPick, lockSwitch } from './ui/target.ts';
@@ -377,7 +377,7 @@ async function boot() {
       if (match.sim.br) { brhud.setWorld(w); brOverAt = -1; brWatching = false; brFinal = false; }
       teamHud.show(match.cfg.mode === 'team');
       cine.active = false; slowT = 0; slowScale = 1; redFlash = 0; punch = 0; glow = 0; endAt = -1; cineEndT = -1; restartAt = -1;
-      fxFrozen = false; bolts.length = 0; bowTrack = -1; turnLeft = 0; softId = -1;
+      fxFrozen = false; bolts.length = 0; bowTrack = -1; turnLeft = 0; softId = -1; tiltHits = tiltGallop = 0;
       window.__juizo.sim = match.sim;
       window.__juizo.match = match;
       const p = match.player;
@@ -389,6 +389,7 @@ async function boot() {
       // (a primeira lição ensina o Tab: começa solta)
       if (((scene === 'lesson' && !match.lesson?.def.unlocked) || (scene === 'duel' && !input.freeCam)) && foe) match.lockTarget = foe.id;
       lessonHud.show(!!match.lesson);
+      if (cfg.mounted && cfg.mode === 'duel' && !shot) hud.toast('A cavalo: passe ao lado dele e golpeie na passagem. De frente, ninguém alcança.', 5);
       replayBuf.clear(); endReplay(); replayDue = -1;
       lessonNext = false;
       if (auto && foe) match.lockTarget = foe.id;
@@ -441,7 +442,9 @@ async function boot() {
     ai: (params.get('ai') ?? (shot === 'impact' ? 'guard' : shot || demo ? 'idle' : 'guard')) as DummyMode | 'bot',
     near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
     testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
-    ...(mounted || params.has('mounted') || shot === 'cavalo' ? { map: 'tiltyard' as const, mounted: true, testProps: 0 } : {}),
+    // liça: boneco de cota de malha e parado (sem guarda), para o golpe a galope entrar e contar
+    ...(mounted || params.has('mounted') || shot === 'cavalo' ? { map: 'tiltyard' as const, mounted: true, testProps: 0,
+      ...(shot ? {} : { foe: params.get('foe') ?? 'mail', ai: (params.get('ai') ?? 'idle') as DummyMode | 'bot' }) } : {}),
   });
 
   const brCfg = (s: Settings, sd: number): MatchCfg => {
@@ -793,13 +796,13 @@ async function boot() {
         if (bowTrack >= 0) bowTrack = -1;
         else {
           const foes = lockCands(m.sim, p, BOW_TRACK_MAX);
-          const i = lockPick(p.pos.x, p.pos.z, input.yaw, foes);
+          const i = lockPick(p.pos.x, p.pos.z, input.yaw, foes, BOW_TRACK_MAX);
           if (i >= 0) { bowTrack = foes[i].id; bowSt.offYaw = bowSt.offPitch = 0; bowSt.setYaw = input.yaw; bowSt.setPitch = input.pitch; } else turnLeft = Math.PI;
         }
       }
       if (input.lockSwitch && bowTrack >= 0) {
         const foes = lockCands(m.sim, p, BOW_TRACK_MAX);
-        const i = lockSwitch(p.pos.x, p.pos.z, input.yaw, foes, foes.findIndex((k) => k.id === bowTrack), input.lockSwitch);
+        const i = lockSwitch(p.pos.x, p.pos.z, input.yaw, foes, foes.findIndex((k) => k.id === bowTrack), input.lockSwitch, BOW_TRACK_MAX);
         if (i >= 0) { bowTrack = foes[i].id; bowSt.offYaw = bowSt.offPitch = 0; }
         input.lockSwitch = 0;
       }
@@ -807,18 +810,20 @@ async function boot() {
         input.lockToggle = false;
         if (m.lockTarget >= 0) m.lockTarget = -1;
         else {
-          // quem está no centro da tela primeiro; sem ninguém, a câmera volta para as costas do cavaleiro
-          const foes = lockCands(m.sim, p);
-          const i = lockPick(p.pos.x, p.pos.z, input.yaw, foes);
+          // quem está no centro da tela primeiro; sem ninguém, a câmera volta para as costas do cavaleiro (montado, mais longe)
+          const range = p.mount >= 0 ? MOUNT_TAB_RANGE : 14;
+          const foes = lockCands(m.sim, p, range);
+          const i = lockPick(p.pos.x, p.pos.z, input.yaw, foes, range);
           m.lockTarget = i >= 0 ? foes[i].id : -1;
           if (i < 0) turnLeft = Math.PI;
         }
       }
       if (input.lockSwitch) {
         if (m.lockTarget >= 0) {
-          const foes = lockCands(m.sim, p);
+          const range = p.mount >= 0 ? MOUNT_TAB_RANGE : 14;
+          const foes = lockCands(m.sim, p, range);
           const cur = foes.findIndex((k) => k.id === m.lockTarget);
-          const i = lockSwitch(p.pos.x, p.pos.z, input.yaw, foes, cur, input.lockSwitch);
+          const i = lockSwitch(p.pos.x, p.pos.z, input.yaw, foes, cur, input.lockSwitch, range);
           if (i >= 0) m.lockTarget = foes[i].id;
         }
         input.lockSwitch = 0;
@@ -873,6 +878,8 @@ async function boot() {
   let bowTrack = -1;
   const bowSt: BowTrack = { offYaw: 0, offPitch: 0, setYaw: 0, setPitch: 0 };
   const BOW_TRACK_MAX = BOW_TAB_RANGE;
+  /** liça a cavalo (treino): acertos no boneco e quantos a galope (painel de orientação) */
+  let tiltHits = 0, tiltGallop = 0;
   const slow = (sec: number, scale: number) => { if (online()) return; if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; } };
   const camV = new THREE.Vector3();
   /** Reação aos eventos: tremor, câmera lenta curta, execução em câmera de cinema, raios, sangue, sons. */
@@ -881,6 +888,12 @@ async function boot() {
     const pid = match.player?.id ?? -1;
     const watch = scene === 'menu' ? -2 : pid;
     for (const e of evq) {
+      // liça a cavalo (treino): acertos no boneco, e quantos a galope
+      if (e.type === 'hit' && e.attacker === pid && !e.deflected && e.damage > 1 && scene === 'sandbox' && match.cfg.mounted) {
+        tiltHits++;
+        const mh = match.player && match.player.mount >= 0 ? match.sim.horses[match.player.mount] : null;
+        if (mh && mh.gait === 3) tiltGallop++;
+      }
       if (e.type === 'thunder') { bolts.push({ t, i: e.intensity }); continue; }
       if (e.type === 'execution') {
         // cinema só para quem executa, quem é executado ou quem já está só assistindo (morto, menu); quem está vivo
@@ -940,7 +953,7 @@ async function boot() {
     views.gore.screenScale = cine.active ? 0.35 : 1;
     views.gore.onEvents(evq, gfx.camera.position, pid, t);
     audio?.onEvents(evq, match.sim, gfx.camera.position);
-    hud.onEvents(evq, pid);
+    hud.onEvents(evq, pid, match.player);
     brhud.onEvents(evq, match.sim, pid);
     evq.length = 0;
   };
@@ -1027,7 +1040,7 @@ async function boot() {
   /** Inimigo para o painel de teclas: o travado, senão o mais perto (até 25 m; com arma de tiro, o alcance do Tab). */
   const hintFoe = (p: Knight, lock: number): Knight | null => {
     if (lock >= 0 && !match.sim.knights[lock].dead) return match.sim.knights[lock];
-    let best: Knight | null = null, bd = p.combat.ranged ? BOW_TAB_RANGE : 25;
+    let best: Knight | null = null, bd = p.combat.ranged ? BOW_TAB_RANGE : p.mount >= 0 ? MOUNT_TAB_RANGE : 25;
     for (const o of match.sim.knights) if (o !== p && !o.dead && !p.isAlly(o)) { const d = o.distanceTo(p); if (d < bd) { bd = d; best = o; } }
     return best;
   };
@@ -1403,6 +1416,21 @@ async function boot() {
         return;
       }
     }
+    // liça a cavalo (treino): painel com o que fazer e a marca sobre o boneco (no outro lado da liça ele some na névoa)
+    if (scene === 'sandbox' && m.cfg.mounted && p && !m.lesson) {
+      const foe = m.foe, wt = p.eq.weapon ? WEAPONS[p.eq.weapon.type] : null, spear = wt?.head === 'spear';
+      const swapped = saddleLoadout(m.cfg.loadout) !== m.cfg.loadout;
+      lessonHud.guide({
+        head: 'Liça a cavalo · treino livre',
+        title: 'Golpe a galope',
+        goal: 'Galope até o boneco (o losango dourado), passe ao lado dele e golpeie na passagem.',
+        keys: `W anda · Shift galopa · o mouse vira e mira · Esq ${spear ? 'estoca' : 'golpeia'}: aperte uns 4 m antes de chegar · Tab trava no boneco · Espaço empina · E desmonta parado`,
+        tip: `Arma: ${wt ? wt.name.toLowerCase() : 'nenhuma'}.${swapped ? ' A sua classe não luta a cavalo: aqui vai de Duelista.' : ''}`,
+        done: tiltHits ? `Acertos: ${tiltHits} · a galope: ${tiltGallop}` : '',
+      });
+      const hs = foe && !foe.dead && !cine.active && !hud.endVisible && !paused ? headOnScreen(foe.id) : null;
+      lessonHud.mark(hs && hs.dist > 6 && markVisible(hs.x, hs.y - 30, innerWidth, innerHeight) ? { x: hs.x, y: hs.y - 4, dist: foe!.distanceTo(p) } : null);
+    }
     // treino: boneco (ou você) morto volta em alguns segundos
     if (scene === 'sandbox' && !shot && !demo) {
       if (sim.knights.some((k) => k.dead)) { if (restartAt < 0) restartAt = t + 4; }
@@ -1657,6 +1685,17 @@ async function boot() {
       for (let i = 0; i < 20; i++) { match.step(null); match.pending.length = 0; }
     }
     if (player) { input.yaw = player.yaw + Math.PI * 0.15; input.pitch = 0.1; }
+    // result: a tela de resultado por cima (print do fim da partida)
+    if (params.has('result') && player) {
+      // result=dead: você cai no fogo um pouco antes (a tela de quem perdeu, com o placar e a muralha ainda andando)
+      if (params.get('result') === 'dead' && !player.dead) {
+        const z = sim.br!.zone.cur, dx = player.pos.x - z.x, dz = player.pos.z - z.z, d = Math.hypot(dx, dz) || 1;
+        const x = z.x + (dx / d) * (z.r + 60), zz = z.z + (dz / d) * (z.r + 60);
+        player.teleport(x, views.ground(x, zz) + 0.1, zz);
+        for (let i = 0; i < 60 * 90 && !player.dead; i++) { match.step(null); match.pending.length = 0; }
+      }
+      brhud.showResult(sim, player.id);
+    }
     if (params.get('view') === 'wall') {
       const z = sim.br!.zone.cur, who = player && !player.dead ? player : sim.knights[match.leader()] ?? player!;
       const dx = who.pos.x - z.x, dz = who.pos.z - z.z, d = Math.hypot(dx, dz) || 1;

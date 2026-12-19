@@ -74,6 +74,20 @@ describe('agarrão', () => {
     expect(ok).toBeGreaterThanOrEqual(2);
   });
 
+  it('desarme: o aviso diz a arma que saiu da mão (cajado, besta), não sempre "a espada"', async () => {
+    const { grappleToast } = await import('../src/ui/hud.ts');
+    for (const [foe, noun] of [['sorcerer', 'o cajado'], ['crossbowman', 'a besta'], ['mail', 'a espada']]) {
+      const p = await pair(0.9, foe, 2);
+      const ev = run(p, 60, grabThen(BTN.GUARD));
+      const g = grapple(ev)!;
+      expect(g.move).toBe('disarm');
+      expect(grappleToast(g.move, g.ok ? 2 : 3, g.weapon)).toContain(noun);
+      expect(grappleToast(g.move, g.ok ? 0 : 1, g.weapon)).toContain(noun);
+      p.sim.dispose();
+    }
+    expect(grappleToast('throw', 0)).toBe('Derrubou!');
+  });
+
   it('pomo no rosto atordoa e abre a execução; empurrão afasta', async () => {
     let executed = false;
     for (let seed = 1; seed <= 6 && !executed; seed++) {

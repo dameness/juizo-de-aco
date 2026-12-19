@@ -235,6 +235,9 @@ export class Horse {
     h.lean = approach(h.lean, clamp(-h.yawRate * h.speed * 0.035, -0.22, 0.22), 1.5 * DT);
     // cabeça e garupa contra os outros cavalos: segura o giro ou o passo que meteria um corpo no outro
     let mv = h.avoidHorses(h.speed);
+    // de cara com outro cavalo e quem monta ainda manda para a frente: desvia a cabeça para o lado (senão os dois
+    // ficavam focinho com focinho, cada um segurando o giro do outro, até alguém dar ré)
+    if (rider && h.state === 'stand' && target > 0.3 && mv < 0.05 && h.nearGap < HORSE.gap + 0.08) h.yieldTurn(turnRate);
     // a cápsula é um cilindro em pé no meio do corpo: sem isso a cabeça e a garupa entram no muro
     if (mv > 0.01) mv = Math.min(mv, Math.max(0, h.wallDist(1, HORSE.nose + mv * DT + 0.1) - HORSE.nose) / DT);
     else if (mv < -0.01) mv = Math.max(mv, -Math.max(0, h.wallDist(-1, HORSE.rump - mv * DT + 0.1) - HORSE.rump) / DT);
@@ -323,13 +326,42 @@ export class Horse {
     return best;
   }
 
+  /** folga até o cavalo mais perto neste passo (Infinity se nenhum perto) e de que lado ele está (+ = à esquerda) */
+  private nearGap = Infinity;
+  private nearSide = 0;
+
+  /** Bloqueado de frente por outro cavalo: gira a cabeça para longe dele (para a direita se ele está bem na frente),
+   *  no giro de parado, só se o giro não aproximar os corpos. */
+  private yieldTurn(rate: number) {
+    const h = this;
+    const dir = h.nearSide > 0.05 ? -1 : h.nearSide < -0.05 ? 1 : -1;
+    const g0 = h.gapAt(h.pos.x, h.pos.z, h.yaw);
+    const step = rate * 0.6 * DT;
+    for (const d of [dir, -dir]) {
+      const y = wrapAngle(h.yaw + d * step);
+      if (h.gapAt(h.pos.x, h.pos.z, y) >= g0 - 1e-4 && !h.turnsIntoWall(y)) { h.yaw = y; h.yawRate = d * rate * 0.6; return; }
+    }
+  }
+
+  /** Girar para `yaw` meteria o focinho ou a garupa num muro (e mais do que agora)? */
+  private turnsIntoWall(yaw: number): boolean {
+    const c1 = this.wallClear(yaw);
+    return c1 < HORSE.wallGap && c1 < this.wallClear(this.yaw) - 1e-4;
+  }
+
   /** Segura o giro deste passo e/ou encurta o passo `mv` (m/s ao longo do focinho) se meteriam o corpo no de outro
    *  cavalo. Afastar-se (ou não chegar mais perto) é sempre permitido, então dois cavalos colados conseguem sair. */
   private avoidHorses(mv: number): number {
     const h = this;
+    h.nearGap = Infinity;
     if (h.host.horses.length < 2) { h.overlap = 0; return mv; }
     const G = HORSE.gap;
     const g0 = h.gapAt(h.pos.x, h.pos.z, h.prevYaw);
+    h.nearGap = g0;
+    if (g0 < Infinity) {
+      // de que lado está o cavalo mais perto (o afastamento aponta dele para cá: o lado é o oposto)
+      h.nearSide = -(_sep.x * DM.cos(h.prevYaw) - _sep.z * DM.sin(h.prevYaw));
+    }
     h.overlap = g0 < G - 0.02 ? G - g0 : 0;
     h.sepX = _sep.x; h.sepZ = _sep.z;
     const ok = (yaw: number, m: number) => {
@@ -361,14 +393,19 @@ export class Horse {
   }
 
   /** Distância até um muro (superfície quase vertical: duas alturas batem juntas; encosta não conta) à frente
-   *  (dir 1) ou atrás (dir −1), até `max`. Infinity se livre. */
+   *  (dir 1) ou atrás (dir −1), até `max`. Infinity se livre. Olha na altura do peito (muros, casas) e na das
+   *  canelas (cercas e caixas baixas, que a altura do peito não pega: sem isso a cabeça e o peito passavam pela cerca). */
   private wallDist(dir: number, max: number, yaw = this.yaw): number {
+    return Math.min(this.wallAt(dir, max, yaw, 1.0, 1.55), this.wallAt(dir, max, yaw, 0.5, 0.8));
+  }
+
+  private wallAt(dir: number, max: number, yaw: number, y0: number, y1: number): number {
     const f = vSet(_f, DM.sin(yaw), 0, DM.cos(yaw)), ph = this.host.phys;
     vSet(_r1, f.x * dir * max, 0, f.z * dir * max);
-    const a = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + 1.0, this.pos.z), _r1);
+    const a = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + y0, this.pos.z), _r1);
     if (a < 0) return Infinity;
-    const b = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + 1.55, this.pos.z), _r1);
-    if (b < 0 || Math.abs(a - b) * max > 0.35) return Infinity;
+    const b = ph.rayStatic(vSet(_r0, this.pos.x, this.pos.y + y1, this.pos.z), _r1);
+    if (b < 0 || Math.abs(a - b) * max > 0.35 * (y1 - y0) / 0.55) return Infinity;
     return Math.min(a, b) * max;
   }
 

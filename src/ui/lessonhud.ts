@@ -20,7 +20,39 @@ export class LessonHud {
     this.el = { n: q('n'), title: q('title'), goal: q('goal'), keys: q('keys'), pips: q('pips'), tip: q('tip'), done: q('done') };
   }
 
-  show(v: boolean) { this.root.classList.toggle('hidden', !v); }
+  show(v: boolean) { this.root.classList.toggle('hidden', !v); if (!v) { this.mark(null); this.last = ''; } }
+
+  /** Painel fixo de orientação (liça a cavalo): o mesmo canto e o mesmo visual da lição, sem passos. null esconde. */
+  guide(g: { head: string; title: string; goal: string; keys: string; tip: string; done: string } | null) {
+    if (!g) { if (this.last.startsWith('guide|')) { this.last = ''; this.show(false); } return; }
+    const key = `guide|${g.head}|${g.goal}|${g.tip}|${g.done}`;
+    if (key === this.last) return;
+    this.last = key;
+    this.root.classList.remove('hidden', 'done', 'scored');
+    this.el.n.textContent = g.head;
+    this.el.title.textContent = g.title;
+    this.el.goal.textContent = g.goal;
+    this.el.keys.textContent = g.keys;
+    this.el.pips.innerHTML = '';
+    this.el.tip.textContent = g.tip;
+    this.el.done.textContent = g.done;
+  }
+
+  private markEl: HTMLElement | null = null;
+  /** Marca sobre o alvo do treino (losango dourado e a distância); null esconde. */
+  mark(at: { x: number; y: number; dist: number } | null) {
+    if (!at) { this.markEl?.classList.add('hidden'); return; }
+    if (!this.markEl) {
+      this.markEl = document.createElement('div');
+      this.markEl.className = 'ls-mark';
+      this.markEl.innerHTML = '<i></i><span></span>';
+      document.getElementById('ui')!.appendChild(this.markEl);
+    }
+    const el = this.markEl;
+    el.classList.remove('hidden');
+    el.style.transform = `translate(${at.x.toFixed(0)}px, ${at.y.toFixed(0)}px)`;
+    el.querySelector('span')!.textContent = `${Math.round(at.dist)} m`;
+  }
 
   /** `next`: segundos até a próxima lição (depois de concluída), -1 se não há próxima. */
   update(run: LessonRun | null, next: number) {

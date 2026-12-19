@@ -361,6 +361,28 @@ describe('cavalos na partida', () => {
     m.dispose();
   });
 
+  it('duelo a cavalo: quem investe bem na cara do bot não fica emperrado focinho com focinho', async () => {
+    const { Match } = await import('../src/game/match.ts');
+    const m = await Match.create({ mode: 'duel', seed: 3, loadout: 'spearman', foe: 'duelist', difficulty: 'escudeiro', ai: 'bot', map: 'tiltyard', mounted: true });
+    const p = m.player!, f = m.foe!;
+    const fr = neutralInput(p.yaw);
+    let stuck = 0, maxStuck = 0, near = 0;
+    for (let i = 0; i < 60 * 30 && !m.result; i++) {
+      // jogador novato: mira o bot, segura W e clica quando está perto
+      const dx = f.pos.x - p.pos.x, dz = f.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+      fr.yaw = Math.atan2(dx, dz); fr.moveZ = 1; fr.moveX = 0; fr.buttons = BTN.JOG | (d > 10 ? BTN.SPRINT : 0) | (i % 20 === 0 && d < 4 ? BTN.ATTACK : 0);
+      m.step({ ...fr });
+      m.pending.length = 0;
+      const hp = m.sim.horses[p.mount], hf = m.sim.horses[f.mount];
+      if (d < 4) near++;
+      if (d < 4 && hp && hf && Math.abs(hp.speed) < 1 && Math.abs(hf.speed) < 1) maxStuck = Math.max(maxStuck, ++stuck); else stuck = 0;
+    }
+    expect(near).toBeGreaterThan(0); // chegaram a se cruzar
+    // antes: 8,5 s parados cara a cara; agora desviam e passam
+    expect(maxStuck / 60).toBeLessThan(2);
+    m.dispose();
+  });
+
   it('treino na liça: você e o boneco montados, sem bot', async () => {
     const { Match } = await import('../src/game/match.ts');
     const m = await Match.create({ mode: 'sandbox', seed: 6, loadout: 'duelist', foe: 'duelist', difficulty: 'cavaleiro', ai: 'guard', map: 'tiltyard', mounted: true, testProps: 0 });
@@ -368,6 +390,52 @@ describe('cavalos na partida', () => {
     expect(m.player!.mount).toBeGreaterThanOrEqual(0);
     for (let i = 0; i < 120; i++) m.step(neutralInput(m.player!.yaw));
     expect(m.player!.mount).toBeGreaterThanOrEqual(0);
+    m.dispose();
+  });
+});
+
+describe('cavalo e cerca', () => {
+  it('a galope contra a paliçada baixa da liça: a cabeça e o peito param na cerca, não passam por ela', async () => {
+    const { tiltyardWorld } = await import('../src/sim/world/arenas.ts');
+    for (const ang of [0, 0.5, 1.0]) {
+      const sim = await Sim.create({ seed: 1, mode: 'sandbox', world: tiltyardWorld() });
+      // a cerca de x = −60 (tábuas de 0,16 m, 1,1 m de altura): vai para −x, de frente e de viés
+      const yaw = -Math.PI / 2 + ang;
+      const k = sim.addKnight({ x: -48, y: 0, z: -1.5 }, yaw, 'duelist', 'A');
+      const h = sim.addHorse({ x: -48, y: 0, z: 0 }, yaw);
+      sim.mountHorse(k, h);
+      const ik = neutralInput(yaw);
+      run(sim, [ik], 40);
+      let nose = 0;
+      run(sim, [ik], 60 * 5, () => {
+        ik.moveZ = 1; ik.buttons = BTN.JOG | BTN.SPRINT;
+        nose = Math.min(nose, h.pos.x + Math.sin(h.yaw) * HORSE.nose);
+      });
+      // antes o focinho entrava 0,6 m além da cerca (só o meio do corpo batia nela)
+      expect(nose, `viés ${ang}`).toBeGreaterThan(-60 + 0.08 - 0.05);
+      sim.dispose();
+    }
+  });
+});
+
+describe('liça a cavalo (treino)', () => {
+  it('o boneco fica à sua frente, a ~26 m (visível da sela); arco, besta, cajado e adaga vão de Duelista', async () => {
+    const { Match, saddleLoadout, TILT_DUMMY_DIST } = await import('../src/game/match.ts');
+    expect(saddleLoadout('gambeson')).toBe('duelist');
+    expect(saddleLoadout('archer')).toBe('duelist');
+    expect(saddleLoadout('crossbowman')).toBe('duelist');
+    expect(saddleLoadout('sorcerer')).toBe('duelist');
+    expect(saddleLoadout('spearman')).toBe('spearman');
+    expect(saddleLoadout('maceman')).toBe('maceman');
+    const m = await Match.create({ mode: 'sandbox', seed: 6, loadout: 'gambeson', foe: 'mail', difficulty: 'cavaleiro', ai: 'idle', map: 'tiltyard', mounted: true, testProps: 0 });
+    const p = m.player!, f = m.foe!;
+    expect(p.eq.weapon?.type).toBe('longsword');
+    expect(p.distanceTo(f)).toBeGreaterThan(TILT_DUMMY_DIST - 1);
+    expect(p.distanceTo(f)).toBeLessThan(TILT_DUMMY_DIST + 1);
+    // de frente: o boneco está no rumo para onde você olha ao entrar
+    const dx = f.pos.x - p.pos.x, dz = f.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+    expect((dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)) / d).toBeGreaterThan(0.95);
+    expect(p.mount).toBeGreaterThanOrEqual(0); expect(f.mount).toBeGreaterThanOrEqual(0);
     m.dispose();
   });
 });
@@ -419,9 +487,10 @@ describe('cavalos não se atravessam', () => {
     });
     expect(minGap).toBeGreaterThan(0.45);
     expect(minNose).toBeGreaterThan(0.45);
-    // chegaram perto (não ficaram parados longe) e não atravessaram um o outro
-    expect(hb.pos.z - ha.pos.z).toBeGreaterThan(1.5);
-    expect(hb.pos.z - ha.pos.z).toBeLessThan(4);
+    // de cara, cada um desvia a cabeça para a direita e os dois passam um pelo outro (sem atravessar: a folga acima);
+    // antes ficavam focinho com focinho até alguém dar ré
+    expect(hb.pos.z).toBeLessThan(ha.pos.z);
+    expect(Math.abs(hb.pos.x - ha.pos.x)).toBeGreaterThan(0.9);
     sim.dispose();
   });
 
