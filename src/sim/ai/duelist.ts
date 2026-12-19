@@ -113,6 +113,8 @@ export class DuelBot {
   private circleUntil = 0;
   private wobble = 0;
   private gripCd = 0;
+  /** a pé contra montado: próximo golpe a partir deste tick */
+  private mountedAt = 0;
   private interactCd = 0;
   /** agarrão: quando escolher a técnica (segurando), próximo aperto de luta (preso), esquiva do agarrão visto */
   private holdAt = -1;
@@ -258,6 +260,21 @@ export class DuelBot {
       if (this.defend(out, s, dist, theirReach, yawTo)) return out;
     } else if (this.defense !== 'none') {
       this.defense = 'none'; this.pressTick = -1;
+    }
+
+    // ---------------- a pé contra quem está montado
+    // as técnicas (calibradas a 1,2–1,8 m de quem está a pé) nunca cabiam com o cavalo no meio: o bot rodeava um cavalo
+    // andando devagar sem golpear nunca. Chega colado ao flanco e golpeia alto (cavaleiro ou cavalo, o que vier na frente).
+    if (target.mount >= 0 && k.mount < 0 && !c.ranged) {
+      out.pitch = 0.35;
+      const w = k.eq.weapon;
+      const myReach = w ? 0.75 + WEAPONS[w.type].bladeLength * 0.95 : 1.1;
+      if (c.act === 'none' && dist < myReach + 0.8 && k.stamina > 14 && this.tick >= this.mountedAt) {
+        out.buttons |= BTN.ATTACK;
+        this.mountedAt = this.tick + Math.round(this.rng.range(0.45, 1.1) * (0.7 + this.diff.error) * (this.diff.pace ?? 1) / DT);
+      }
+      this.move(out, dist, 1.2, yawTo, 0.1);
+      return out;
     }
 
     // ---------------- ataque
