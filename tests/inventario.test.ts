@@ -5,7 +5,7 @@ import { Match, type MatchCfg } from '../src/game/match.ts';
 import { BrBot } from '../src/sim/ai/brbot.ts';
 import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
 import { makeArmor, makeWeapon, type Item } from '../src/sim/knight/equipment.ts';
-import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN, R_ARROWS_FULL,
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN, R_ARROWS_FULL,
   R_BAG_FULL, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, packInv, unpackInv } from '../src/sim/br/inv.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { v3 } from '../src/sim/math.ts';
@@ -191,11 +191,9 @@ describe('inventário do battle royale', () => {
     f.inv = packInv(OP_MOVE, L_CONT, L_BAG + 3, 2); f.invItem = spare.uid; m.step(f);
     expect(p.eq.bag[3]).toBe(spare);
     expect(v.eq.bag[0]).toBeNull();
-    // flechas sem arco: o automático pula; arrastar para a aljava leva
+    // flechas sem arco: o automático também leva para a aljava
     const arrows = items.find((i) => i.kind === 'arrows')!;
     f.inv = packInv(OP_MOVE, L_CONT, L_AUTO, 3); f.invItem = arrows.uid; m.step(f);
-    expect(p.eq.arrows).toBe(0);
-    f.inv = packInv(OP_MOVE, L_CONT, L_ARROWS, 0); f.invItem = arrows.uid; m.step(f);
     expect(p.eq.arrows).toBe(9);
     m.dispose();
   }, 60_000);
@@ -335,34 +333,31 @@ describe('inventário: peso da bolsa, munição sem arma, recusas', () => {
     sim.dispose();
   }, 60_000);
 
-  it('flechas sem arco: o automático e o E no chão pulam ("sem arco"); arrastar leva; com a besta na bolsa o automático pega os virotes', async () => {
+  it('flechas sem arco: o automático e o E pegam mesmo assim (aviso "sem arco"); os bots não escolhem; com a besta na bolsa o automático pega os virotes', async () => {
     const { br, p, c, act, press, step, m, sim } = await atChest(32);
     const q = { kind: 'arrows' as const, uid: br.newUid(), n: 12 }, bolts = { kind: 'bolts' as const, uid: br.newUid(), n: 6 };
     c.items = [q, bolts];
     expect(p.eq.swords.some((w) => w?.type === 'bow')).toBe(false);
-    expect(autoDest(p, q, L_CONT)).toBe(-R_NO_BOW);
-    expect(autoDest(p, bolts, L_CONT)).toBe(-R_NO_XBOW);
+    expect(autoDest(p, q, L_CONT)).toBe(L_ARROWS);
+    expect(autoDest(p, bolts, L_CONT)).toBe(L_BOLTS);
     expect(planTake(p, [q, bolts]).items).toHaveLength(0);
-    // E num feixe de flechas no chão: não pega, o aviso diz por quê
+    // E num feixe de flechas no chão: pega, o aviso diz que falta o arco
     const g = { kind: 'arrows' as const, uid: br.newUid(), n: 5 };
     br.ground.push({ uid: g.uid, item: g, pos: { x: p.pos.x + Math.sin(p.yaw) * 0.6, y: p.pos.y, z: p.pos.z + Math.cos(p.yaw) * 0.6 }, yaw: 0, born: 0 });
     c.pos.y -= 50; // o baú fora do caminho do E
     expect(br.hint(p)?.label).toMatch(/sem arco/);
-    expect(br.hint(p)?.useful).toBe(false);
-    sim.events.length = 0;
-    expect(br.interact(p)).toBe(false);
-    expect(sim.events.some((e) => e.type === 'invFail' && e.knight === p.id && e.reason === R_NO_BOW)).toBe(true);
-    expect(br.ground.some((x) => x.uid === g.uid)).toBe(true);
+    expect(br.hint(p)?.useful).toBe(true);
+    const before = p.eq.arrows;
+    expect(br.interact(p)).toBe(true);
+    expect(p.eq.arrows).toBe(before + 5);
+    expect(br.ground.some((x) => x.uid === g.uid)).toBe(false);
     c.pos.y += 50;
-    br.ground.splice(br.ground.findIndex((x) => x.uid === g.uid), 1);
-    step(5);
+    step(90); // o gesto de pegar do chão termina antes do E no baú
     press(BTN.INTERACT);
     expect(br.panel(p)?.container).toBe(c.id);
     act(OP_MOVE, L_CONT, L_AUTO, q.uid);
-    expect(p.eq.arrows).toBe(0);
-    act(OP_MOVE, L_CONT, L_ARROWS, q.uid);
-    expect(p.eq.arrows).toBe(12);
-    // arco na bolsa: as flechas servem, o automático pega
+    expect(p.eq.arrows).toBe(17);
+    // besta na bolsa: o automático pega os virotes
     p.eq.bag[0] = makeWeapon('crossbow');
     act(OP_MOVE, L_CONT, L_AUTO, bolts.uid);
     expect(p.eq.bolts).toBe(6);

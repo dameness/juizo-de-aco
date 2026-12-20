@@ -302,16 +302,17 @@ export function freeBag(e: Equipment): number {
 /**
  * Para onde vai o item com o destino automático (duplo clique, botão direito, E no chão, bots). Negativo = não vai, e o
  * valor é o motivo (-R_*, de inv.ts).
- * Do chão ou de um baú: munição e bandagens enchem o que falta (munição só com a arma dela, no cinto ou na bolsa: sem
- * ela, só arrastando); armadura e arma vestem/empunham se a vaga está livre ou se for melhor (a velha volta para onde a
+ * Do chão ou de um baú: munição e bandagens enchem o que falta (munição mesmo sem a arma dela); armadura e arma vestem/empunham se a vaga está livre ou se for melhor (a velha volta para onde a
  * nova estava); pior vai para a bolsa; bolsa cheia troca mesmo assim.
  * Da bolsa: veste/empunha (a de antes volta para a bolsa). Do corpo: guarda na bolsa.
  */
 export function autoDest(k: Knight, it: Item, src: number): number {
   const e = k.eq;
   if (it.kind === 'bandage') return isOwnLoc(src) ? -R_FIT : e.bandages >= LOOT.maxBandages ? -R_BANDAGES_FULL : L_BANDAGE;
-  if (it.kind === 'arrows') return isOwnLoc(src) ? -R_FIT : !ammoUsable(e, 'arrows') ? -R_NO_BOW : e.arrows >= ARROW.max ? -R_ARROWS_FULL : L_ARROWS;
-  if (it.kind === 'bolts') return isOwnLoc(src) ? -R_FIT : !ammoUsable(e, 'bolts') ? -R_NO_XBOW : e.bolts >= BOLT.max ? -R_BOLTS_FULL : L_BOLTS;
+  // munição sem a arma dela também vai (o jogador pediu: pegar com o botão direito/E/duplo clique); os bots não a
+  // escolhem (planTake só leva munição com a arma)
+  if (it.kind === 'arrows') return isOwnLoc(src) ? -R_FIT : e.arrows >= ARROW.max ? -R_ARROWS_FULL : L_ARROWS;
+  if (it.kind === 'bolts') return isOwnLoc(src) ? -R_FIT : e.bolts >= BOLT.max ? -R_BOLTS_FULL : L_BOLTS;
   const bag = freeBag(e);
   if (isOwnLoc(src) && !isBagLoc(src)) return bag >= 0 ? bag : -R_BAG_FULL; // tirar do corpo: para a bolsa
   const fromBag = isBagLoc(src);

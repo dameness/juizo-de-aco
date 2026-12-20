@@ -384,7 +384,7 @@ function tipHtml(it: Item, src: number, me: Knight): string {
     const arrows = it.kind === 'arrows';
     name = arrows ? `${it.n} flechas` : `${it.n} virotes`;
     lines.push(`Você tem ${arrows ? e.arrows : e.bolts} de ${arrows ? ARROW.max : BOLT.max}`);
-    if (!ammoUsable(e, it.kind)) lines.push(`<b class="it-w">Sem ${arrows ? 'arco' : 'besta'}: o pegar automático pula; arraste para levar</b>`);
+    if (!ammoUsable(e, it.kind)) lines.push(`<b class="it-w">Sem ${arrows ? 'arco' : 'besta'}: dá para levar, mas só serve com ${arrows ? 'um arco' : 'uma besta'}</b>`);
   }
   if (isBagLoc(src) && itemMass(it) > 0) lines.push(`Na bolsa pesa ${kg(itemMass(it) * LOOT.bagLoad)} (${pct(LOOT.bagLoad)})`);
   const cmp = isOwnLoc(src) && !isBagLoc(src) ? 0 : compareItem(me, it);

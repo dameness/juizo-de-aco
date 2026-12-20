@@ -6,7 +6,7 @@ import { v3, vCopy, type V3 } from '../math.ts';
 import { BTN, STANCE_SHIFT, type InputFrame } from '../input.ts';
 import { Rng } from '../rng.ts';
 import { B, type Region } from '../skeleton.ts';
-import type { ArmorItem, Item, WeaponItem } from '../knight/equipment.ts';
+import { ammoUsable, type ArmorItem, type Item, type WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
@@ -316,12 +316,12 @@ export class BattleRoyale {
     const dst = autoDest(k, g, L_GROUND);
     let label = `Pegar ${itemName(g)}`;
     const old = dst >= 0 ? this.ownAt(k, dst) : null;
-    if (dst === -R_NO_BOW) label += ' (sem arco)';
-    else if (dst === -R_NO_XBOW) label += ' (sem besta)';
-    else if (dst < 0) label += ' (cheio)';
+    if (dst < 0) label += ' (cheio)';
+    else if (g.kind === 'arrows' && !ammoUsable(k.eq, 'arrows')) label += ' (sem arco)';
+    else if (g.kind === 'bolts' && !ammoUsable(k.eq, 'bolts')) label += ' (sem besta)';
     else if (isBagLoc(dst)) label += ' (bolsa)';
     else if (old) label += ` (larga ${itemName(old)})`;
-    return { kind: f.t.kind === 'prop' ? 'prop' : 'ground', id: f.t.id, label, useful: dst >= 0 && planTake(k, [g]).items.length > 0 };
+    return { kind: f.t.kind === 'prop' ? 'prop' : 'ground', id: f.t.id, label, useful: dst >= 0 && (g.kind === 'arrows' || g.kind === 'bolts' || planTake(k, [g]).items.length > 0) };
   }
 
   /** E sem execução: abre o baú/cadáver no painel, ou pega direto o item do chão. */
