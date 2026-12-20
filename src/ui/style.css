@@ -643,7 +643,7 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 #invpanel .flash { animation: invflash 0.65s ease-out; }
 @keyframes invflash { 0%, 35% { border-color: #e0533e; background: rgba(200,50,30,0.32); box-shadow: inset 0 0 14px rgba(230,70,40,0.45); } 100% { } }
 /* munição sem a arma dela, peso */
-#invpanel .it.nouse .it-i, #invpanel .it.nouse .it-n { opacity: 0.6; }
+#invpanel .it.nouse .it-ic, #invpanel .it.nouse .it-n { opacity: 0.6; }
 #invpanel .it-w { font-weight: 400; font-style: italic; color: #e08a6a; }
 #invpanel .stack .it-n .it-w { font-size: 12.5px; margin-left: 4px; }
 #invpanel .inv-weight { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 3px 4px; font-size: 13.5px; color: var(--dim);
@@ -676,9 +676,39 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
 }
 .br-prompt .br-inv-k { font-style: normal; font-size: 14px; color: var(--dim); margin-left: 10px; }
 
-/* ícones dos itens (SVG em linha, na cor do texto) */
-#invpanel .it:not(.stack .it) { display: grid; grid-template-columns: 30px 1fr; column-gap: 8px; align-items: center; }
+/* ícones dos itens: foto do atlas (malha do jogo em 3/4) numa moldura escura; o desenho em linha fica de reserva */
+#invpanel .it:not(.stack .it) { display: grid; grid-template-columns: var(--ic, 52px) 1fr; column-gap: 9px; align-items: center; }
 #invpanel .it-t { min-width: 0; display: flex; flex-direction: column; }
+.it-ic { position: relative; display: block; width: var(--ic, 52px); height: var(--ic, 52px); flex: none; border-radius: 3px;
+  background: radial-gradient(circle at 50% 38%, rgba(255,232,196,0.1), rgba(255,232,196,0.02) 55%, rgba(0,0,0,0.35) 100%), rgba(10,8,7,0.55);
+  box-shadow: inset 0 0 0 1px rgba(184,149,90,0.2), inset 0 1px 0 rgba(255,240,220,0.06), inset 0 -8px 14px rgba(0,0,0,0.35); }
+.it-ic::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+.it-photos .it-ic.has-photo::after { background: var(--it-atlas) no-repeat; background-size: calc(var(--it-cols) * 100%) calc(var(--it-rows) * 100%);
+  background-position: calc(var(--ix) / (var(--it-cols) - 1) * 100%) calc(var(--iy) / (var(--it-rows) - 1) * 100%);
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,0.75)); }
+.it-photos .it-ic.has-photo .it-i { display: none; }
+.it-ic .it-i { position: absolute; inset: 0; margin: auto; width: 70%; height: 70%; }
+/* qualidade: moldura (fina: ouro com brilho; enferrujada: ferrugem); gasta: a foto apaga, quebrada: mais ainda */
+.it-ic.q-fine { box-shadow: inset 0 0 0 1px rgba(230,196,110,0.55), inset 0 0 12px rgba(230,190,100,0.16), inset 0 -8px 14px rgba(0,0,0,0.3); }
+.it-ic.q-rusty { box-shadow: inset 0 0 0 1px rgba(140,82,48,0.5), inset 0 1px 0 rgba(255,240,220,0.04), inset 0 -8px 14px rgba(0,0,0,0.35); }
+.it-photos .it-ic.worn::after { filter: drop-shadow(0 2px 2px rgba(0,0,0,0.75)) saturate(0.55) brightness(0.72); }
+.it-photos .it-ic.broken::after { filter: grayscale(1) brightness(0.5); }
+.it-ic.worn { box-shadow: inset 0 0 0 1px rgba(160,70,50,0.45), inset 0 -8px 14px rgba(0,0,0,0.35); }
+.it-ic.broken { box-shadow: inset 0 0 0 1px rgba(190,60,40,0.6), inset 0 -8px 14px rgba(0,0,0,0.35); }
+/* pilhas (munição e cura): ícone menor na linha */
+#invpanel .stack .it { align-items: center; gap: 8px; }
+#invpanel .stack .it-n { flex: 1; }
+.it-ic.small { --ic: 34px; }
+#invpanel .stack .it-ic.small { width: 34px; height: 34px; }
+/* vagas estreitas (bolsa, armadura, armas): foto em cima, nome embaixo em toda a largura (o resto vai na dica) */
+#invpanel .slot .it:not(.stack .it) { --ic: 50px; grid-template-columns: 1fr; justify-items: center; row-gap: 3px; padding: 5px 5px 7px; text-align: center; }
+#invpanel .slot .it-t { width: 100%; align-items: center; }
+#invpanel .slot .it-n { font-size: 14px; }
+#invpanel .slot .it-s { display: none; }
+#invpanel .slot .cmp { margin-left: 4px; }
+/* vaga vazia do equipamento: o contorno da peça bem apagado */
+#invpanel .slot-e .it-i { display: block; width: 34px; height: 34px; margin: 0 auto; opacity: 0.16; }
+.inv-ghost { display: grid; grid-template-columns: 52px auto; column-gap: 9px; align-items: center; }
 .it-i { width: 28px; height: 28px; fill: none; stroke: #d8c8a6; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.92; }
 .it-i .f { fill: rgba(216,200,166,0.16); }
 .it-i .thin { stroke-width: 0.9; opacity: 0.8; }
@@ -690,7 +720,9 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
 .it-i .cross { stroke: #b03a2e; stroke-width: 2; }
 #invpanel .it.weapon.fine .it-i { stroke: #f0d48a; }
 #invpanel .it.weapon.rusty .it-i { stroke: #a98f78; }
-#invpanel .stack .it .it-i { width: 22px; height: 22px; margin-right: 6px; flex: none; }
-#invpanel .stack .it { align-items: center; }
-#invpanel .stack .it .it-n { flex: 1; }
-.inv-ghost .it-i { width: 22px; height: 22px; }
+@media (max-height: 640px) {
+  #invpanel .it:not(.stack .it) { --ic: 44px; }
+  #invpanel .slot .it:not(.stack .it) { --ic: 42px; padding: 3px 4px 6px; }
+  #invpanel .slot .it-n { font-size: 13px; }
+  #invpanel .stack .it-ic.small { width: 28px; height: 28px; }
+}

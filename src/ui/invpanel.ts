@@ -2,7 +2,7 @@
 // alcance ("Proximidades"); no meio a bolsa, a munição e as bandagens; à direita o que você veste e empunha.
 // Arrastar entre as colunas (ou duplo clique / botão direito) vira uma ação de inventário na entrada do jogador: a sim
 // valida e aplica no passo seguinte. O painel só lê a sim; aberto ou fechado é o que a sim diz.
-import { itemIcon, stackIcon } from './itemicons.ts';
+import { itemIcon, slotGhost, stackIcon } from './itemicons.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import { ammoUsable, itemMass, type ArmorItem, type Item, type WeaponItem } from '../sim/knight/equipment.ts';
@@ -297,7 +297,7 @@ export class InvPanel {
     const arrow = cmp > 0 ? '<b class="cmp up" title="Melhor que o seu">▲</b>' : cmp < 0 ? '<b class="cmp down" title="Pior que o seu">▼</b>' : '';
     const name = it.kind === 'arrows' ? `Flechas (${it.n})` : it.kind === 'bolts' ? `Virotes (${it.n})` : itemName(it);
     const fl = this.flash, hot = fl && fl.loc < 0 && fl.src === src && fl.uid === it.uid;
-    return `<div class="it ${it.kind} ${q} ${cls}${warn ? ' nouse' : ''}${hot ? ' flash' : ''}" data-src="${src}" data-uid="${it.uid}">${itemIcon(it)}<div class="it-t">`
+    return `<div class="it ${it.kind} ${q} ${cls}${warn ? ' nouse' : ''}${hot ? ' flash' : ''}" data-src="${src}" data-uid="${it.uid}">${itemIcon(it, bar >= 0 ? bar : 1)}<div class="it-t">`
       + `<span class="it-n">${esc(name)}${arrow}</span><span class="it-s">${esc(sub)}${warn ? ` · <b class="it-w">${warn}</b>` : ''}</span>`
       + (bar >= 0 ? `<i class="it-bar"><i style="width:${Math.round(bar * 100)}%"></i></i>` : '') + '</div></div>';
   }
@@ -308,7 +308,7 @@ export class InvPanel {
     const fl = this.flash, hot = fl && (fl.loc === loc || (fl.bag && isBagLoc(loc)));
     return `<div class="slot${area ? ` s-${area}` : ''}${active ? ' on' : ''}${it ? '' : ' empty'}${hot ? ' flash' : ''}" data-drop="${loc}">`
       + (label ? `<em>${label}${active ? '<i>na mão</i>' : ''}</em>` : '')
-      + (it ? this.card(it, loc, me) : '<span class="slot-e">—</span>') + '</div>';
+      + (it ? this.card(it, loc, me) : `<span class="slot-e">${slotGhost(area) || '—'}</span>`) + '</div>';
   }
 
   private stack(loc: number, name: string, n: number, max: number, kind: string, warn = ''): string {

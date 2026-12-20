@@ -16,6 +16,7 @@
     "assets:fetch": "node scripts/assets-fetch.ts",
     "shots": "node scripts/gen-textures.ts && node scripts/shots.ts",
     "bench": "node scripts/gen-textures.ts && node scripts/bench.ts",
+    "icones": "node scripts/gen-textures.ts && node scripts/icones.ts",
     "video": "node scripts/video.ts",
     "sons": "node scripts/sons.ts",
     "duelos": "node scripts/duelos.ts",

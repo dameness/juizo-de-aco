@@ -1,7 +1,50 @@
-// Ícones dos itens do inventário (SVG em linha, traço na cor do texto): um por arma, por peça de armadura e por
-// munição/cura. Desenhados à mão em 32×32, em diagonal como num inventário de RPG.
+// Ícones dos itens do inventário. A foto vem do atlas public/icons/itens.webp (as malhas e materiais do jogo desenhadas
+// em 3/4 por `npm run icones`, ver render/iconbake.ts); até o atlas carregar, ou se ele faltar, fica o desenho em
+// linha (SVG 32×32, na cor do texto) que vai dentro do mesmo elemento.
 import type { Item } from '../sim/knight/equipment.ts';
 import { PIECES } from '../sim/data.ts';
+import atlas from './iconatlas.json';
+
+const CELL_OF = new Map(atlas.keys.map((k, i) => [k, i] as const));
+const ATLAS_URL = `${import.meta.env.BASE_URL}icons/itens.webp`;
+
+/** a imagem decodificada fica guardada (o navegador não a joga fora enquanto há referência) */
+let atlasImg: HTMLImageElement | null = null;
+
+/** Carrega o atlas já na abertura do jogo (~70 KB): quando o painel abre a imagem está decodificada e pronta. */
+function preload() {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = ATLAS_URL;
+  img.decode().then(() => {
+    const r = document.documentElement;
+    r.style.setProperty('--it-atlas', `url("${ATLAS_URL}")`);
+    r.style.setProperty('--it-cols', String(atlas.cols));
+    r.style.setProperty('--it-rows', String(atlas.rows));
+    r.classList.add('it-photos');
+    atlasImg = img;
+  }, () => { /* sem atlas: ficam os desenhos */ });
+}
+preload();
+
+/** Chave da foto no atlas (arma por tipo e qualidade; a enferrujada sem foto própria usa a comum). */
+function photoKey(it: Item): string | null {
+  if (it.kind === 'weapon') {
+    const k = `w:${it.type}:${it.quality}`;
+    return CELL_OF.has(k) ? k : `w:${it.type}:common`;
+  }
+  if (it.kind === 'armor') return `a:${it.piece}`;
+  return `o:${it.kind}`;
+}
+
+/** Elemento do ícone: a foto do atlas por fundo (posição pela célula) com o desenho dentro, de reserva. */
+function frame(key: string | null, svg: string, cls: string): string {
+  const i = key ? CELL_OF.get(key) : undefined;
+  if (i === undefined) return `<span class="it-ic${cls}">${svg}</span>`;
+  const x = i % atlas.cols, y = Math.floor(i / atlas.cols);
+  return `<span class="it-ic has-photo${cls}" style="--ix:${x};--iy:${y}">${svg}</span>`;
+}
 
 const S = (body: string) => `<svg class="it-i" viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
 // lâmina em diagonal (de baixo-esquerda para cima-direita), com guarda e punho; `len` 0..1 e `w` largura
@@ -49,11 +92,28 @@ const OTHER: Record<string, string> = {
   bandage: S('<rect x="6" y="9" width="20" height="14" rx="7" class="f"/><path d="M13 12 L13 20 M9 16 L17 16" class="cross"/><path d="M20 9 L20 23" class="cut"/>'),
 };
 
-/** Ícone SVG do item (string HTML). */
-export function itemIcon(it: Item): string {
+/** Desenho em linha do item (reserva da foto). */
+export function itemSvg(it: Item): string {
   if (it.kind === 'weapon') return WEAPON[it.type] ?? WEAPON.arming;
   if (it.kind === 'armor') return ARMOR_PIECE[it.piece] ?? ARMOR_SLOT[PIECES[it.piece]?.slot] ?? ARMOR_SLOT.chest;
   return OTHER[it.kind] ?? '';
 }
+
+/**
+ * Ícone do item (string HTML): a foto com moldura discreta. `wear` (0..1, quanto ainda aguenta) apaga a foto quando a
+ * peça está gasta; a qualidade da arma pinta a moldura (fina dourada, enferrujada cor de ferrugem).
+ */
+export function itemIcon(it: Item, wear = 1): string {
+  let cls = it.kind === 'weapon' ? ` q-${it.quality}` : '';
+  if (wear < 0.34) cls += wear <= 0.01 ? ' broken' : ' worn';
+  return frame(photoKey(it), itemSvg(it), cls);
+}
 /** Ícone por tipo de pilha (flechas, virotes, bandagens). */
-export function stackIcon(kind: string): string { return OTHER[kind] ?? ''; }
+export function stackIcon(kind: string): string { return frame(`o:${kind}`, OTHER[kind] ?? '', ' small'); }
+/** Desenho apagado de uma vaga vazia do equipamento (elmo, peitoral, braços, manoplas, pernas, armas). */
+export function slotGhost(area: string): string {
+  if (area in ARMOR_SLOT) return ARMOR_SLOT[area];
+  if (area === 'w0' || area === 'w1') return WEAPON.arming;
+  if (area === 'dagger') return WEAPON.dagger;
+  return '';
+}

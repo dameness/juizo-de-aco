@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Fotos dos itens</title></head>
+<body style="background:#111">
+<script type="module">
+  import { bakeIcons } from '/src/render/iconbake.ts';
+  window.__icons = null;
+  bakeIcons().then((r) => { window.__icons = r; }, (e) => { window.__icons = { error: String(e && e.stack || e) }; });
+</script>
+</body></html>

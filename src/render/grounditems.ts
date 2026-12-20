@@ -19,6 +19,20 @@ const pieceCache = new Map<string, [MatId, THREE.BufferGeometry][]>();
 function pieceGeometries(piece: string): [MatId, THREE.BufferGeometry][] {
   const hit = pieceCache.get(piece);
   if (hit) return hit;
+  const out = wornPieceGeometries(piece);
+  const box3 = new THREE.Box3();
+  // deita a peça (de costas no chão), centrada, com o fundo em y = 0
+  box3.makeEmpty();
+  for (const [, g] of out) { g.rotateX(-Math.PI / 2); g.computeBoundingBox(); box3.union(g.boundingBox!); }
+  const c = new THREE.Vector3();
+  box3.getCenter(c);
+  for (const [, g] of out) { g.translate(-c.x, -box3.min.y + 0.005, -c.z); g.computeBoundingSphere(); }
+  pieceCache.set(piece, out);
+  return out;
+}
+
+/** A peça como vestida (de pé, no lugar do corpo em repouso), geometrias novas a cada chamada (sem cache). */
+export function wornPieceGeometries(piece: string): [MatId, THREE.BufferGeometry][] {
   const slot = PIECES[piece].slot;
   const look = lookFor(0);
   const a = new Equipment(), b = new Equipment();
@@ -29,7 +43,6 @@ function pieceGeometries(piece: string): [MatId, THREE.BufferGeometry][] {
   const ga = buildKnightModel(a, look).geometries(), gb = buildKnightModel(b, look).geometries();
   const key = (p: ArrayLike<number>, i: number) => `${Math.round(p[i] * 1e4)},${Math.round(p[i + 1] * 1e4)},${Math.round(p[i + 2] * 1e4)}`;
   const out: [MatId, THREE.BufferGeometry][] = [];
-  const box3 = new THREE.Box3();
   for (const [mat, geo] of ga) {
     const base = new Set<string>();
     const other = gb.get(mat);
@@ -57,23 +70,16 @@ function pieceGeometries(piece: string): [MatId, THREE.BufferGeometry][] {
     out.push([mat, g]);
   }
   for (const g of gb.values()) g.dispose();
-  // deita a peça (de costas no chão), centrada, com o fundo em y = 0
-  box3.makeEmpty();
-  for (const [, g] of out) { g.rotateX(-Math.PI / 2); g.computeBoundingBox(); box3.union(g.boundingBox!); }
-  const c = new THREE.Vector3();
-  box3.getCenter(c);
-  for (const [, g] of out) { g.translate(-c.x, -box3.min.y + 0.005, -c.z); g.computeBoundingSphere(); }
-  pieceCache.set(piece, out);
   return out;
 }
 
 /** Feixe simples (aljava, virotes, bandagem) feito com as peças do modelo (cor por vértice, mesmos materiais). */
 const bundleCache = new Map<string, [MatId, THREE.BufferGeometry][]>();
-function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, THREE.BufferGeometry][] {
+export function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, THREE.BufferGeometry][] {
   const hit = bundleCache.get(kind);
   if (hit) return hit;
   const parts: [MatId, Geo, number][] = [];
-  const R = Math.PI / 2;
+  const R = 90; // graus (transform/cylinder giram em graus)
   if (kind === 'arrows') {
     // aljava de couro deitada, hastes e penas saindo pela boca
     parts.push(['leather', cylinder(0.055, 0.07, 0.55, 10, [0, 0.07, 0], [0, 0, R]), 0x4a3020]);
@@ -94,7 +100,7 @@ function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, THREE.B
   } else {
     // rolo de linho
     parts.push(['cloth', cylinder(0.045, 0.045, 0.11, 12, [0, 0.045, 0], [R, 0, 0]), 0xe2dccc]);
-    parts.push(['cloth', box(0.1, 0.003, 0.05, [0.06, 0.002, 0.04], [0, 0.4, 0]), 0xd8d0be]);
+    parts.push(['cloth', box(0.1, 0.003, 0.05, [0.06, 0.002, 0.04], [0, 23, 0]), 0xd8d0be]);
   }
   const mb = new ModelBuilder();
   for (const [m, g, col] of parts) mb.add(m, B.Pelvis, g, col);

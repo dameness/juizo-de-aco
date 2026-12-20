@@ -1845,6 +1845,17 @@ async function boot() {
       if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); }
       br.groundVersion++;
       player.eq.bag[0] = own(makeArmor('hauberk')); player.eq.bag[1] = own(makeWeapon('spear')); player.eq.armor.helmet = own(makeArmor('coif')); player.onArmorChanged();
+      if (params.has('cheio')) {
+        // cheio: tudo vestido e a bolsa lotada (os ícones de todas as vagas); as grevas quase quebradas
+        const e = player.eq;
+        e.armor.helmet = own(makeArmor('armet')); e.armor.chest = own(makeArmor('gothic')); e.armor.arms = own(makeArmor('vambraces'));
+        e.armor.gauntlets = own(makeArmor('gauntlets')); e.armor.legs = own(makeArmor('greaves'));
+        for (const r of Object.keys(e.armor.legs.integrity) as (keyof typeof e.armor.legs.integrity)[]) e.armor.legs.integrity[r]! *= 0.2;
+        e.swords[0] = own(makeWeapon('montante', 'fine')); e.swords[1] = own(makeWeapon('mace', 'rusty'));
+        e.bag[2] = own(makeWeapon('bow')); e.bag[3] = own(makeWeapon('staff')); e.bag[4] = own(makeArmor('kettle')); e.bag[5] = own(makeArmor('brigandine'));
+        e.arrows = 14; e.bolts = 0;
+        player.onArmorChanged();
+      }
       if (params.has('inv')) br.open(player, c.id);
       if (params.has('chao')) {
         orbit.target.set(player.pos.x + fx0 * 1.1, player.pos.y + 0.2, player.pos.z + fz0 * 1.1);
