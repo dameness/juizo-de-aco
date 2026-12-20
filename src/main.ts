@@ -1508,6 +1508,8 @@ async function boot() {
     if (!fixedGfx) tuner.frame(dt * 1000, performance.now());
     stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
+      // CPU do quadro (sim + preparar o desenho) contra o tempo do quadro: se a CPU usa pouco do quadro, quem segura é a placa
+      'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
       ...(p ? {
         estado: `${p.state} st ${p.stamina.toFixed(0)} eq ${p.balance.toFixed(0)} hp ${p.hp.toFixed(0)}`,
         golpe: `${p.combat.act}/${p.combat.phase} ${p.combat.grip}${p.combat.guard ? ' guarda' : ''}`,
