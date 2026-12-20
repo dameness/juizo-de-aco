@@ -168,7 +168,7 @@ export class Hud {
       <div class="lock hidden"></div>
       <div class="stance hidden"><i class="s-left"></i><i class="s-top"></i><i class="s-right"></i></div>
       <div class="aim"><i class="aim-dot"></i><span class="aim-label"></span></div>
-      <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span></div>
+      <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span><div class="xh-drop hidden"></div></div>
       <div class="softmark hidden"></div>
       <div class="threat hidden"><i class="th-target"></i><i class="th-ring"></i><i class="th-arc"></i><b class="th-lbl"></b></div>
       <div class="parry-flash"></div>
@@ -190,7 +190,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -320,6 +320,48 @@ export class Hud {
     this.xhAt = v;
     const el = this.els.xhair;
     if (x === null) { el.style.left = ''; el.style.top = ''; } else { el.style.left = `${x.toFixed(0)}px`; el.style.top = `${y.toFixed(0)}px`; }
+  }
+
+  private dropKey = '';
+  /**
+   * Régua de queda (arco e besta tensionados, mirando longe): onde o projétil passa a cada distância além do zero, em
+   * px a partir do centro da mira (o centro acerta até o zero da arma). null esconde.
+   */
+  crosshairDrop(ticks: readonly { x: number; y: number; d: number }[] | null) {
+    const el = this.els['xh-drop'];
+    let key = '';
+    if (ticks) for (const t of ticks) key += `${Math.round(t.x)},${Math.round(t.y)},${t.d}|`;
+    if (key === this.dropKey) return;
+    this.dropKey = key;
+    el.classList.toggle('hidden', !ticks || !ticks.length);
+    this.els.xhair.classList.toggle('ladder', !!ticks && ticks.length > 0);
+    if (!ticks) return;
+    while (el.children.length < ticks.length) el.appendChild(document.createElement('i'));
+    for (let i = 0; i < el.children.length; i++) {
+      const c = el.children[i] as HTMLElement, t = ticks[i];
+      c.style.display = t ? '' : 'none';
+      if (!t) continue;
+      c.style.transform = `translate(${t.x.toFixed(0)}px, ${t.y.toFixed(0)}px)`;
+      c.textContent = String(t.d);
+    }
+  }
+
+  private thru = false;
+  /** Mira translúcida (o próprio projétil voando por trás do centro dela). */
+  crosshairThru(on: boolean) {
+    if (on === this.thru) return;
+    this.thru = on;
+    this.els.xhair.classList.toggle('thru', on);
+  }
+
+  private shakeQ = -1;
+  /** Mira do arco tremendo (0..1+): as marcas se abrem do centro quanto mais o braço cansa. */
+  crosshairShake(v: number) {
+    const q = Math.round(Math.min(1.6, Math.max(0, v)) * 20);
+    if (q === this.shakeQ) return;
+    this.shakeQ = q;
+    this.els['xh-ticks'].style.transform = q ? `scale(${(1 + q / 20 * 0.8).toFixed(2)})` : '';
+    this.els.xhair.classList.toggle('shaky', q >= 10);
   }
 
   /** Marca discreta no inimigo que a mira magnética escolheu (o golpe vai nele). */

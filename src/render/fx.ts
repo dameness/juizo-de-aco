@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
+import { SPELL } from '../sim/data.ts';
 import { vec3 } from 'three/tsl';
 import { effectOutputs, type Gfx } from './gfx.ts';
 
@@ -27,6 +28,9 @@ function makePool(n: number, additive: boolean): Pool {
   };
 }
 
+/** bolhas de rastro por brasa, sopros ao mesmo tempo e instâncias do rastro (brasas × bolhas + sopros) */
+const TRAIL_N = 12, PUFF_MAX = 8, TRAIL_MAX = 24 * TRAIL_N + PUFF_MAX;
+
 /** Gerador simples só para o visual (não é a sim: pode ser Math.random). */
 const rnd = Math.random;
 
@@ -41,6 +45,10 @@ export class Fx {
   /** brasas do cajado em voo: núcleo quente e halo carmesim (aditivos, o bloom faz o resto) */
   private emberCore: THREE.InstancedMesh;
   private emberHalo: THREE.InstancedMesh;
+  /** rastro da brasa (bolhas que esfriam atrás dela) e o sopro em que ela se desfaz ou estoura: cor por instância */
+  private emberTrail: THREE.InstancedMesh;
+  private puffs: { x: number; y: number; z: number; t: number; dur: number; size: number }[] = [];
+  private readonly col = new THREE.Color();
   /** repulsão: leque de brasa que se abre no chão */
   private waves: { mesh: THREE.Mesh; t: number }[] = [];
   private waveMat: THREE.MeshBasicNodeMaterial;
@@ -75,6 +83,17 @@ export class Fx {
     // maiores e mais quentes que antes (núcleo 5,5 cm, halo 15 cm escuro): a 20 m a brasa era um pontinho
     this.emberCore = add(0.075, [3.4, 1.5, 0.45]);
     this.emberHalo = add(0.2, [1.0, 0.2, 0.04]);
+    {
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+      m.colorNode = vec3(1.4, 0.42, 0.08);
+      m.mrtNode = effectOutputs();
+      const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), m, TRAIL_MAX);
+      // cor por instância desde o começo (o shader já nasce com ela; criar depois recompilaria no meio da luta)
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TRAIL_MAX * 3), 3);
+      im.count = 0; im.visible = false; im.frustumCulled = false;
+      gfx.scene.add(im);
+      this.emberTrail = im;
+    }
     this.waveGeo = new THREE.RingGeometry(0.2, 1, 24, 1, Math.PI / 2 - 0.96, 1.92);
     this.waveMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
     this.waveMat.color.setRGB(1.1, 0.12, 0.04);
@@ -82,15 +101,20 @@ export class Fx {
     this.waveMat.mrtNode = effectOutputs();
   }
 
-  /** Brasas em voo (lidas da sim): uma esfera quente com halo, soltando fagulhas pelo caminho. `cam`: de longe o halo
-   *  cresce com a distância (até ~2×), para a brasa continuar legível a 20–30 m sem ficar enorme de perto. */
+  /** Brasas em voo (lidas da sim): uma esfera quente com halo, um rastro de bolhas que esfriam e fagulhas pelo caminho.
+   *  `cam`: de longe o halo e o rastro crescem com a distância (até ~3×), para a brasa continuar legível até o fim do
+   *  alcance sem ficar enorme de perto. No último quinto da vida ela encolhe e escurece (vai se apagar), e no fim se
+   *  desfaz num sopro visível (`onEvents`). */
   syncEmbers(sim: Sim, alpha: number, dt: number, cam?: THREE.Vector3) {
-    let n = 0;
+    let n = 0, nt = 0;
+    const life = SPELL.ember.life, sp = SPELL.ember.speed;
     for (const a of sim.arrows.list) {
       if (!a.ember || a.state !== 'fly' || n >= 24) continue;
       this.v.set(a.prev.x + (a.pos.x - a.prev.x) * alpha, a.prev.y + (a.pos.y - a.prev.y) * alpha, a.prev.z + (a.pos.z - a.prev.z) * alpha);
-      const far = cam ? Math.min(2.2, Math.max(1, this.v.distanceTo(cam) / 12)) : 1;
-      const s = 0.85 + Math.sin(a.t * 47 + a.id) * 0.15;
+      const far = cam ? Math.min(3, Math.max(1, this.v.distanceTo(cam) / 12)) : 1;
+      // perto do fim do alcance: encolhe e esfria
+      const fade = 1 - Math.max(0, Math.min(1, (a.t - life * 0.8) / (life * 0.2))) * 0.55;
+      const s = (0.85 + Math.sin(a.t * 47 + a.id) * 0.15) * fade;
       const sc = s * Math.sqrt(far);
       this.mtx.compose(this.v, this.q0, this.one.set(sc, sc, sc));
       this.emberCore.setMatrixAt(n, this.mtx);
@@ -98,15 +122,50 @@ export class Fx {
       this.mtx.compose(this.v, this.q0, this.one);
       this.emberHalo.setMatrixAt(n, this.mtx);
       n++;
+      // rastro: bolhas atrás dela (a brasa voa reta), menores e mais frias quanto mais longe; só no caminho já feito
+      const flown = Math.max(0, a.t * sp - 0.6);
+      for (let i = 1; i <= TRAIL_N && nt < TRAIL_MAX - PUFF_MAX; i++) {
+        const back = i * 0.15 * Math.sqrt(far);
+        if (back > flown) break;
+        const u = i / (TRAIL_N + 1);
+        const ts = (1 - u * 0.8) * far * 0.95 * fade;
+        this.one.set(ts, ts, ts);
+        this.mtx.compose(this.tv.copy(this.v).addScaledVector(this.dirOf(a), -back), this.q0, this.one);
+        this.emberTrail.setMatrixAt(nt, this.mtx);
+        this.emberTrail.setColorAt(nt, this.col.setRGB(1 - u * 0.85, (1 - u) * 0.7, (1 - u) * 0.5));
+        nt++;
+      }
       // fagulhas que ficam para trás
       if (dt > 0) for (let i = 0; i < 2; i++) {
         this.emit(this.sparks, this.v.x - a.dir.x * 0.08, this.v.y - a.dir.y * 0.08, this.v.z - a.dir.z * 0.08,
           (rnd() - 0.5) * 1.2 - a.vel.x * 0.04, rnd() * 1.4 - a.vel.y * 0.04, (rnd() - 0.5) * 1.2 - a.vel.z * 0.04, 0.12 + rnd() * 0.25);
       }
     }
+    // sopros: onde a brasa estourou ou se desfez (cresce e esfria em meio segundo)
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.t += dt;
+      if (p.t >= p.dur) { this.puffs.splice(i, 1); continue; }
+      if (nt >= TRAIL_MAX) continue;
+      const u = p.t / p.dur;
+      const far = cam ? Math.min(3, Math.max(1, cam.distanceTo(this.v.set(p.x, p.y, p.z)) / 12)) : 1;
+      const ps = p.size * (0.5 + u * 1.6) * Math.sqrt(far);
+      this.mtx.compose(this.v.set(p.x, p.y + u * 0.4, p.z), this.q0, this.one.set(ps, ps, ps));
+      this.emberTrail.setMatrixAt(nt, this.mtx);
+      const k = (1 - u) * (1 - u);
+      this.emberTrail.setColorAt(nt, this.col.setRGB(k * 1.1, k * 0.55, k * 0.3));
+      nt++;
+    }
     this.one.set(1, 1, 1);
     for (const m of [this.emberCore, this.emberHalo]) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
+    const tr = this.emberTrail;
+    tr.count = nt; tr.visible = nt > 0;
+    if (nt) { tr.instanceMatrix.needsUpdate = true; tr.instanceColor!.needsUpdate = true; }
   }
+
+  private readonly dv = new THREE.Vector3();
+  private readonly tv = new THREE.Vector3();
+  private dirOf(a: { dir: { x: number; y: number; z: number } }) { return this.dv.set(a.dir.x, a.dir.y, a.dir.z); }
 
   private waveAt(pos: { x: number; y: number; z: number }, yaw: number) {
     let w = this.waves.find((x) => x.t >= 1);
@@ -138,7 +197,7 @@ export class Fx {
   dispose() {
     for (const m of [this.sparks.mesh, this.drops.mesh]) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     this.flash.removeFromParent();
-    for (const m of [this.emberCore, this.emberHalo]) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    for (const m of [this.emberCore, this.emberHalo, this.emberTrail]) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     for (const w of this.waves) w.mesh.removeFromParent();
     this.waveGeo.dispose(); this.waveMat.dispose();
   }
@@ -171,8 +230,10 @@ export class Fx {
         }
       } else if (e.type === 'emberBurst') {
         // a brasa estoura: chuveiro de fagulhas e clarão laranja (no ar, só se desfaz)
+        // no fim do alcance ela se desfaz num sopro de fumaça quente (vê-se de longe que apagou, não que sumiu)
         const air = e.what === 'air';
-        this.sparksAt(e.pos, { x: 0, y: 0.8, z: 0 }, air ? 10 : 34, air ? 2 : 5.5);
+        this.sparksAt(e.pos, { x: 0, y: 0.8, z: 0 }, air ? 22 : 34, air ? 2.6 : 5.5);
+        if (this.puffs.length < PUFF_MAX) this.puffs.push({ x: e.pos.x, y: e.pos.y, z: e.pos.z, t: 0, dur: air ? 0.7 : 0.45, size: air ? 2.6 : 3.4 });
       } else if (e.type === 'arrowShot' && e.ember) {
         this.sparksAt(e.pos, { x: 0, y: 0.6, z: 0 }, 8, 2.2);
       } else if (e.type === 'wave') {

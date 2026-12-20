@@ -75,6 +75,16 @@ export const SCENES: Record<string, string> = {
   'adaga-perto': 'scene=duel&shot=duelo&loadout=gambeson&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=2.2&od=1.8',
   'besta-menu': 'shot=menu&panel=duel&loadout=crossbowman',
   'mago-frente': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&cam=orbit&oy=3.0&od=2.2',
+  // à distância, do ombro de quem atira (alvo parado no campo): régua de queda tensionando a 45 m, a flecha e o virote
+  // a caminho a 30 m, a brasa a 40 m e o sopro em que ela se desfaz no fim do alcance (alvo a 62 m)
+  'alcance-arco': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45',
+  'alcance-arco-voo': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=30',
+  'alcance-arco-lado': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=25&cam=orbit&od=5',
+  'alcance-besta': 'scene=sandbox&shot=alcance&loadout=crossbowman&foe=mail&ai=idle&dist=45',
+  'alcance-brasa': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40',
+  'alcance-brasa-lado': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40&cam=orbit&od=7',
+  'alcance-brasa-fim': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=62&puff',
+  'alcance-brasa-fim-lado': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=62&puff&cam=orbit&od=8',
   'arco-contra': 'scene=duel&shot=duelo&loadout=duelist&foe=archer&diff=campeao&seed=3&min=9&at=9',
   'menu-duelo': 'shot=menu&panel=duel',
   // defesa: aviso do golpe (anel do tempo do parry) e o instante de um aparo perfeito
