@@ -66,10 +66,13 @@ export interface AimHit {
   t: number;
   /** cavaleiro sob a mira (ou null) */
   knight: Knight | null;
-  /** alguém sob a mira ou passando rente a ele (até 1 m do peito): a flecha converge na profundidade dele */
+  /** alguém sob a mira ou passando rente a ele (até 1 m do peito): a flecha converge na profundidade dele (também
+   *  mirando um pouco mais longe dele, até ~4°, com `knight` preenchido e onTarget false) */
   onTarget: boolean;
 }
 const _ah = v3(), _ae = v3(), _aq = v3();
+/** ângulo (rad) do raio da mira até o peito de um inimigo para a mira convergir na profundidade dele */
+const NEAR_ANG = 0.07;
 /**
  * Raio da mira (da câmera pelo centro da tela) contra o que a flecha acertaria. Quem atira, os aliados e o próprio
  * cavalo não contam. Passando rente a um inimigo sem tocar, a distância vira a dele: de perto, a câmera sobre o
@@ -81,7 +84,10 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
   vSet(_seg, dir.x * max, dir.y * max, dir.z * max);
   const f = w.phys.rayStatic(from, _seg, _ray);
   const wall = f >= 0 ? f * max : max;
-  let best = wall, near: Knight | null = null, nearD = 1.0, nearT = max;
+  // rente: o inimigo mais alinhado com o raio (até 1 m do peito, ou ~4° de longe: mirando acima pela queda ou à frente
+  // de quem anda) dá a profundidade; sem isso o raio seguiria até o fundo e a flecha, saindo do arco e não da câmera,
+  // passaria de lado (paralaxe do ombro)
+  let best = wall, near: Knight | null = null, nearA = Infinity, nearPerp = 0, nearT = max;
   for (const k of w.knights) {
     if (k === shooter || k.dead || shooter.isAlly(k)) continue;
     const ch = k.body.pos[B.Chest];
@@ -100,7 +106,8 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
     // rente: distância do peito ao raio
     vSet(_aq, cx - dir.x * along, cy - dir.y * along, cz - dir.z * along);
     const perp = DM.hypot(_aq.x, _aq.y, _aq.z);
-    if (perp < nearD && along < wall) { nearD = perp; near = k; nearT = along; }
+    const ang = perp / along;
+    if ((perp < 1 || ang < NEAR_ANG) && ang < nearA && along < wall) { nearA = ang; nearPerp = perp; near = k; nearT = along; }
   }
   for (const h of w.horses ?? []) {
     if (h.state === 'dead' || h.rider === shooter.id) continue;
@@ -110,16 +117,56 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
     if (segSegDistSq(from, _ae, _a, _d, _ss) < 0.36 * 0.36 && _ss.s * max < best) { best = _ss.s * max; out.knight = null; }
   }
   if (out.knight) { out.t = best; out.onTarget = true; }
-  else if (near && nearT < best) { out.t = nearT; out.knight = near; out.onTarget = true; }
+  else if (near && nearT < best) { out.t = nearT; out.knight = near; out.onTarget = nearPerp < 1; }
   else out.t = best;
   return out;
 }
 
+/** Balística do tiro da arma na mão de `k` com tensão `draw` (0..1): velocidade de saída, gravidade e distância (m) até
+ *  onde a mira compensa a queda. Cajado: reto (gravidade 0). */
+export interface Ballistics { speed: number; gravity: number; zero: number }
+export function shotBallistics(k: Knight, draw: number, out: Ballistics): Ballistics {
+  const w = k.eq.weapon, head = w ? WEAPONS[w.type].head : '';
+  if (head === 'staff') { out.speed = SPELL.ember.speed; out.gravity = 0; out.zero = 0; }
+  else if (head === 'crossbow') { out.speed = BOLT.speed; out.gravity = BOLT.gravity; out.zero = BOLT.zero; }
+  else {
+    const d = clamp(draw, ARROW.minDraw, 1);
+    out.speed = ARROW.speedMin + (ARROW.speedMax - ARROW.speedMin) * d; out.gravity = ARROW.gravity; out.zero = ARROW.zero;
+  }
+  return out;
+}
+
+/**
+ * Elevação (rad) para um projétil a `v` m/s com gravidade `g` passar `y` m acima depois de `x` m na horizontal
+ * (trajetória baixa). Conta a queda do passo discreto da sim (a velocidade cai antes de andar: g·t·(t+DT)/2).
+ */
+export function lobPitch(v: number, g: number, x: number, y: number): number {
+  let p = DM.atan2(y, Math.max(1e-3, x));
+  if (g <= 0 || x < 1e-3) return p;
+  for (let i = 0; i < 6; i++) {
+    const vx = v * DM.cos(p);
+    if (vx < 1) return Math.PI / 4;
+    const t = x / vx;
+    p = DM.atan2(y + g * t * (t + DT) * 0.5, x);
+  }
+  return p;
+}
+
+/** Altura (m) do projétil sobre a saída depois de `x` m na horizontal, saindo com elevação `p` (mesmo passo da sim). */
+export function lobHeight(v: number, g: number, p: number, x: number): number {
+  const vx = v * DM.cos(p);
+  if (vx < 1e-3) return -1e3;
+  const t = x / vx;
+  return DM.sin(p) * v * t - g * t * (t + DT) * 0.5;
+}
+
+const _bl: Ballistics = { speed: 0, gravity: 0, zero: 0 };
 /**
  * Ângulos de tiro para a flecha (saindo de `bowMuzzle`) passar pelo ponto (tx, ty, tz): a boca do arco depende do
- * yaw, então itera. Reto, sem compensar a queda (a queda é de quem mira).
+ * yaw, então itera. Com `draw` (>= 0), compensa a queda até a distância de zero da arma (flecha e virote passam no
+ * ponto da mira até lá); mais longe, a compensação para no zero e o projétil cai abaixo da mira. Sem `draw`: reto.
  */
-export function bowAimAt(k: Knight, tx: number, ty: number, tz: number, out: { yaw: number; pitch: number }) {
+export function bowAimAt(k: Knight, tx: number, ty: number, tz: number, out: { yaw: number; pitch: number }, draw = -1) {
   const ch = k.body.pos[B.Chest];
   let yaw = DM.atan2(tx - ch.x, tz - ch.z);
   let m = bowMuzzle(k, yaw, _ah);
@@ -127,7 +174,15 @@ export function bowAimAt(k: Knight, tx: number, ty: number, tz: number, out: { y
     for (let i = 0; i < 5; i++) { yaw = DM.atan2(tx - m.x, tz - m.z); m = bowMuzzle(k, yaw, _ah); }
   }
   out.yaw = yaw;
-  out.pitch = DM.atan2(ty - m.y, DM.hypot(tx - m.x, tz - m.z));
+  const hx = DM.hypot(tx - m.x, tz - m.z), hy = ty - m.y;
+  out.pitch = DM.atan2(hy, hx);
+  if (draw >= 0) {
+    const b = shotBallistics(k, draw, _bl);
+    if (b.gravity > 0 && hx > 0.5) {
+      const z = Math.min(hx, b.zero);
+      out.pitch = lobPitch(b.speed, b.gravity, z, hy * z / hx);
+    }
+  }
   return out;
 }
 

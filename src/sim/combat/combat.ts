@@ -1110,6 +1110,14 @@ export class Combat {
     return guardPose(_guardTmp, h, side, thrust);
   }
 
+  /** Quanto a mira treme ao soltar (0 firme; 1 braço cansado; até 1,6 sem fôlego): cresce segurando tensionado além
+   *  de `steady` s. A mira da tela mostra o mesmo valor. */
+  aimShake(): number {
+    const P = this.staff ? SPELL.ember : this.xbow ? BOLT : ARROW;
+    const hold = this.act === 'draw' ? this.drawHold : 0;
+    return clamp((hold - P.steady) / 2.5, 0, 1) + (this.k.stamina < 15 ? 0.6 : 0);
+  }
+
   /** Solta a flecha: direção da mira (yaw do input ou do alvo travado), um tremor que cresce segurando cansado. */
   private loose(input: InputFrame, ap: number, bolt = false, ember = false) {
     const k = this.k;
@@ -1119,8 +1127,7 @@ export class Combat {
     // o corpo ainda virando não desvia a flecha além do que o arco alcança
     const turn = wrapAngle(yaw - k.yaw);
     if (Math.abs(turn) > 0.6) yaw = k.yaw + Math.sign(turn) * 0.6;
-    const tired = clamp((this.drawHold - 1.5) / 2.5, 0, 1) + (k.stamina < 15 ? 0.6 : 0);
-    const sway = (ember ? SPELL.ember.sway : bolt ? BOLT.sway : ARROW.sway) * (0.4 + tired * 1.6) * (k.stun > 0 ? 3 : 1);
+    const sway = (ember ? SPELL.ember.sway : bolt ? BOLT.sway : ARROW.sway) * (0.4 + this.aimShake() * 1.6) * (k.stun > 0 ? 3 : 1);
     const r = k.host.rng;
     yaw += (r.next() - 0.5) * 2 * sway;
     const pitch = ap + (r.next() - 0.5) * 2 * sway;
