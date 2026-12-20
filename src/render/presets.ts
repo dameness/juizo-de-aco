@@ -101,8 +101,13 @@ export function autoSavePreset(p: PresetName, store: PresetStore | null = browse
   try { store?.setItem(KEY, p); store?.setItem(ORIGIN_KEY, 'auto'); return !!store; } catch { return false; }
 }
 
-/** Preset da partida: ?preset= na URL (não grava), senão o gravado, senão Baixo. */
+/** Padrão de quem nunca escolheu: Mínimo (o dono pediu; no PC dele e dos amigos é o que roda liso). */
+export const DEFAULT_PRESET: PresetName = 'minimo';
+
+/** Preset da partida: ?preset= na URL (não grava), senão o que o jogador escolheu em Opções, senão o Mínimo (o que o
+ *  ajuste automático gravou sozinho não conta: quem nunca escolheu passa ao padrão novo). */
 export function startPreset(param: string | null, store: PresetStore | null = browserStore()): PresetName {
   if (param && param in PRESETS) return param as PresetName;
-  return loadPresetPref(store).preset ?? 'baixo';
+  const pref = loadPresetPref(store);
+  return pref.chosen && pref.preset ? pref.preset : DEFAULT_PRESET;
 }

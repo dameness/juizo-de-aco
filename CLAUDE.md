@@ -13,7 +13,7 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 - `npm run dev` (gera texturas e abre http://localhost:5173) · `npm test` (vitest) · `npm run typecheck`
 - `npm run shots` (prints em `shots/`, Baixo e Ultra; `CHROME=<binário>` usa outro Chromium, ex.: o do @sparticuz na nuvem) · `npm run bench` (ms/quadro em `bench/`; `-- --headed` no PC com GPU)
 - `npm run server` (online: salas + jogo compilado na porta 8787; `npm run build` antes)
-- `node scripts/video.ts <nome> "<query>" [s]` (clipe + quadros em `videos/`) · `npm run assets` · `npm run assets:fetch`
+- `node scripts/video.ts <nome> "<query>" [s]` (clipe + quadros em `videos/`) · `npm run assets` · `npm run assets:fetch` · `npm run icones` (refaz o atlas de ícones do inventário em `public/icons/` depois de mudar modelo de arma/armadura)
 - Parâmetros de URL: `scene=sandbox|duel|br|bench|menu|vale`, `map=valley|courtyard`, `wx=0..1` (clima), `preset=baixo|medio|alto|ultra`, `backend=webgl2|webgpu`,
   `seed=N`, `stats` (abre o F3), `shot=<cena>`, `allbots`/`zs=0.2` (BR só de bots / zona mais rápida), `off=bloom,lut,...` (desliga nós de pós para depurar).
 

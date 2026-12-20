@@ -1,4 +1,4 @@
-// Preset gráfico: Baixo na 1ª vez, a escolha do jogador gravada e restaurada, e o ajuste automático (que desce quando
+// Preset gráfico: Mínimo na 1ª vez, a escolha do jogador gravada e restaurada, e o ajuste automático (que desce quando
 // está lento) avisando sem sobrescrever o que o jogador escolheu.
 import { describe, expect, it } from 'vitest';
 import { PRESETS, autoSavePreset, choosePreset, loadPresetPref, startPreset, type PresetName, type PresetStore } from '../src/render/presets.ts';
@@ -10,9 +10,11 @@ const mem = (init: Record<string, string> = {}): PresetStore & { m: Map<string, 
 };
 
 describe('preset gravado', () => {
-  it('1ª vez: Baixo, nada gravado', () => {
+  it('1ª vez: Mínimo, nada gravado; o que o ajuste automático gravou sozinho não conta', () => {
     const s = mem();
-    expect(startPreset(null, s)).toBe('baixo');
+    expect(startPreset(null, s)).toBe('minimo');
+    expect(startPreset(null, mem({ 'juizo.preset.v2': 'baixo', 'juizo.preset.origem': 'auto' }))).toBe('minimo');
+    expect(startPreset(null, mem({ 'juizo.preset.v2': 'baixo', 'juizo.preset.origem': 'jogador' }))).toBe('baixo');
     expect(loadPresetPref(s)).toEqual({ preset: null, chosen: false });
   });
   it('a escolha do jogador volta na próxima vez; ?preset= vale só para a sessão', () => {
@@ -44,7 +46,7 @@ describe('preset gravado', () => {
   });
   it('storage que falha (modo privado) não quebra', () => {
     const bad: PresetStore = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } };
-    expect(startPreset(null, bad)).toBe('baixo');
+    expect(startPreset(null, bad)).toBe('minimo');
     expect(() => choosePreset('alto', bad)).not.toThrow();
     expect(autoSavePreset('alto', bad)).toBe(false);
   });

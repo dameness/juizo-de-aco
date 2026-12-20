@@ -243,7 +243,7 @@ export class Menu {
         <section class="panel" data-panel="options">
           <h3>Gráficos</h3>
           <div class="cards">${(Object.keys(PRESETS) as PresetName[]).map((p) => card('preset', p, PRESETS[p].label, '')).join('')}</div>
-          <p class="hint">Mínimo é para PC fraco (sem sombras, resolução menor). Baixo é o alvo de 60 quadros na GPU integrada. Sem escolha salva, começa no Baixo e desce sozinho se ficar abaixo de ~50 quadros mesmo com a resolução no mínimo.</p>
+          <p class="hint">Mínimo é o padrão e roda liso em PC fraco (sem sombras, resolução menor). Do Baixo para cima fica mais bonito e mais pesado. A escolha fica salva; se o jogo ficar abaixo de ~50 quadros mesmo com a resolução no mínimo, desce sozinho e avisa (a sua escolha salva não muda).</p>
           <h3>Som e mouse</h3>
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"> <output class="vol-v"></output></label>
           <label class="row">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05" data-s="sensitivity"> <output class="sens-v"></output></label>
