@@ -10,7 +10,7 @@ import { ThirdPersonCam } from './render/tpcam.ts';
 import { HorsesView } from './render/horseview.ts';
 import { KnightsView } from './render/knight/view.ts';
 import { ArrowsView } from './render/bow.ts';
-import { aimCast, bowAimAt, bowMuzzle, type AimHit } from './sim/combat/arrows.ts';
+import { aimCast, bowAimAt, bowMuzzle, lobHeight, shotBallistics, type AimHit, type Ballistics } from './sim/combat/arrows.ts';
 import { PerfTuner } from './render/perf.ts';
 import { PRESETS, savedPreset, choosePreset, startPreset, type PresetName } from './render/presets.ts';
 import { Rain } from './render/rain.ts';
@@ -959,6 +959,11 @@ async function boot() {
         else if (e.deflected) slow(0.05, 0.3);
         else slow(0.045 + Math.min(0.06, dmg * 0.003), Math.max(0.17, 0.3 - dmg * 0.005));
         if (e.attacker === pid && input.freeCam) hud.hitMark(e.deflected ? 'def' : e.heavy || dmg >= 18 ? 'big' : 'hit');
+      } else if (e.type === 'arrowStick' && e.what === 'glance' && input.freeCam && arrowOwner(e.arrow) === pid) {
+        // flecha que resvalou na placa: quem atirou vê o marcador cinza (antes não via nada)
+        hud.hitMark('def');
+      } else if (e.type === 'horseHit' && e.attacker === pid && input.freeCam) {
+        hud.hitMark('hit');
       } else if (e.type === 'parry' && (e.knight === pid || e.victim === pid)) {
         // aparo: câmera lenta, zoom curto e clarão; o perfeito segura mais
         tp.shake = Math.min(1.2, tp.shake + (e.perfect ? 0.55 : 0.35));
@@ -1093,6 +1098,39 @@ async function boot() {
   const aimDir = new THREE.Vector3();
   const bowM = { x: 0, y: 0, z: 0 }, bowAng = { yaw: 0, pitch: 0 };
   const aimHit: AimHit = { t: 0, knight: null, onTarget: false };
+  /** régua de queda da mira (px do centro) e quanto a mira treme */
+  let xhDrop: { x: number; y: number; d: number }[] | null = null, xhShake = 0, thruUntil = -1;
+  const dropTicks = [0, 1, 2, 3, 4, 5].map(() => ({ x: 0, y: 0, d: 0 })), dropOut: typeof dropTicks = [];
+  const dropBl: Ballistics = { speed: 0, gravity: 0, zero: 0 };
+  const dropP = new THREE.Vector3();
+  const DROP_D = [50, 60, 70, 80, 100, 120];
+  const ownFlying = (id: number) => { for (const a of match.sim.arrows.list) if (a.owner === id && a.state === 'fly' && a.t < 2.5) return true; return false; };
+  const arrowOwner = (id: number) => { for (const a of match.sim.arrows.list) if (a.id === id) return a.owner; return -1; };
+  /** Tensão usada na balística da mira: a atual tensionando; antes disso, a cheia (a mira de quem vai atirar). */
+  const rangedDraw = (k: Knight) => (k.combat.act === 'draw' && k.combat.phase === 'wind' ? k.combat.draw : 1);
+  /** Onde o projétil (saindo com yaw/pitch) passa a 50..120 m, projetado na tela em px a partir do centro (até 4 marcas). */
+  const dropLadder = (k: Knight, yaw: number, pitch: number, draw: number) => {
+    const b = shotBallistics(k, draw, dropBl);
+    if (b.gravity <= 0) return null;
+    const m = bowMuzzle(k, yaw, bowM);
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    let n = 0;
+    dropOut.length = 0;
+    for (const d of DROP_D) {
+      if (d <= b.zero) continue;
+      dropP.set(m.x + Math.sin(yaw) * d, m.y + lobHeight(b.speed, b.gravity, pitch, d), m.z + Math.cos(yaw) * d).project(gfx.camera);
+      if (dropP.z >= 1) continue;
+      const t = dropTicks[n++];
+      t.x = (dropP.x * 0.5 + 0.5) * window.innerWidth - cx; t.y = (-dropP.y * 0.5 + 0.5) * window.innerHeight - cy; t.d = d;
+      if (t.y > window.innerHeight * 0.3) break;
+      // legível: fora do anel da mira e com espaço para o número (perto do zero a queda é de poucos px: fica implícita)
+      const last = dropOut.length ? dropOut[dropOut.length - 1].y : 0;
+      if (t.y - last < 14) { n--; continue; }
+      if (dropOut.length >= 4) break;
+      dropOut.push(t);
+    }
+    return dropOut;
+  };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
   const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
@@ -1282,8 +1320,9 @@ async function boot() {
         input.yaw = tp.yaw; input.pitch = lockedPitch(tp.pitch, input.lockAim);
         // arco travado: mira reta no peito do alvo (o mouse vertical sobe e desce a mira para compensar a queda)
         if (camK.combat.ranged) {
-          const mz = bowMuzzle(camK, Math.atan2(lp.x - camK.pos.x, lp.z - camK.pos.z), bowM);
-          input.pitch = Math.atan2(lp.y - mz.y, Math.hypot(lp.x - mz.x, lp.z - mz.z)) + input.lockAim * 0.25;
+          // a queda é compensada até o zero da arma (como na mira livre)
+          bowAimAt(camK, lp.x, lp.y, lp.z, bowAng, rangedDraw(camK));
+          input.pitch = bowAng.pitch + input.lockAim * 0.25;
         }
       }
     }
@@ -1292,6 +1331,7 @@ async function boot() {
     // câmera livre: o centro da tela é a mira (o golpe vira para o ponto e a altura sai da parte do corpo)
     const freeAimOn = input.freeCam && !input.freeLook && m.lockTarget < 0 && !!p && !p.dead && !cine.active && !useOrbit() && camK === p;
     xhair = null;
+    xhDrop = null; xhShake = 0;
     input.aim = null;
     if (!freeAimOn) softId = -1;
     if (freeAimOn && p!.combat.ranged) {
@@ -1302,12 +1342,19 @@ async function boot() {
       // a flecha sai do arco em direção a esse ponto, a qualquer distância (perto a câmera sobre o ombro diverge muito)
       const ah = aimCast(sim, p!, c, aimDir, 140, aimHit);
       const dist = ah.t;
-      bowAimAt(p!, c.x + aimDir.x * dist, c.y + aimDir.y * dist, c.z + aimDir.z * dist, bowAng);
+      // a queda é compensada até o zero da arma (a flecha passa no ponto da mira); mais longe, a régua mostra quanto cai
+      bowAimAt(p!, c.x + aimDir.x * dist, c.y + aimDir.y * dist, c.z + aimDir.z * dist, bowAng, rangedDraw(p!));
       const { yaw, pitch } = bowAng;
       input.aim = { yaw, pitch, zone: null, face: yaw, bow: true };
       const on = ah.onTarget;
       const dr = p!.combat.act === 'draw' && p!.combat.phase === 'wind' ? p!.combat.draw : -1;
-      xhair = { label: rangedLabel(p!, dr, on ? `${Math.round(dist)} m` : ''), on, reach: dr >= 0.95 };
+      // cajado: a brasa se desfaz no fim do alcance; mirando alguém mais longe, a mira avisa
+      const far = p!.combat.staff && on && Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z) > SPELL.ember.speed * SPELL.ember.life + 1;
+      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(dist)} m: longe demais` : `${Math.round(dist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
+      if (dr >= 0) {
+        xhShake = p!.combat.aimShake();
+        if (dist > 30) xhDrop = dropLadder(p!, bowAng.yaw, bowAng.pitch, rangedDraw(p!));
+      }
       softId = -1;
     } else if (freeAimOn) {
       const kind = strikeKind(p!.eq.weapon?.type, p!.combat.grip);
@@ -1380,6 +1427,12 @@ async function boot() {
       hud.aim(hudOk && !xhair && !p!.combat.ranged ? m.inputs[p!.id].pitch : null);
       hud.crosshair(hudOk ? xhair : null);
       hud.crosshairAt(xhLock && shown ? lx : null, ly);
+      hud.crosshairDrop(hudOk && xhair && !xhLock ? xhDrop : null);
+      hud.crosshairShake(hudOk && xhair ? xhShake : 0);
+      // o próprio projétil a caminho passa por trás do centro da mira: ela fica translúcida para ele não sumir atrás dela
+      // (e um instante depois de ele chegar ou se desfazer, para ver onde)
+      if (p && ownFlying(p.id)) thruUntil = t + 0.6;
+      hud.crosshairThru(hudOk && !!xhair && t < thruUntil);
       let sx: number | null = null, sy = 0;
       if (hudOk && softId >= 0) {
         const c = views.kv.bonePos(softId, B.Chest);
@@ -1823,6 +1876,44 @@ async function boot() {
     if (params.has('op')) orbit.pitch = Number(params.get('op'));
     if (params.has('od')) orbit.dist = Number(params.get('od'));
   }
+  if (shot === 'alcance' && player && sim.knights[1]) {
+    // tiro à distância visto do ombro de quem atira: o alvo (parado) a `dist` m; tensiona mirando no peito (+`lift` m).
+    // Sem `fly`: congela tensionado (mira e régua de queda). Com `fly=m`: solta e congela com o projétil a m metros;
+    // `puff`: congela logo depois de a brasa se desfazer no fim do alcance
+    const foe = sim.knights[1], dist = Number(params.get('dist') ?? 45), lift = Number(params.get('lift') ?? 0);
+    foe.teleport(player.pos.x, player.pos.y, player.pos.z + dist);
+    const inp = ins[player.id];
+    input.yaw = Math.atan2(1.3, dist); input.pitch = Number(params.get('pitch') ?? 0.115);
+    const fly = params.has('fly') ? Number(params.get('fly')) : -1, puff = params.has('puff');
+    let shotAt = -1, burstAt: { x: number; y: number; z: number } | null = null;
+    for (let i = 0; i < 600; i++) {
+      const ch = foe.body.pos[B.Chest];
+      bowAimAt(player, ch.x, ch.y + lift, ch.z, bowAng, rangedDraw(player));
+      inp.yaw = bowAng.yaw; inp.pitch = bowAng.pitch;
+      const full = player.combat.act === 'draw' && player.combat.draw >= 1 && player.combat.drawHold > 0.2;
+      inp.buttons = (fly < 0 && !puff) || (shotAt < 0 && !full) ? BTN.ATTACK : 0;
+      sim.step(ins);
+      gore.onEvents(sim.events, gfx.camera.position, player.id, i / 60);
+      fx.onEvents(sim.events); fx.update(1 / 60);
+      if (sim.events.some((e) => e.type === 'arrowShot')) shotAt = i;
+      const be = sim.events.find((e) => e.type === 'emberBurst' || e.type === 'arrowStick');
+      const burst = !!be;
+      if (be && 'pos' in be) burstAt = be.pos;
+      sim.events = [];
+      const a = sim.arrows.list.find((x) => x.owner === player.id && x.state === 'fly');
+      if (fly < 0 && !puff && full && player.combat.drawHold > 0.5) break;
+      if (fly >= 0 && a && Math.hypot(a.pos.x - player.pos.x, a.pos.z - player.pos.z) >= fly) break;
+      if (puff && shotAt >= 0 && burst) { for (let j = 0; j < 6; j++) { sim.step(ins); fx.update(1 / 60); fx.syncEmbers(sim, 1, 1 / 60); } sim.events = []; break; }
+    }
+    // cam=orbit: de lado, no projétil (ou no sopro / em quem atira)
+    const a = sim.arrows.list.find((x) => x.owner === player.id && x.state === 'fly');
+    const c = a ? a.pos : burstAt ?? player.body.pos[B.Chest];
+    orbit.target.set(c.x, c.y, c.z);
+    orbit.yaw = Number(params.get('oy') ?? Math.PI / 2); orbit.pitch = Number(params.get('op') ?? 0.08); orbit.dist = Number(params.get('od') ?? 6);
+    orbit.update();
+    hud.show(true);
+    fxFrozen = true;
+  }
   if (shot === 'corre' && player) {
     // cavaleiro da classe correndo (gait 0..3 como no cavalo) para o lado `dir` (rad, relativo ao rumo inicial);
     // atk=s golpe solto s segundos antes do quadro; draw segura o clique (arco, besta, cajado); câmera em volta (oy relativo)
@@ -1848,7 +1939,7 @@ async function boot() {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance';
   loop.start();
 }
 

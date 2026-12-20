@@ -547,6 +547,14 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 #hud .softmark { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none; }
 #hud .softmark::before { content: ''; position: absolute; inset: 4px; border: 1.5px solid rgba(232,178,92,0.7); border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.8); }
 .aim-label:empty, #hud .xhair .xh-label:empty { display: none; }
+/* régua de queda do arco/besta: traço curto e a distância (m) onde o projétil passa abaixo do centro; o rótulo sobe */
+#hud .xhair .xh-drop { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#hud .xhair .xh-drop i { position: absolute; left: -6px; top: -1px; width: 12px; height: 2px; background: rgba(240,232,214,0.85); box-shadow: 0 0 0 1px rgba(0,0,0,0.7); font: 11px/2px var(--mono, monospace); color: rgba(240,230,210,0.9); text-indent: 16px; white-space: nowrap; text-shadow: 0 0 2px #000, 0 1px 2px #000; }
+#hud .xhair.ladder .xh-label { top: auto; bottom: 22px; }
+#hud .xhair .xh-ticks { transition: transform 0.12s ease-out; }
+#hud .xhair.shaky .xh-ticks .fg { stroke: #e9a27a; }
+#hud .xhair.thru .xh-ring, #hud .xhair.thru .xh-dot { opacity: 0.22; }
+#hud .xhair.thru .xh-ticks { opacity: 0.6; }
 
 /* ---------- painel de saque / inventário (battle royale) ---------- */
 #invpanel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; z-index: 6;

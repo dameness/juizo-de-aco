@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
+import { effectOutputs } from './gfx.ts';
 
 const GY = -0.075;
 /** meio comprimento do cabo e de cada braço do arco (m) */
@@ -164,6 +165,9 @@ export class BowObject {
   dispose() { for (const g of this.geos) g.dispose(); }
 }
 
+/** riscos de flecha em voo ao mesmo tempo */
+const STREAKS = 48;
+
 /** Flechas em voo, cravadas e caídas (duas malhas instanciadas: madeira/penas e ponta). */
 export class ArrowsView {
   private readonly wood: THREE.InstancedMesh;
@@ -175,16 +179,32 @@ export class ArrowsView {
   private readonly sb = new THREE.Vector3(1.7, 1.7, 0.5);
   private readonly p = new THREE.Vector3();
 
+  /** risco claro atrás de cada flecha/virote em voo (vê-se de longe por onde passou e onde caiu) */
+  private readonly streak: THREE.LineSegments;
+  private readonly sp: Float32Array;
+  private readonly sc: Float32Array;
+
   constructor(scene: THREE.Scene, max = 200) {
     const g = arrowGeo(), M = mats();
     this.wood = new THREE.InstancedMesh(g.wood, M.shaft, max);
     this.feather = new THREE.InstancedMesh(g.feather, M.fletch, max);
     this.head = new THREE.InstancedMesh(g.head, M.steel, max);
     for (const m of [this.wood, this.feather, this.head]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+    const geo = new THREE.BufferGeometry();
+    this.sp = new Float32Array(STREAKS * 6); this.sc = new Float32Array(STREAKS * 6);
+    geo.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.sc, 3).setUsage(THREE.DynamicDrawUsage));
+    const lm = new THREE.LineBasicNodeMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+    lm.blending = THREE.AdditiveBlending;
+    lm.mrtNode = effectOutputs();
+    this.streak = new THREE.LineSegments(geo, lm);
+    this.streak.frustumCulled = false; this.streak.visible = false;
+    geo.setDrawRange(0, 0);
+    scene.add(this.streak);
   }
 
   sync(sim: Sim, alpha: number) {
-    let n = 0;
+    let n = 0, ns = 0;
     const max = this.wood.instanceMatrix.count;
     for (const a of sim.arrows.list) {
       if (n >= max || a.state === 'gone' || a.ember) continue;
@@ -197,9 +217,24 @@ export class ArrowsView {
       this.mtx.compose(this.p, _q, a.bolt ? this.sb : this.s);
       this.wood.setMatrixAt(n, this.mtx); this.feather.setMatrixAt(n, this.mtx); this.head.setMatrixAt(n, this.mtx);
       n++;
+      if (a.state === 'fly' && ns < STREAKS && a.t > 0.05) {
+        // do rabo da flecha para trás, até 2,5 m (menos logo depois de sair do arco)
+        const len = Math.min(2.5, a.t * 25), o = ns * 6, b = a.bolt ? 0.55 : 0.42;
+        this.sp[o] = this.p.x - _m.x * 0.7; this.sp[o + 1] = this.p.y - _m.y * 0.7; this.sp[o + 2] = this.p.z - _m.z * 0.7;
+        this.sp[o + 3] = this.p.x - _m.x * (0.7 + len); this.sp[o + 4] = this.p.y - _m.y * (0.7 + len); this.sp[o + 5] = this.p.z - _m.z * (0.7 + len);
+        this.sc[o] = b; this.sc[o + 1] = b * 0.96; this.sc[o + 2] = b * 0.88; this.sc[o + 3] = 0; this.sc[o + 4] = 0; this.sc[o + 5] = 0;
+        ns++;
+      }
     }
     for (const m of [this.wood, this.feather, this.head]) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
+    const g = this.streak.geometry;
+    this.streak.visible = ns > 0;
+    g.setDrawRange(0, ns * 2);
+    if (ns) { g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; }
   }
 
-  dispose() { for (const m of [this.wood, this.feather, this.head]) { m.removeFromParent(); m.dispose(); } }
+  dispose() {
+    for (const m of [this.wood, this.feather, this.head]) { m.removeFromParent(); m.dispose(); }
+    this.streak.removeFromParent(); this.streak.geometry.dispose(); (this.streak.material as THREE.Material).dispose();
+  }
 }
