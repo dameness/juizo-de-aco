@@ -16,7 +16,7 @@ const SS = 4;
 
 export interface IconEntry { key: string; build: () => THREE.Object3D; pose: Pose }
 /** Pose: 'diag' deita o eixo comprido na diagonal (cabo embaixo à esquerda); 'worn' é a peça de pé, de frente em 3/4. */
-type Pose = { kind: 'diag'; roll?: number; flip?: boolean; pad?: number; tilt?: number; crop?: number } | { kind: 'worn'; yaw?: number; pitch?: number; pad?: number; side?: number };
+type Pose = { kind: 'diag'; roll?: number; flip?: boolean; pad?: number; tilt?: number; crop?: number } | { kind: 'worn'; yaw?: number; pitch?: number; pad?: number; side?: number; roll?: number };
 
 /** Todas as fotos, na ordem do atlas. A chave é a que `itemicons.ts` procura. */
 export function iconList(): IconEntry[] {
@@ -55,7 +55,8 @@ export function iconList(): IconEntry[] {
         }
         return g;
       },
-      pose: { kind: 'worn', yaw: slot === 'arms' || slot === 'gauntlets' ? 0.9 : 0.5, pitch: slot === 'helmet' ? 0.12 : 0.2, side },
+      // braço e mão sozinhos são compridos: inclinados na diagonal enchem a foto
+      pose: { kind: 'worn', yaw: side ? 0.9 : 0.5, pitch: slot === 'helmet' ? 0.12 : 0.2, side, roll: slot === 'arms' ? 0.6 : slot === 'gauntlets' ? 0.35 : 0 },
     });
   }
   for (const kind of ['arrows', 'bolts', 'bandage'] as const) {
@@ -105,6 +106,7 @@ function orient(o: THREE.Object3D, pose: Pose) {
     // o cavaleiro olha para +Z: gira em 3/4 e inclina um pouco para mostrar o alto
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.pitch ?? 0.2, -(pose.yaw ?? 0.5) * (pose.side ? -pose.side : 1), 0, 'XYZ'));
     o.quaternion.premultiply(q);
+    if (pose.roll) o.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), pose.roll));
     return;
   }
   // eixo comprido (L), médio (M) e curto (S) da caixa no referencial do objeto
