@@ -75,7 +75,9 @@ export class Environment {
     skyMat.colorNode = withClouds.add(vec3(0.6, 0.65, 0.8).mul(this.uSky.flash).mul(clouds.add(0.3)));
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
+    // por último entre os opacos (os transparentes vêm depois de qualquer jeito): só pinta o que nada cobriu. Antes era o
+    // primeiro e o céu (duas leituras de ruído) era calculado na tela inteira e depois coberto pelo chão e pelos muros
+    this.sky.renderOrder = 1000;
     scene.add(this.sky);
     this.applyShadowPreset();
     this.update(0, new THREE.Vector3());

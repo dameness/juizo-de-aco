@@ -41,8 +41,10 @@ export const PRESETS: Record<PresetName, Preset> = {
     maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.1, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true,
   },
   baixo: {
+    // sem FXAA: era um passo de tela cheia a mais só para ele (o tom ia para outro alvo antes) e um laço de leituras por
+    // pixel; com a imagem a 0,7 esticada pelo navegador a borda já sai macia (e mais nítida que com o FXAA por cima)
     name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, shadowMapSize: 1024, shadowFar: 40,
-    aa: 'fxaa', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
+    aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
     maxPointLights: 3, flashLight: false, particleScale: 0.4, vegetationDensity: 0.35, drawDistance: 220, lodBias: 0.6, preferWebGPU: false,
   },
   medio: {

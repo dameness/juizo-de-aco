@@ -1,6 +1,6 @@
 // Autoajuste: na 1ª execução começa no Baixo, mede 10 s e desce para o Mínimo se faltar folga (grava como automático).
-// Depois, resolução dinâmica segura os 60 fps; se mesmo na resolução mínima ficar abaixo de ~30 fps por 10 s, desce um preset
-// (com aviso na tela). A escolha que o jogador fez em Opções nunca é sobrescrita: a descida vale só para a sessão.
+// Depois, resolução dinâmica segura os 60 fps; se mesmo na resolução mínima a média ficar abaixo de ~50 fps com os piores
+// quadros (p95) acima de 25 ms por 10 s, desce um preset (com aviso na tela). A escolha que o jogador fez em Opções nunca é sobrescrita: a descida vale só para a sessão.
 import { PRESET_ORDER, autoSavePreset, savedPreset, type PresetName, type PresetStore } from './presets.ts';
 import type { Gfx } from './gfx.ts';
 
@@ -23,8 +23,10 @@ export class PerfTuner {
   private overFor = 0;
   private failScale = Infinity;
   private failWait = 5000;
-  /** tempo seguido (ms) bem lento já na resolução mínima */
-  private slowFor = 0;
+  /** quadros da janela atual (5 s) já na resolução mínima, e quantas janelas lentas seguidas */
+  private win: number[] = [];
+  private winT = 0;
+  private slowWins = 0;
   onPresetChange?: (p: PresetName) => void;
   private gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>;
   /** onde grava (padrão: localStorage; os testes passam um mapa) */
@@ -68,11 +70,25 @@ export class PerfTuner {
       }
       return;
     }
-    // vigia: já na resolução mínima e ainda abaixo de ~30 fps por 10 s seguidos → um preset abaixo
+    // vigia: já na resolução mínima, janelas de 5 s; lenta se a média passa de 20 ms (menos de 50 fps) e os piores
+    // quadros (p95) de 25 ms. Duas seguidas (10 s) → um preset abaixo. Antes só descia abaixo de ~30 fps de média, e no
+    // PC fraco o Baixo ficava em 35–45 fps com trancos sem nunca chegar ao Mínimo.
     const atMin = this.gfx.renderScale <= this.gfx.preset.minRenderScale + 0.01;
-    this.slowFor = atMin && this.smoothed > BUDGET * 2 ? this.slowFor + frameMs : 0;
-    if (this.slowFor > 10000) {
-      this.slowFor = 0;
+    if (!atMin) { this.win.length = 0; this.winT = 0; this.slowWins = 0; }
+    else {
+      this.win.push(frameMs); this.winT += frameMs;
+      if (this.winT >= 5000) {
+        const w = this.win;
+        w.sort((a, b) => a - b);
+        let sum = 0;
+        for (let i = 0; i < w.length; i++) sum += w[i];
+        const slow = sum / w.length > BUDGET * 1.2 && w[Math.floor(w.length * 0.95)] > BUDGET * 1.5;
+        this.slowWins = slow ? this.slowWins + 1 : 0;
+        w.length = 0; this.winT = 0;
+      }
+    }
+    if (this.slowWins >= 2) {
+      this.slowWins = 0;
       const cur = PRESET_ORDER.indexOf(this.gfx.preset.name);
       if (cur > 0) {
         const down = PRESET_ORDER[cur - 1];
@@ -131,7 +147,7 @@ export class PerfTuner {
 
   /** Partida nova (o quadro de pré-aquecimento é longo): as médias recomeçam e a resolução fica 1 s sem mexer. */
   settle(now: number) {
-    this.smoothed = BUDGET; this.fast = BUDGET; this.okFor = 0; this.overFor = 0; this.slowFor = 0;
+    this.smoothed = BUDGET; this.fast = BUDGET; this.okFor = 0; this.overFor = 0; this.win.length = 0; this.winT = 0; this.slowWins = 0;
     this.settleUntil = now + 1000;
   }
 }

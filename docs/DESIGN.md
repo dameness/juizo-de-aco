@@ -124,9 +124,12 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 ## Gráficos (dark realista)
 - Direção de arte: paleta fria e dessaturada; o fogo laranja é a principal cor quente; sangue vermelho-escuro; metal PBR
   refletindo o fogo; névoa densa; grading com LUT; vinheta e grão leves.
-- Presets. Na 1ª execução, começa no Baixo em GPU integrada, mede 10 s e sobe se sobrar. A resolução dinâmica segura os 60 fps.
-  - Baixo: escala de render 0,7; 1 cascata de sombra 1024; FXAA; névoa analítica; sem AO; partículas limitadas;
-    no máximo 4 luzes pontuais, nenhuma com sombra.
+- Presets. Na 1ª execução, começa no Baixo em GPU integrada, mede 10 s e desce se faltar. A resolução dinâmica segura os 60 fps;
+  se mesmo na resolução mínima a média fica abaixo de ~50 fps (p95 acima de 25 ms) por 10 s, desce um preset (com aviso).
+  - Mínimo: escala 0,5; sem sombra do sol (mancha sob cada um); sem luzes pontuais; materiais sem mapa de normal; só o tom
+    e os efeitos de dano depois da cena.
+  - Baixo: escala de render 0,7; 1 cascata de sombra 1024; sem antisserrilhado (só a cena e um passo final com tom, LUT,
+    vinheta e grão); névoa analítica; sem AO; partículas limitadas; no máximo 3 luzes pontuais, nenhuma com sombra.
   - Médio: 2 cascatas, GTAO em meia resolução, bloom.
   - Alto: 3 cascatas de 2048, GTAO, SSR nas poças, névoa com raios de luz, TRAA.
   - Ultra: tudo do Alto + motion blur, DOF nas execuções, sombra das tochas, mais partículas e vegetação mais densa.

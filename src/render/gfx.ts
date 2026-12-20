@@ -56,6 +56,8 @@ export class Gfx {
   private parent: HTMLElement;
   readonly features: string[] = [];
   private failed: string[] = [];
+  /** Nós de pós desligados para medir (scripts/prof-custo.ts); como ?off=, mas trocável sem recarregar. */
+  debugOff: string[] = [];
 
   constructor(opts: GfxOptions) {
     this.parent = opts.canvasParent;
@@ -170,7 +172,7 @@ export class Gfx {
     let color: any = scenePass.getTextureNode('output');
     const depth = scenePass.getTextureNode('depth');
 
-    const dbg = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('off')?.split(',') ?? [] : [];
+    const dbg = [...this.debugOff, ...(typeof location !== 'undefined' ? new URLSearchParams(location.search).get('off')?.split(',') ?? [] : [])];
     const tryFeature = (name: string, fn: () => void) => {
       if (this.failed.includes(name) || dbg.includes(name)) return;
       try { fn(); this.features.push(name); } catch (e) { this.failed.push(name); console.warn('[gfx] recurso desligado:', name, e); }

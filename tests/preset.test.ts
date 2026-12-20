@@ -82,6 +82,22 @@ describe('vigia de desempenho', () => {
     expect(g.calls).toEqual(['minimo']);
     expect(startPreset(null, s)).toBe('minimo');
   });
+  it('Baixo a ~40 fps na resolução mínima desce para o Mínimo; a ~55 fps fica', () => {
+    const s = mem();
+    choosePreset('baixo', s);
+    const g = fakeGfx('baixo'), seen: PresetName[] = [];
+    const t = new PerfTuner(g, false, s);
+    t.onPresetChange = (p) => seen.push(p);
+    // 40 fps com um tranco a cada 20 quadros
+    for (let i = 0, ms = 0; ms < 11_000; i++) { const f = i % 20 === 0 ? 45 : 24; ms += f; t.frame(f, ms); }
+    expect(seen).toEqual(['minimo']);
+    expect(startPreset(null, s)).toBe('baixo');
+    const g2 = fakeGfx('baixo');
+    const t2 = new PerfTuner(g2, false, mem());
+    // 55 fps com trancos raros: segura
+    for (let i = 0, ms = 0; ms < 30_000; i++) { const f = i % 60 === 0 ? 40 : 17.5; ms += f; t2.frame(f, ms); }
+    expect(g2.calls).toEqual([]);
+  });
   it('1ª vez lenta: mede, desce para o Mínimo e grava como automático', () => {
     const s = mem();
     const g = fakeGfx('baixo');

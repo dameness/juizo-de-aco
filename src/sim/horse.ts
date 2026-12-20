@@ -185,17 +185,17 @@ export class Horse {
   }
 
   /** Inclinação do corpo para a frente (rad, + = frente desce): balanço do galope e arranque/freada. Sem o empinar. */
-  pitch(): number {
-    const rock = this.gait === 3 ? DM.sin(this.gaitPhase - Math.PI / 2) * (Math.abs(this.speed) > 8 ? 0.07 : 0.055) : 0;
+  pitch(phase = this.gaitPhase): number {
+    const rock = this.gait === 3 ? DM.sin(phase - Math.PI / 2) * (Math.abs(this.speed) > 8 ? 0.07 : 0.055) : 0;
     return (rock + this.surge * 0.05) * (this.state === 'stand' ? 1 : 0.3);
   }
 
   /** Sobe e desce da sela conforme o andamento. */
-  bob(): number {
+  bob(phase = this.gaitPhase): number {
     const amp = this.gait === 3 ? 0.07 : this.gait === 2 ? 0.045 : this.gait === 1 ? 0.015 : 0;
     // passo e trote: dois solavancos por passada, no alto na suspensão entre as diagonais; galope: um, depois que as
     // da frente saem do chão (mesmas fases das patas no render)
-    const ph = this.gait === 3 ? this.gaitPhase - Math.PI * 1.2 : this.gaitPhase * 2 + Math.PI * 0.62;
+    const ph = this.gait === 3 ? phase - Math.PI * 1.2 : phase * 2 + Math.PI * 0.62;
     return amp * DM.sin(ph) * (this.state === 'stand' ? 1 : 0.3);
   }
 

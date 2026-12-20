@@ -222,6 +222,8 @@ async function boot() {
   const preset: PresetName = startPreset(presetParam);
   // ?pl=N: luzes pontuais do preset (medir o custo delas)
   if (params.has('pl')) PRESETS[preset].maxPointLights = Number(params.get('pl'));
+  // ?aa=none|fxaa: antisserrilhado do preset (comparar prints e custo)
+  if (params.has('aa')) PRESETS[preset].aa = params.get('aa') as typeof PRESETS[PresetName]['aa'];
   matQuality.lite = preset === 'minimo';
   matQuality.anisotropy = preset === 'minimo' ? 1 : preset === 'baixo' ? 2 : 4;
   const gfx = new Gfx({ canvasParent: document.getElementById('app')!, preset });
@@ -1237,7 +1239,10 @@ async function boot() {
       if (input.zoom) { tp.zoomBy(input.zoom); input.zoom = 0; }
       const pel = views.kv.bonePos(camK.id, B.Pelvis);
       const downed = camK.state === 'down' || camK.state === 'dead' || camK.state === 'getup' || camK.state === 'crawl';
-      if (pel) focus.set(pel.x, downed ? pel.y + 0.5 : camK.pos.y + 1.45, pel.z);
+      // altura do corpo entre os dois últimos passos da sim, como a pelve (a cavalo ela sobe e desce com a passada: a
+      // 40–50 fps a câmera tremia em degraus de 1 ou 2 passos por quadro)
+      const py = camK.pos.y - (1 - alpha) * (camK.body.pos[B.Pelvis].y - camK.prevBody.pos[B.Pelvis].y);
+      if (pel) focus.set(pel.x, downed ? pel.y + 0.5 : py + 1.45, pel.z);
       let lp: THREE.Vector3 | null = null;
       if (m.lockTarget >= 0) { const c = views.kv.bonePos(m.lockTarget, B.Chest); if (c) lp = lockPos.copy(c); }
       if (turnLeft > 0) {
@@ -1560,6 +1565,8 @@ async function boot() {
   window.__juizo.loop = loop;
   (window.__juizo as any).input = input; // depuração e scripts de teste no navegador
   (window.__juizo as any).gfx = gfx; // idem (scripts/prof-draws.ts conta os draw calls por objeto)
+  (window.__juizo as any).env = env; // idem (scripts/prof-custo.ts liga e desliga partes da cena)
+  Object.defineProperty(window.__juizo, 'views', { get: () => views, configurable: true });
   window.__juizo.info = () => ({ backend: gfx.backend, preset: gfx.preset.name, scale: gfx.renderScale, features: gfx.features, ...gfx.info(), audio: audio?.ctx?.state ?? 'off', sons: audio?.cached });
 
   // ---------------- prints (cenas congeladas) ----------------

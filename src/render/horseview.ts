@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
 import type { Horse } from '../sim/horse.ts';
 import { HORSE, HORSE_STRIDE } from '../sim/horse.ts';
+import { DT } from '../sim/constants.ts';
 import { surfaceMaterial } from './materials.ts';
 
 const TAU = Math.PI * 2;
@@ -648,7 +649,10 @@ export class HorsesView {
       e.root.rotation.y = h.prevYaw + dy * alpha;
       const rear = lp(h.prevRear, h.rear), lean = lp(h.prevLean, h.lean), fallT = lp(h.prevFallT, h.fallT);
       const sp = Math.abs(h.speed);
-      const ph = h.gaitPhase / TAU;
+      // fase da passada entre os dois últimos passos da sim (como a posição): sem isso, a 40–50 fps as patas, o balanço
+      // e o sobe-e-desce andavam aos saltos de 1 ou 2 passos por quadro enquanto o corpo deslizava liso
+      const gph = h.gait > 0 && !h.dead ? h.gaitPhase - (1 - alpha) * (sp / HORSE_STRIDE[h.gait]) * TAU * DT : h.gaitPhase;
+      const ph = gph / TAU;
       const moving = h.gait > 0 && !h.dead;
       // mistura das andaduras pela velocidade (sem saltos na troca)
       const wWalk = moving ? 1 - smooth(2.6, 3.4, sp) : 0;
@@ -658,9 +662,9 @@ export class HorsesView {
       const ampK = moving ? smooth(0.05, 0.9, sp) : 0;
       const gal = wCanter + wGallop;
       // corpo: inclinação da sim (balanço do galope + arranque/freada) e o sobe-e-desce da passada
-      e.pivot.rotation.x = -rear * 0.85 + h.pitch();
+      e.pivot.rotation.x = -rear * 0.85 + h.pitch(gph);
       const crouch = h.crouch();
-      e.pivot.position.y = 0.9 + h.bob() - crouch;
+      e.pivot.position.y = 0.9 + h.bob(gph) - crouch;
       e.fall.rotation.z = lean;
       if (fallT > 0) {
         const s = h.fallSide, th = fallT * Math.PI * 0.47;
@@ -696,7 +700,7 @@ export class HorsesView {
         e.mane[i].rotation.x = Math.min(0.5, sp * 0.05);
       }
       // cauda: o sabugo levanta um pouco com a velocidade (mola), balança com a passada e espanta mosca parado
-      const want = 0.18 + Math.min(1, sp / 9) * 0.35 + gal * 0.2 + rear * 0.5 - h.pitch() * 2 + (h.dead ? -0.2 : 0);
+      const want = 0.18 + Math.min(1, sp / 9) * 0.35 + gal * 0.2 + rear * 0.5 - h.pitch(gph) * 2 + (h.dead ? -0.2 : 0);
       e.tailV += ((want - e.tailA) * 60 - e.tailV * 9) * dt;
       e.tailA += e.tailV * dt;
       const swish = !moving ? Math.max(0, Math.sin(t * 0.6 + h.id * 1.1) - 0.5) * Math.sin(t * 7) * 0.9 : Math.sin(ph * TAU) * 0.15 * ampK;
@@ -733,13 +737,13 @@ export class HorsesView {
       }
 
       const back = h.speed < 0;
-      const q = -rear * 0.85 + h.pitch();
+      const q = -rear * 0.85 + h.pitch(gph);
       for (const L of e.legs) {
         pose.hip = 0; pose.knee = 0; pose.fet = 0;
         if (moving) {
           // altura do quadril sobre o chão com o corpo inclinado em volta do quadril de trás
           const zr = (L.front ? 0.5 : -0.62) + 0.55;
-          const H = 0.9 + h.bob() - crouch + 0.12 * Math.cos(q) - zr * Math.sin(q);
+          const H = 0.9 + h.bob(gph) - crouch + 0.12 * Math.cos(q) - zr * Math.sin(q);
           const raw = (k: GaitDef) => { const p = ph + k.off[L.i]; return back ? 1 - (p - Math.floor(p)) : p - Math.floor(p); };
           if (wWalk > 0) legPose(raw(WALK), WALK, L.front, H, q, pose, wWalk);
           if (wTrot > 0) legPose(raw(TROT), TROT, L.front, H, q, pose, wTrot);
@@ -763,7 +767,7 @@ export class HorsesView {
           fet += rear * 0.8;
         } else if (!moving) {
           // as de trás seguram o peso: compensam a inclinação do corpo e dobram o jarrete
-          hip += rear * 0.85 - h.pitch();
+          hip += rear * 0.85 - h.pitch(gph);
           knee += rear * 0.38;
         }
         if (h.dead) { hip -= fallT * (L.front ? 0.5 : -0.4) * L.side * 0.4; knee += fallT * 0.3; }
