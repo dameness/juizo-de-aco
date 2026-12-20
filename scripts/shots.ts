@@ -136,6 +136,8 @@ export const SCENES: Record<string, string> = {
   // painel de saque aberto num baú (bolsa, chão, comparação) em 1280×720 e na janela pequena; itens largados de perto
   'saque-painel': 'shot=br&seed=4&at=6&inv=0',
   'saque-painel-pequeno': 'shot=br&seed=4&at=6&inv=0&vw=1024&vh=576',
+  // tudo vestido e a bolsa cheia (os ícones de cada vaga), na janela pequena
+  'saque-cheio-pequeno': 'shot=br&seed=4&at=6&inv=0&cheio&vw=1024&vh=576',
   'saque-chao': 'shot=br&seed=4&at=6&chao=1&oy=1.6&op=0.45&od=2.0',
   // tela de resultado do BR no fim (morto, outro venceu), na janela pequena: nada do HUD do vale por baixo
   'br-resultado-540': 'shot=br&seed=4&at=60&result=dead&vp=960x540',
