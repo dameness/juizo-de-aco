@@ -620,3 +620,9 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Duelos de bots** (Cavaleiro, 10 cada): escudo grande × Duelista 5:5, broquel × Duelista 4:5, escudo grande × Bruto 4:6,
   broquel × Malha 6:4.
 - Prints: `npm run shots -- escudo` (inclui `escudo-costas`). Online: mesma sim, entrada igual (sem campo novo no fio).
+
+## Carregamento (21/12/2026)
+- **Tela de carregamento em DOM, com etapas reais.** O progresso é a soma dos pesos das etapas já feitas mais a fração da atual (shaders = compilados/total); os pesos seguem o tempo medido. Nada de barra falsa: a etapa "placa de vídeo" não tem fração e fica parada com o brilho correndo (animação por transform, que continua mesmo com o JS ocupado).
+- **Soltar o jogo só com a GPU ociosa.** O driver compila no primeiro desenho; esperar `gpuIdle()` troca "jogo travado nos primeiros segundos" por "mais um pedaço da barra". No SwiftShader o tempo total de entrada fica parecido ou até maior (o `compileAsync` cede a um rAF lento); o ganho é a página nunca congelada à vista. No PC o rAF é de ~16 ms e o `compileAsync` paraleliza onde há KHR_parallel_shader_compile: conferir lá.
+- **Jolt em pacote dinâmico, o resto não.** O WASM é ~56% do código; o resto dos modos junto não chega a 100 KB, então não se dividiu por modo (mexeria no `main.ts`, que outras frentes editam, sem ganho).
+- **Regra do projeto mantida:** `src/sim` continua sem three/DOM; o único toque nele é o `import()` do Jolt em `physics/jolt.ts` (resultado idêntico no Node e nos testes).
