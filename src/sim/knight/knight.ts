@@ -22,6 +22,7 @@ import { surfaceAt } from '../world/surface.ts';
 import { HORSE, type Horse } from '../horse.ts';
 import { DM, sinCosOf } from '../dmath.ts';
 import { widenNumbers } from '../shapes.ts';
+import { climbWanted, newClimbPlan, probeClimb, CLIMB, type ClimbPlan } from './climb.ts';
 
 /** fôlego: gasto ×0,75, recupera 26/s (menos o peso da armadura) depois de 0,5 s sem gastar */
 export const STAMINA = { costMul: 0.75, regen: 26, delay: 0.5 };
@@ -59,6 +60,8 @@ export interface KnightHost {
   shootArrow?(k: Knight, from: V3, yaw: number, pitch: number, draw: number, bolt?: boolean, ember?: boolean): void;
   /** Repulsão do cajado: o sopro em cone na frente de k. */
   castWave?(k: Knight): void;
+  /** Escalar/pular até (x,z) não sai da área de jogo (nem entra no fogo). */
+  climbOk?(k: Knight, x: number, z: number): boolean;
 }
 
 /** Marca de golpe na armadura/carne (amassado, corte), em coordenadas locais do osso. */
@@ -125,6 +128,13 @@ export class Knight {
   readonly moveWorld = v3();
   rollDir: 'f' | 'b' | 'l' | 'r' = 'f';
   private readonly rollVel = v3();
+  /** Escalada: o plano achado (sondagem) e o em andamento; de onde partiu. */
+  readonly climb: ClimbPlan = newClimbPlan();
+  private readonly climbFrom = v3();
+  /** O Espaço agora escala (1), pula por cima (2) ou rola (0). Para o HUD e os bots; a sim decide de novo no aperto. */
+  climbHint = 0;
+  /** passos até a próxima sondagem da dica (a cada 3, defasado pelo id) */
+  private climbScan = 0;
   private captured = new Pose();
   /** Velocidade horizontal de empurrão (cambaleio) */
   readonly push = v3();
@@ -190,6 +200,7 @@ export class Knight {
     this.id = id;
     this.name = name;
     this.voice = voice;
+    this.climbScan = id % 3;
     this.eq = Equipment.fromLoadout(loadout);
     vCopy(this.pos, spawn);
     this.yaw = yaw;
@@ -362,6 +373,7 @@ export class Knight {
     this.stateT += DT;
     this.updateStats();
     this.updateState(input);
+    this.updateClimbHint(input);
     this.combat.update(input, this.pressed);
     // combate limita giro e passo
     const c = this.combat;
@@ -369,6 +381,7 @@ export class Knight {
     this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'parried' || c.act === 'recoil' ? 0.6
       : c.act === 'grab' ? 0.6 : c.act === 'hold' ? 0.3 : c.guard ? 0.7 : 1;
     if (this.mount >= 0) this.mountedMove(input);
+    else if (this.state === 'climb') this.climbMove();
     else this.moveCapsule(input);
     this.buildGhost();
     this.driveRagdoll();
@@ -474,9 +487,16 @@ export class Knight {
         if (k.balance <= 0) { k.fall(); break; }
         if (k.legless()) { k.fall(2.5); break; }
         // aparado (aberto) não rola para fugir da resposta
-        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.combat.act !== 'parried' && k.stamina > 12) k.startRoll(input);
+        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.combat.act !== 'parried' && k.stamina > 12) {
+          // olhando para um obstáculo baixo (e sem pedir direção para o lado/trás) o Espaço escala; senão rola
+          if (k.combat.act === 'none' && k.stamina >= CLIMB.minStamina && climbWanted(k, input) && probeClimb(k, k.climb)) k.startClimb();
+          else k.startRoll(input);
+        }
         break;
       }
+      case 'climb':
+        if (k.stateT >= k.stateDur) k.finishClimb();
+        break;
       case 'roll':
         if (k.stateT >= k.stateDur) k.setState('stand');
         k.invulnerable = k.stateT > 0.06 && k.stateT < 0.06 + clamp(0.24 - k.weight * 0.1, 0.1, 0.24);
@@ -496,6 +516,64 @@ export class Knight {
         break;
     }
     if (k.state !== 'roll') k.invulnerable = false;
+  }
+
+  /** Dica do Espaço para o HUD e os bots (a mesma sondagem do aperto, a cada 3 passos). */
+  private updateClimbHint(input: InputFrame) {
+    if (this.state !== 'stand' || this.mount >= 0 || !this.canAct() || this.combat.act !== 'none') { this.climbHint = 0; this.climbScan = 0; return; }
+    if (--this.climbScan > 0) return;
+    this.climbScan = 3;
+    this.climbHint = climbWanted(this, input) && probeClimb(this, this.climb) ? (this.climb.vault ? 2 : 1) : 0;
+  }
+
+  /** Começa a escalar o obstáculo achado em this.climb. */
+  startClimb() {
+    const c = this.climb;
+    vCopy(this.climbFrom, this.pos);
+    this.useStamina(c.cost);
+    this.setState('climb', c.dur);
+    this.climbHint = 0;
+    this.host.emit({ type: 'voice', knight: this.id, cat: 'effort', intensity: clamp(0.4 + c.h * 0.25, 0.4, 0.9) });
+  }
+
+  /** Terminou: de pé em cima (ou do outro lado). */
+  private finishClimb() {
+    const c = this.climb;
+    this.teleportCapsule(c.lx, c.ly, c.lz);
+    vSet(this.vel, 0, 0, 0);
+    this.onGround = true;
+    this.setState('stand');
+    this.host.emit({ type: 'footstep', knight: this.id, pos: v3(c.lx, c.ly, c.lz), surface: surfaceAt(this.host.world, c.lx, c.ly, c.lz), heavy: this.weight * (c.vault ? 1.2 : 0.8) });
+  }
+
+  /**
+   * Escalando: a cápsula segue um caminho roteirizado (encosta, sobe, passa por cima, desce do outro lado) e o corpo
+   * vai atrás pelo fantasma. Golpe no meio derruba (fall).
+   */
+  private climbMove() {
+    const k = this, c = k.climb;
+    const t = clamp(k.stateT / k.stateDur, 0, 1);
+    k.yaw = wrapAngle(k.yaw + clamp(wrapAngle(c.yaw - k.yaw), -10 * DT, 10 * DT));
+    qFromYaw(k.yawQ, k.yaw);
+    const app = smoothstep(0, 0.15, t);
+    const ax = lerp(k.climbFrom.x, c.sx, app), az = lerp(k.climbFrom.z, c.sz, app);
+    let nx: number, ny: number, nz: number;
+    if (!c.vault) {
+      const up = smoothstep(0.1, 0.6, t), fw = smoothstep(0.6, 0.92, t);
+      ny = lerp(lerp(k.climbFrom.y, c.ey + 0.03, up), c.ly, fw);
+      nx = lerp(ax, c.lx, fw); nz = lerp(az, c.lz, fw);
+    } else {
+      const up = smoothstep(0.06, 0.4, t), ov = smoothstep(0.28, 0.8, t), dn = smoothstep(0.62, 0.96, t);
+      ny = lerp(lerp(k.climbFrom.y, c.ey + 0.06, up), c.ly, dn);
+      nx = lerp(ax, c.lx, ov); nz = lerp(az, c.lz, ov);
+    }
+    vSet(k.vel, (nx - k.pos.x) / DT, (ny - k.pos.y) / DT, (nz - k.pos.z) / DT);
+    vSet(k.pos, nx, ny, nz);
+    const tv = k.tmpVec;
+    tv.Set(0, 0, 0);
+    k.char.SetLinearVelocity(tv);
+    k.char.SetPosition(k.host.phys.rvec(nx, ny, nz));
+    k.onGround = true;
   }
 
   /** Pode iniciar ação (não está caído, rolando ou levantando). */
@@ -526,6 +604,8 @@ export class Knight {
 
   fall(extra = 0) {
     if (this.state === 'down' || this.state === 'dead') return;
+    // derrubado escalando: cai de onde está (a cápsula volta a ter gravidade)
+    if (this.state === 'climb') { this.onGround = false; this.vel.y = Math.min(this.vel.y, 0); }
     if (this.mount >= 0) { this.host.unseat?.(this); extra += 0.6; }
     this.setState('down', 1.3 + extra + this.weight * 0.3);
     this.strengthMul = 0.04; this.strengthRecover = 0;
@@ -780,6 +860,12 @@ export class Knight {
     a.state = this.state;
     a.t = this.stateDur > 0 ? clamp(this.stateT / this.stateDur, 0, 1) : 0;
     a.rollDir = this.rollDir;
+    if (this.state === 'climb') {
+      // borda (mãos) no referencial do corpo: x esquerda, z frente
+      const c = this.climb, dx = c.ex - this.pos.x, dz = c.ez - this.pos.z, cy = DM.cos(this.yaw), sy = DM.sin(this.yaw);
+      vSet(a.climbEdge, dx * cy - dz * sy, c.ey - this.pos.y, dx * sy + dz * cy);
+      a.climbVault = c.vault;
+    }
     // velocidade local
     const c = DM.cos(-this.yaw), s = DM.sin(-this.yaw);
     a.localVel.x = this.vel.x * c + this.vel.z * s;
@@ -835,6 +921,11 @@ export class Knight {
         strength = 0.9; pelvisDrive = 1; assist = 0.55 * (1 - smoothstep(0.85, 1, t)) + 0.15;
         break;
       }
+      case 'climb': {
+        const t = this.stateT / this.stateDur;
+        strength = 1; pelvisDrive = 1; assist = 0.45 * (1 - smoothstep(0.88, 1, t)) + 0.15;
+        break;
+      }
       case 'getup': {
         const t = this.stateT / this.stateDur;
         strength = lerp(0.35, 1, smoothstep(0, 0.6, t)) * Math.max(this.strengthMul, 0.35);
@@ -849,7 +940,7 @@ export class Knight {
     rag.strength = strength;
     rag.pelvisDrive = pelvisDrive;
     // em pé/rolando/levantando o chão é da cápsula: pernas animadas atravessam o estático
-    const upright = this.state === 'stand' || this.state === 'roll' || (this.state === 'getup' && this.stateT / this.stateDur > 0.55);
+    const upright = this.state === 'stand' || this.state === 'roll' || this.state === 'climb' || (this.state === 'getup' && this.stateT / this.stateDur > 0.55);
     rag.setLegsOnStatic(!upright);
     vCopy(this.pelvisTarget.pos, this.ghost.pos[B.Pelvis]);
     qCopy(this.pelvisTarget.rot, this.ghost.rot[B.Pelvis]);
@@ -926,6 +1017,7 @@ export class Knight {
   /** Cambaleio: os motores perdem força e o corpo cede na direção do golpe. src = direção de onde veio (mundo). */
   stagger(amount: number, src: V3) {
     if (this.dead) return;
+    if (this.state === 'climb') { this.fall(0.3); return; }
     const a = clamp(amount, 0, 1.5);
     this.strengthMul = Math.min(this.strengthMul, clamp(1 - 0.55 * a, 0.2, 0.92));
     this.strengthRecover = 1.1;

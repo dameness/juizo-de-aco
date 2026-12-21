@@ -4,6 +4,7 @@ import { findExecVictim } from '../sim/combat/execution.ts';
 import type { InteractHint } from '../sim/br/br.ts';
 import type { ThreatView } from './hud.ts';
 import { SPELL, WEAPONS } from '../sim/data.ts';
+import { CLIMB } from '../sim/knight/climb.ts';
 
 /** Alcance do Tab com arco, besta ou cajado (m). */
 export const BOW_TAB_RANGE = 60;
@@ -131,7 +132,7 @@ export function keyRows(c: HintCtx): Row[] {
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
     closeRows();
     g = 'Movimento';
-    add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
+    add('Shift', 'correr'); spaceRow(add, me); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
@@ -150,7 +151,7 @@ export function keyRows(c: HintCtx): Row[] {
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, ess < E && fd < 3.5);
     closeRows();
     g = 'Movimento';
-    add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
+    add('Shift', 'correr'); spaceRow(add, me); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
     eRow(); bRow();
@@ -167,7 +168,7 @@ export function keyRows(c: HintCtx): Row[] {
     add('3', me.eq.dagger ? 'sacar a adaga' : 'sem adaga', !!me.eq.dagger && free, fd < 3.5);
     closeRows();
     g = 'Movimento';
-    add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
+    add('Shift', 'correr'); spaceRow(add, me); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
@@ -200,7 +201,7 @@ export function keyRows(c: HintCtx): Row[] {
   if (threat && !threat.grab) add('Dir', 'aparar no tempo', true, true);
   else if (c.guardDir && c.locked) add('Mouse', 'puxe ↑ ← → para pôr a guarda');
   else add('Dir', 'guarda (no tempo: aparar)');
-  add('Espaço', 'rolar');
+  spaceRow(add, me);
   g = 'Movimento';
   add('Shift', 'correr');
   add('Tab', tabText);
@@ -209,6 +210,12 @@ export function keyRows(c: HintCtx): Row[] {
   g = 'Itens';
   eRow(); bRow();
   return rows;
+}
+
+/** Espaço: escalar/pular por cima olhando para um obstáculo baixo (a sim diz em climbHint), senão rolar. */
+function spaceRow(add: (k: string, t: string, on?: boolean, hot?: boolean) => void, me: Knight) {
+  if (me.climbHint) add('Espaço', me.climbHint === 2 ? 'pular por cima' : 'escalar', me.stamina >= CLIMB.minStamina, true);
+  else add('Espaço', 'rolar');
 }
 
 /** Livre para começar algo (sem golpe, sem tiro em andamento). */

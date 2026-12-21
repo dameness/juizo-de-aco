@@ -522,6 +522,8 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   // golpe que encosta no armado do agarrão o corta (mesmo resvalando na placa)
   if ((res.damage > 2 && (va === 'bandage' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
   v.bleed = Math.min(DMG.bleed.max * 2, v.bleed + res.bleed);
+  // escalando, qualquer golpe que pega derruba (pendurado não se defende)
+  if (v.state === 'climb' && !v.dead) v.fall(0.3);
   // empurrão físico no osso
   if (v.rag && res.impulse > 0) {
     _imp.x = dir.x * res.impulse; _imp.y = dir.y * res.impulse * 0.5; _imp.z = dir.z * res.impulse;

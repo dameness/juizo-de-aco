@@ -133,6 +133,13 @@ export const SCENES: Record<string, string> = {
   'armeiro-0': 'shot=br&seed=4&at=0.5&rack=0&view=wall',
   'armeiro-1': 'shot=br&seed=4&at=0.5&rack=1&view=wall',
   'armeiro-lanca': 'shot=br&seed=1&at=0.5&rack=0&view=wall',
+  // escalar: a dica no painel e na mira (câmera do jogo), uma carroça do vale no meio da subida, na borda e em cima, a do pátio, a cerca do vale
+  'escalar-dica': 'scene=sandbox&shot=escalar&cam=jogo&loadout=duelist',
+  'escalar-sobe': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=0.45&oy=1.57&od=3.2',
+  'escalar-borda': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=0.8&oy=1.57&od=3.2',
+  'escalar-em-cima': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=1.8&oh=0.4&oy=1.2&od=3.6',
+  'escalar-patio': 'scene=sandbox&shot=escalar&loadout=fullplate&at=0.6&oy=-1.3',
+  'escalar-cerca': 'scene=sandbox&shot=escalar&map=valley&alvo=fence&loadout=mail&at=0.45&od=3.6',
   // F5: o vale
   vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25',
   'vila-chamas': 'scene=vale&shot=vale&ox=145&oz=-22&oh=1&oy=2.2&op=0.16&od=30&wx=0.55',

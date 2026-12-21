@@ -40,6 +40,7 @@ import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
+import { CLIMB } from './sim/knight/climb.ts';
 import { B, BONE_COUNT } from './sim/skeleton.ts';
 import { ReplayBuffer, BONE_F } from './render/replay.ts';
 import type { Knight } from './sim/knight/knight.ts';
@@ -470,6 +471,7 @@ async function boot() {
     near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
     testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
     // liça: boneco de cota de malha e parado (sem guarda), para o golpe a galope entrar e contar
+    ...(shot === 'escalar' ? { map: (params.get('map') === 'valley' ? 'valley' : 'courtyard') as 'valley' | 'courtyard' } : {}),
     ...(mounted || params.has('mounted') || shot === 'cavalo' ? { map: 'tiltyard' as const, mounted: true, testProps: 0,
       ...(shot ? {} : { foe: params.get('foe') ?? 'mail', ai: (params.get('ai') ?? 'idle') as DummyMode | 'bot' }) } : {}),
   });
@@ -1159,7 +1161,7 @@ async function boot() {
     return dropOut;
   };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     netFrameSteps = 0;
@@ -1524,6 +1526,8 @@ async function boot() {
     // painel de teclas: o que o jogador pode fazer agora
     const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled && !invPanel.visible;
     keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible && (!p || sim.interactChoice(p) !== 'horse') ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && sim.interactChoice(p) === 'horse', ride: rideHint(sim, p), inv: scene === 'br' } : null);
+    // olhando para um obstáculo baixo: o Espaço escala (a sim decide; aqui só a dica abaixo da mira)
+    hud.climbPrompt(khOn && p!.climbHint ? (p!.climbHint === 2 ? 'Pular por cima' : 'Escalar') : null, !!p && p.stamina < CLIMB.minStamina);
 
     // fim da partida
     if (m.result && endAt < 0) {
@@ -2036,11 +2040,36 @@ async function boot() {
     orbit.update();
     fxFrozen = true;
   }
+  if (shot === 'escalar' && player) {
+    // escalada: o jogador de frente para o obstáculo (alvo = tag da caixa: cart, crate, fence...; n = qual delas) a
+    // `d` m da face; Espaço e o quadro `at` s depois (sem at: a dica antes de apertar). Câmera em volta (oy relativo)
+    const tag = params.get('alvo') ?? 'cart', nth = Number(params.get('n') ?? 0);
+    const st = sim.world.statics.filter((b) => b.tag === tag && !b.noCollide)[nth] ?? sim.world.statics[1];
+    const by = 2 * Math.atan2(st.rot.y, st.rot.w), side = Number(params.get('lado') ?? 1);
+    const fx = Math.sin(by) * side, fz = Math.cos(by) * side, d = st.half.z + 0.3 + Number(params.get('d') ?? 0.6);
+    const px = st.pos.x + fx * d, pz = st.pos.z + fz * d;
+    player.teleport(px, sim.phys.groundHeight(px, pz, st.pos.y + st.half.y + 2, 0) + 0.02, pz);
+    player.yaw = Math.atan2(-fx, -fz);
+    const inp = ins[player.id];
+    inp.yaw = player.yaw;
+    for (let i = 0; i < 40; i++) sim.step(ins);
+    if (params.has('at')) {
+      const n = Math.round(60 * Number(params.get('at')));
+      for (let i = 0; i < n + 2; i++) { inp.buttons = i === 1 ? BTN.ROLL : 0; sim.step(ins); }
+      inp.buttons = 0;
+    }
+    sim.events = [];
+    const c = player.body.pos[B.Pelvis];
+    orbit.target.set(c.x, c.y + Number(params.get('oh') ?? 0.1), c.z);
+    orbit.yaw = player.yaw + Number(params.get('oy') ?? 1.2); orbit.pitch = Number(params.get('op') ?? 0.12); orbit.dist = Number(params.get('od') ?? 4);
+    orbit.update();
+    hud.show(true);
+  }
   if (shot === 'castelo' || shot === 'menu') {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar';
   loop.start();
 }
 

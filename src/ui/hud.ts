@@ -190,6 +190,7 @@ export class Hud {
       <div class="stance hidden"><i class="s-left"></i><i class="s-top"></i><i class="s-right"></i></div>
       <div class="aim"><i class="aim-dot"></i><span class="aim-label"></span></div>
       <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span><div class="xh-drop hidden"></div></div>
+      <div class="climb-prompt hidden"><kbd>Espaço</kbd><span></span></div>
       <div class="softmark hidden"></div>
       <div class="leadmark hidden"><i></i></div>
       <div class="threat hidden"><i class="th-target"></i><i class="th-ring"></i><i class="th-arc"></i><b class="th-lbl"></b></div>
@@ -212,7 +213,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -332,6 +333,18 @@ export class Hud {
     el.classList.toggle('on', x.on);
     el.classList.toggle('reach', x.reach);
     this.els['xh-label'].textContent = x.label;
+  }
+
+  private climbKey = '';
+  /** "Espaço Escalar / Pular por cima" abaixo da mira, olhando para um obstáculo baixo; apagado sem fôlego. null esconde. */
+  climbPrompt(text: string | null, dim = false) {
+    const key = text ? `${text}|${dim}` : '';
+    if (key === this.climbKey) return;
+    this.climbKey = key;
+    const el = this.els['climb-prompt'];
+    el.classList.toggle('hidden', !text);
+    el.classList.toggle('dim', dim);
+    if (text) (el.querySelector('span') as HTMLElement).textContent = text;
   }
 
   private xhAt = '';

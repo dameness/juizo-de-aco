@@ -35,7 +35,7 @@ const CONTROLS: [string, string][] = [
   ['Botão esquerdo', 'cortar (a altura da câmera escolhe alto/meio/baixo; A/D escolhe o lado; segure para carregar). Apertado durante um golpe fica guardado e sai no encaixe do combo'],
   ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
   ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
-  ['Espaço', 'cambalhota na direção'],
+  ['Espaço', 'cambalhota na direção; olhando de perto para um obstáculo de até 2 m (carroça, caixote, mureta), escala; cerca ou mureta fina, pula por cima'],
   ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'],
   ['Shift', 'correr'],
   ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
