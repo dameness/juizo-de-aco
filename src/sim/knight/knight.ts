@@ -10,8 +10,9 @@ import { B, BONES, BONE_COUNT, REGIONS, subtree, type Region } from '../skeleton
 import { Pose, WorldPose, forwardKinematics } from '../anim/pose.ts';
 import { animate, leftArmToHilt, newAnimInput, newGripHold, swordPose, type AnimInput, type BodyState, type SwordPose } from '../anim/animator.ts';
 import { Ragdoll } from './ragdoll.ts';
-import { Equipment, type WeaponItem } from './equipment.ts';
-import { LOOT, SPELL, WEAPONS } from '../data.ts';
+import { Equipment, type ShieldItem, type WeaponItem } from './equipment.ts';
+import { ELIXIR, LOOT, SHIELDS, SPELL, WEAPONS, type ShieldTypeId } from '../data.ts';
+import { shieldSound } from './shield.ts';
 import { Combat, DASH, STEP_IN } from '../combat/combat.ts';
 import { GRAP } from '../combat/grapple.ts';
 import type { Rng } from '../rng.ts';
@@ -22,6 +23,7 @@ import { surfaceAt } from '../world/surface.ts';
 import { HORSE, type Horse } from '../horse.ts';
 import { DM, sinCosOf } from '../dmath.ts';
 import { widenNumbers } from '../shapes.ts';
+import { climbWanted, newClimbPlan, probeClimb, CLIMB, type ClimbPlan } from './climb.ts';
 
 /** fôlego: gasto ×0,75, recupera 26/s (menos o peso da armadura) depois de 0,5 s sem gastar */
 export const STAMINA = { costMul: 0.75, regen: 26, delay: 0.5 };
@@ -59,6 +61,8 @@ export interface KnightHost {
   shootArrow?(k: Knight, from: V3, yaw: number, pitch: number, draw: number, bolt?: boolean, ember?: boolean): void;
   /** Repulsão do cajado: o sopro em cone na frente de k. */
   castWave?(k: Knight): void;
+  /** Escalar/pular até (x,z) não sai da área de jogo (nem entra no fogo). */
+  climbOk?(k: Knight, x: number, z: number): boolean;
 }
 
 /** Marca de golpe na armadura/carne (amassado, corte), em coordenadas locais do osso. */
@@ -72,9 +76,43 @@ const DAGGER_HAND_TWIST = 20 * DEG;
 const _q = q4(), _q2 = q4(), _v = v3(), _v2 = v3();
 /** ângulo (a) e seu seno/cosseno (s, c): ver sinCosOf */
 const _sc = { a: 0, s: 0, c: 0 };
+/** Velocidade pedida no plano (m/s), ajustada por `keepApart` sem alocar. */
+const _dv = { x: 0, z: 0 };
+/**
+ * Distância mínima (centro a centro, m) entre dois cavaleiros em pé. As cápsulas (r 0,3) paravam a ~0,66 m, e com o
+ * ombro e o braço da arma isso é um corpo dentro do outro; daqui para dentro quem anda para cima do outro perde a
+ * parte da velocidade que o aproxima (cheio a SEP, de graça a SEP + FADE) e quem já está dentro é afastado devagar.
+ */
+export const BODY_SEP = 0.95;
+const BODY_FADE = 0.2;
 const Z_AXIS = v3(0, 0, 1);
 /** quanto a mão esquerda é puxada para o cabo fora do golpe (0..1 da velocidade por passo) */
 const GRIP_HOLD = 0.9;
+
+/** Tira de `_dv` o que aproxima `k` de outro cavaleiro em pé abaixo de BODY_SEP e o afasta de quem já entrou. */
+function keepApart(k: Knight) {
+  const list = k.host.knights;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o === k || o.dead || o.state !== 'stand' || o.mount >= 0 || o.execBy >= 0) continue;
+    const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z;
+    if (dx > BODY_SEP + BODY_FADE || dx < -BODY_SEP - BODY_FADE || dz > BODY_SEP + BODY_FADE || dz < -BODY_SEP - BODY_FADE) continue;
+    if (Math.abs(o.pos.y - k.pos.y) > 1) continue;
+    // agarrados ficam a um palmo de propósito (GRAP.dist)
+    if (o.combat.act === 'hold' || o.combat.act === 'held' || k.combat.act === 'hold' || k.combat.act === 'held') continue;
+    const d = DM.hypot(dx, dz);
+    if (d >= BODY_SEP + BODY_FADE) continue;
+    let nx: number, nz: number;
+    if (d > 1e-3) { nx = dx / d; nz = dz / d; } else { nx = k.id < o.id ? 1 : -1; nz = 0; } // exatamente no mesmo ponto: cada um para um lado
+    const w = d <= BODY_SEP ? 1 : (BODY_SEP + BODY_FADE - d) / BODY_FADE;
+    const inward = _dv.x * nx + _dv.z * nz;
+    if (inward > 0) { _dv.x -= inward * w * nx; _dv.z -= inward * w * nz; }
+    if (d < BODY_SEP) {
+      const out = Math.min(1.2, (BODY_SEP - d) * 3);
+      _dv.x -= nx * out; _dv.z -= nz * out;
+    }
+  }
+}
 
 export class Knight {
   readonly id: number;
@@ -106,6 +144,10 @@ export class Knight {
   burned = 0;
   stamina = 100;
   staminaDelay = 0;
+  /** vigor do elixir: segundos em que o fôlego volta mais rápido (ELIXIR.regenMul) */
+  vigor = 0;
+  /** vida que o elixir ainda vai devolver (aos poucos, ELIXIR.heal em ELIXIR.healSec) */
+  healLeft = 0;
   balance = 100;
   stun = 0;
   ring = 0;
@@ -125,6 +167,13 @@ export class Knight {
   readonly moveWorld = v3();
   rollDir: 'f' | 'b' | 'l' | 'r' = 'f';
   private readonly rollVel = v3();
+  /** Escalada: o plano achado (sondagem) e o em andamento; de onde partiu. */
+  readonly climb: ClimbPlan = newClimbPlan();
+  private readonly climbFrom = v3();
+  /** O Espaço agora escala (1), pula por cima (2) ou rola (0). Para o HUD e os bots; a sim decide de novo no aperto. */
+  climbHint = 0;
+  /** passos até a próxima sondagem da dica (a cada 3, defasado pelo id) */
+  private climbScan = 0;
   private captured = new Pose();
   /** Velocidade horizontal de empurrão (cambaleio) */
   readonly push = v3();
@@ -135,6 +184,8 @@ export class Knight {
   invulnerable = false;
   /** Treino guiado: golpe e sangramento não matam nem decepam (a vida para em 1 e volta); só a execução mata. */
   training = false;
+  /** prints: escudo sempre na guarda alta */
+  forceShieldUp = false;
   /** Prévia do menu: além do treino, ninguém pode ser executado (a luta de fundo nunca termina). */
   spar = false;
   /** Força dos motores pedida por efeitos (cambaleio, atordoamento). 1 = normal */
@@ -190,6 +241,7 @@ export class Knight {
     this.id = id;
     this.name = name;
     this.voice = voice;
+    this.climbScan = id % 3;
     this.eq = Equipment.fromLoadout(loadout);
     vCopy(this.pos, spawn);
     this.yaw = yaw;
@@ -235,11 +287,39 @@ export class Knight {
     this.char.SetCharacterVsCharacterCollision(this.host.charVsChar);
   }
 
-  /** Armadura vestida e o que vai na bolsa (saque do BR) pesam; a bolsa conta só em parte (LOOT.bagLoad). */
+  /** Armadura vestida, escudo e o que vai na bolsa (saque do BR) pesam; a bolsa conta só em parte (LOOT.bagLoad). */
   refreshWeight() {
     this.armorMass = this.eq.armorMass();
     this.bagMass = this.eq.bagMass();
-    this.weight = knightWeight(this.armorMass, this.bagMass);
+    this.weight = knightWeight(this.armorMass + (this.eq.shield ? SHIELDS[this.eq.shield.type].mass : 0), this.bagMass);
+  }
+
+  /** Tipo do escudo que vai preso no braço esquerdo (forma física), ou null: com arma de duas mãos, arco ou o braço
+   *  esquerdo decepado ele vai nas costas. */
+  shieldOnArm(): ShieldTypeId | null {
+    const sh = this.eq.shield, w = this.eq.weapon;
+    if (!sh || this.severed[B.HandL] || this.severed[B.ForearmL] || this.severed[B.UpperArmL]) return null;
+    if (w && (WEAPONS[w.type].hands >= 2 || WEAPONS[w.type].head === 'bow')) return null;
+    return sh.type;
+  }
+
+  /** Escudo no braço, pronto para parar golpes (de pé, braço inteiro, arma de uma mão): o item, ou null. */
+  shieldUp(): ShieldItem | null {
+    const sh = this.eq.shield;
+    return sh && this.anim.shield > 0 && !this.dead && this.state === 'stand' ? sh : null;
+  }
+
+  /** Gasta o escudo; sem integridade ele racha e cai do braço. true se rachou. */
+  wearShield(amount: number, pos: V3): boolean {
+    const sh = this.eq.shield;
+    if (!sh) return false;
+    sh.integrity -= amount;
+    if (sh.integrity > 0) return false;
+    this.eq.shield = null;
+    this.anim.shield = 0;
+    this.onShieldChanged();
+    this.host.emit({ type: 'shieldBreak', knight: this.id, pos: vCopy(v3(), pos), shield: shieldSound(sh) });
+    return true;
   }
 
   private swordDef() {
@@ -259,6 +339,7 @@ export class Knight {
       groupId: this.id + 1,
       extraMass: this.eq.massPerBone(),
       sword: this.swordDef(),
+      shield: this.shieldOnArm(),
     }, this.body);
     if (withVel) this.rag.teleport(this.body, this.vel);
     if (this.throwPending) this.applyThrow();
@@ -292,12 +373,20 @@ export class Knight {
     this.gearVersion++;
   }
 
+  /** O escudo mudou (pegou, largou, rachou): peso e a forma da mão esquerda. */
+  onShieldChanged() {
+    this.refreshWeight();
+    if (this.rag && !this.dead) { this.destroyRagdoll(); this.createRagdoll(true); }
+    this.gearVersion++;
+  }
+
   /** Troca todo o equipamento pelo de outra classe (prévia do menu), sem recriar o cavaleiro. */
   reequip(loadout: string) {
     const n = Equipment.fromLoadout(loadout), e = this.eq;
     for (const sl of Object.keys(e.armor) as (keyof typeof e.armor)[]) e.armor[sl] = n.armor[sl];
     e.swords[0] = n.swords[0]; e.swords[1] = n.swords[1]; e.dagger = n.dagger;
-    e.active = n.active; e.bandages = n.bandages; e.arrows = n.arrows; e.bolts = n.bolts; e.essence = n.essence;
+    e.active = n.active; e.bandages = n.bandages; e.elixirs = n.elixirs; e.arrows = n.arrows; e.bolts = n.bolts; e.essence = n.essence;
+    e.shield = n.shield;
     this.onArmorChanged();
     // o ragdoll já foi refeito pela armadura, com a arma nova
     this.onWeaponChanged(false);
@@ -343,16 +432,18 @@ export class Knight {
     if (!w) return false;
     const h = WEAPONS[w.type].hands;
     if (this.severed[B.HandL] || this.severed[B.ForearmL] || this.severed[B.UpperArmL]) return false;
+    // escudo no braço esquerdo: a espada de mão e meia vai numa mão só
+    if (this.eq.shield && h < 2) return false;
     return h >= 2 || (h > 1 && !this.anim.sprint);
   }
 
   // ---------------- passo ----------------
   /** Antes do passo físico. */
   preStep(input: InputFrame) {
-    // montado: sem rolar, chutar, agarrar ou enfaixar (o Espaço é do cavalo)
+    // montado: sem rolar, chutar, agarrar, enfaixar ou beber (o Espaço é do cavalo)
     if (this.mount >= 0) {
       Object.assign(this.mountIn, input);
-      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.BANDAGE);
+      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.BANDAGE | BTN.DRINK);
       input = this.mountIn;
     }
     this.input = input;
@@ -362,13 +453,15 @@ export class Knight {
     this.stateT += DT;
     this.updateStats();
     this.updateState(input);
+    this.updateClimbHint(input);
     this.combat.update(input, this.pressed);
     // combate limita giro e passo
     const c = this.combat;
     this.turnRateMul = c.act === 'kick' ? 0.3 : c.striking ? 0.25 : c.attacking ? 0.6 : c.act === 'parried' ? 0.3 : c.act === 'grab' || c.act === 'hold' ? 0.5 : 1;
-    this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'parried' || c.act === 'recoil' ? 0.6
+    this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'drink' ? 0.45 : c.act === 'parried' || c.act === 'recoil' ? 0.6
       : c.act === 'grab' ? 0.6 : c.act === 'hold' ? 0.3 : c.guard ? 0.7 : 1;
     if (this.mount >= 0) this.mountedMove(input);
+    else if (this.state === 'climb') this.climbMove();
     else this.moveCapsule(input);
     this.buildGhost();
     this.driveRagdoll();
@@ -419,10 +512,17 @@ export class Knight {
     }
     // treino: ninguém morre sangrando, mas o corte sangra alguns segundos (dá tempo de enfaixar na lição da bandagem;
     // a 2/s o sangue parava em ~0,3 s e a lição quase não dava para fazer)
-    if (this.training) { this.bleed = Math.max(0, this.bleed - DT * 0.2); this.hp = Math.min(100, Math.max(1, this.hp + 6 * DT)); }
+    if (this.training) { this.bleed = Math.min(2.5, Math.max(0, this.bleed - DT * 0.2)); this.hp = Math.min(100, Math.max(1, this.hp + 6 * DT)); }
     // stamina
     this.staminaDelay = Math.max(0, this.staminaDelay - DT);
-    if (this.staminaDelay <= 0) this.stamina = Math.min(100, this.stamina + (STAMINA.regen - this.weight * 6) * DT);
+    if (this.staminaDelay <= 0) this.stamina = Math.min(100, this.stamina + (STAMINA.regen - this.weight * 6) * (this.vigor > 0 ? ELIXIR.regenMul : 1) * DT);
+    // elixir: vigor e a vida que volta aos poucos
+    if (this.vigor > 0) this.vigor = Math.max(0, this.vigor - DT);
+    if (this.healLeft > 0) {
+      const d = Math.min(this.healLeft, ELIXIR.heal / ELIXIR.healSec * DT);
+      this.healLeft -= d;
+      this.hp = Math.min(100, this.hp + d);
+    }
     // essência do feiticeiro (volta sozinha depois de um instante sem conjurar)
     const eq = this.eq;
     eq.essenceDelay = Math.max(0, eq.essenceDelay - DT);
@@ -474,9 +574,16 @@ export class Knight {
         if (k.balance <= 0) { k.fall(); break; }
         if (k.legless()) { k.fall(2.5); break; }
         // aparado (aberto) não rola para fugir da resposta
-        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.combat.act !== 'parried' && k.stamina > 12) k.startRoll(input);
+        if (k.pressed & BTN.ROLL && k.mount < 0 && k.canAct() && k.combat.act !== 'parried' && k.stamina > 12) {
+          // olhando para um obstáculo baixo (e sem pedir direção para o lado/trás) o Espaço escala; senão rola
+          if (k.combat.act === 'none' && k.stamina >= CLIMB.minStamina && climbWanted(k, input) && probeClimb(k, k.climb)) k.startClimb();
+          else k.startRoll(input);
+        }
         break;
       }
+      case 'climb':
+        if (k.stateT >= k.stateDur) k.finishClimb();
+        break;
       case 'roll':
         if (k.stateT >= k.stateDur) k.setState('stand');
         k.invulnerable = k.stateT > 0.06 && k.stateT < 0.06 + clamp(0.24 - k.weight * 0.1, 0.1, 0.24);
@@ -496,6 +603,64 @@ export class Knight {
         break;
     }
     if (k.state !== 'roll') k.invulnerable = false;
+  }
+
+  /** Dica do Espaço para o HUD e os bots (a mesma sondagem do aperto, a cada 3 passos). */
+  private updateClimbHint(input: InputFrame) {
+    if (this.state !== 'stand' || this.mount >= 0 || !this.canAct() || this.combat.act !== 'none') { this.climbHint = 0; this.climbScan = 0; return; }
+    if (--this.climbScan > 0) return;
+    this.climbScan = 3;
+    this.climbHint = climbWanted(this, input) && probeClimb(this, this.climb) ? (this.climb.vault ? 2 : 1) : 0;
+  }
+
+  /** Começa a escalar o obstáculo achado em this.climb. */
+  startClimb() {
+    const c = this.climb;
+    vCopy(this.climbFrom, this.pos);
+    this.useStamina(c.cost);
+    this.setState('climb', c.dur);
+    this.climbHint = 0;
+    this.host.emit({ type: 'voice', knight: this.id, cat: 'effort', intensity: clamp(0.4 + c.h * 0.25, 0.4, 0.9) });
+  }
+
+  /** Terminou: de pé em cima (ou do outro lado). */
+  private finishClimb() {
+    const c = this.climb;
+    this.teleportCapsule(c.lx, c.ly, c.lz);
+    vSet(this.vel, 0, 0, 0);
+    this.onGround = true;
+    this.setState('stand');
+    this.host.emit({ type: 'footstep', knight: this.id, pos: v3(c.lx, c.ly, c.lz), surface: surfaceAt(this.host.world, c.lx, c.ly, c.lz), heavy: this.weight * (c.vault ? 1.2 : 0.8) });
+  }
+
+  /**
+   * Escalando: a cápsula segue um caminho roteirizado (encosta, sobe, passa por cima, desce do outro lado) e o corpo
+   * vai atrás pelo fantasma. Golpe no meio derruba (fall).
+   */
+  private climbMove() {
+    const k = this, c = k.climb;
+    const t = clamp(k.stateT / k.stateDur, 0, 1);
+    k.yaw = wrapAngle(k.yaw + clamp(wrapAngle(c.yaw - k.yaw), -10 * DT, 10 * DT));
+    qFromYaw(k.yawQ, k.yaw);
+    const app = smoothstep(0, 0.15, t);
+    const ax = lerp(k.climbFrom.x, c.sx, app), az = lerp(k.climbFrom.z, c.sz, app);
+    let nx: number, ny: number, nz: number;
+    if (!c.vault) {
+      const up = smoothstep(0.1, 0.6, t), fw = smoothstep(0.6, 0.92, t);
+      ny = lerp(lerp(k.climbFrom.y, c.ey + 0.03, up), c.ly, fw);
+      nx = lerp(ax, c.lx, fw); nz = lerp(az, c.lz, fw);
+    } else {
+      const up = smoothstep(0.06, 0.4, t), ov = smoothstep(0.28, 0.8, t), dn = smoothstep(0.62, 0.96, t);
+      ny = lerp(lerp(k.climbFrom.y, c.ey + 0.06, up), c.ly, dn);
+      nx = lerp(ax, c.lx, ov); nz = lerp(az, c.lz, ov);
+    }
+    vSet(k.vel, (nx - k.pos.x) / DT, (ny - k.pos.y) / DT, (nz - k.pos.z) / DT);
+    vSet(k.pos, nx, ny, nz);
+    const tv = k.tmpVec;
+    tv.Set(0, 0, 0);
+    k.char.SetLinearVelocity(tv);
+    k.char.SetPosition(k.host.phys.rvec(nx, ny, nz));
+    k.onGround = true;
   }
 
   /** Pode iniciar ação (não está caído, rolando ou levantando). */
@@ -526,6 +691,8 @@ export class Knight {
 
   fall(extra = 0) {
     if (this.state === 'down' || this.state === 'dead') return;
+    // derrubado escalando: cai de onde está (a cápsula volta a ter gravidade)
+    if (this.state === 'climb') { this.onGround = false; this.vel.y = Math.min(this.vel.y, 0); }
     if (this.mount >= 0) { this.host.unseat?.(this); extra += 0.6; }
     this.setState('down', 1.3 + extra + this.weight * 0.3);
     this.strengthMul = 0.04; this.strengthRecover = 0;
@@ -726,7 +893,9 @@ export class Knight {
     qFromYaw(k.yawQ, k.yaw);
     // aceleração
     const accel = k.state === 'roll' ? 60 : sprint ? 9 : 12;
-    const dvx = tx * desired + k.push.x, dvz = tz * desired + k.push.z, md = accel * DT;
+    _dv.x = tx * desired + k.push.x; _dv.z = tz * desired + k.push.z;
+    if (k.state === 'stand' && !k.dead && !hp && !ex && k.mount < 0 && k.execBy < 0 && k.combat.act !== 'loot') keepApart(k);
+    const dvx = _dv.x, dvz = _dv.z, md = accel * DT;
     const vx0 = k.vel.x, vz0 = k.vel.z;
     k.vel.x = vx0 < dvx ? Math.min(vx0 + md, dvx) : Math.max(vx0 - md, dvx);
     k.vel.z = vz0 < dvz ? Math.min(vz0 + md, dvz) : Math.max(vz0 - md, dvz);
@@ -780,6 +949,12 @@ export class Knight {
     a.state = this.state;
     a.t = this.stateDur > 0 ? clamp(this.stateT / this.stateDur, 0, 1) : 0;
     a.rollDir = this.rollDir;
+    if (this.state === 'climb') {
+      // borda (mãos) no referencial do corpo: x esquerda, z frente
+      const c = this.climb, dx = c.ex - this.pos.x, dz = c.ez - this.pos.z, cy = DM.cos(this.yaw), sy = DM.sin(this.yaw);
+      vSet(a.climbEdge, dx * cy - dz * sy, c.ey - this.pos.y, dx * sy + dz * cy);
+      a.climbVault = c.vault;
+    }
     // velocidade local
     const c = DM.cos(-this.yaw), s = DM.sin(-this.yaw);
     a.localVel.x = this.vel.x * c + this.vel.z * s;
@@ -791,6 +966,11 @@ export class Knight {
     if (!w || this.severed[B.HandR]) a.sword = null;
     a.freeLeftArm = !!(this.severed[B.HandL] || this.severed[B.ForearmL]);
     a.bowLeft = !!w && WEAPONS[w.type].head === 'bow' && !a.freeLeftArm;
+    // escudo: só com arma de uma mão (ou nenhuma); a guarda (botão direito) sobe o escudo
+    const sh = this.eq.shield;
+    a.shield = sh && !a.freeLeftArm && !a.twoHanded && !a.bowLeft ? (sh.type === 'heater' ? 2 : 1) : 0;
+    const up = a.shield && (this.combat.guard || this.forceShieldUp) ? 1 : 0;
+    a.shieldUp += (up - a.shieldUp) * Math.min(1, DT * 10);
     // besta: a esquerda segura a coronha à frente da direita; cajado: a esquerda um palmo acima da direita (abaixo, a
     // 42 cm, ficava fora do alcance do braço com o cajado em guarda e a mão esquerda boiava na barriga)
     a.leftHandOffset = w ? (WEAPONS[w.type].head === 'crossbow' ? 0.3 : WEAPONS[w.type].head === 'staff' ? 0.15 : -Math.min(0.11, WEAPONS[w.type].gripLength * 0.45)) : -0.1;
@@ -835,6 +1015,11 @@ export class Knight {
         strength = 0.9; pelvisDrive = 1; assist = 0.55 * (1 - smoothstep(0.85, 1, t)) + 0.15;
         break;
       }
+      case 'climb': {
+        const t = this.stateT / this.stateDur;
+        strength = 1; pelvisDrive = 1; assist = 0.45 * (1 - smoothstep(0.88, 1, t)) + 0.15;
+        break;
+      }
       case 'getup': {
         const t = this.stateT / this.stateDur;
         strength = lerp(0.35, 1, smoothstep(0, 0.6, t)) * Math.max(this.strengthMul, 0.35);
@@ -849,7 +1034,7 @@ export class Knight {
     rag.strength = strength;
     rag.pelvisDrive = pelvisDrive;
     // em pé/rolando/levantando o chão é da cápsula: pernas animadas atravessam o estático
-    const upright = this.state === 'stand' || this.state === 'roll' || (this.state === 'getup' && this.stateT / this.stateDur > 0.55);
+    const upright = this.state === 'stand' || this.state === 'roll' || this.state === 'climb' || (this.state === 'getup' && this.stateT / this.stateDur > 0.55);
     rag.setLegsOnStatic(!upright);
     vCopy(this.pelvisTarget.pos, this.ghost.pos[B.Pelvis]);
     qCopy(this.pelvisTarget.rot, this.ghost.rot[B.Pelvis]);
@@ -926,6 +1111,7 @@ export class Knight {
   /** Cambaleio: os motores perdem força e o corpo cede na direção do golpe. src = direção de onde veio (mundo). */
   stagger(amount: number, src: V3) {
     if (this.dead) return;
+    if (this.state === 'climb') { this.fall(0.3); return; }
     const a = clamp(amount, 0, 1.5);
     this.strengthMul = Math.min(this.strengthMul, clamp(1 - 0.55 * a, 0.2, 0.92));
     this.strengthRecover = 1.1;
@@ -960,7 +1146,7 @@ export class Knight {
     if (this.severed[B.HandR] && this.eq.weapon) {
       // a espada vai junto com a mão
       this.loseWeapon();
-      this.host.emit({ type: 'disarm', knight: this.id, debris });
+      this.host.emit({ type: 'disarm', knight: this.id, debris, by: attacker });
     }
     if (bone === B.Neck || bone === B.Head) { this.die(attacker, 'decap', 'neck'); return; }
     if (!this.dead) this.host.emit({ type: 'voice', knight: this.id, cat: 'agony', intensity: 1 });
@@ -979,7 +1165,7 @@ export class Knight {
   }
 
   /** Desarme: a arma voa da mão; saca a adaga se tiver. */
-  dropWeapon(dir: V3) {
+  dropWeapon(dir: V3, by = -1) {
     const w = this.eq.weapon;
     if (!w || this.severed[B.HandR]) return;
     const hp = this.body.pos[B.HandR], hr = this.body.rot[B.HandR];
@@ -987,7 +1173,7 @@ export class Knight {
     this.loseWeapon();
     if (this.eq.dagger && w !== this.eq.dagger) this.eq.active = 2;
     this.rag?.setSword(this.swordDef(), false);
-    this.host.emit({ type: 'disarm', knight: this.id, debris: id });
+    this.host.emit({ type: 'disarm', knight: this.id, debris: id, by });
   }
 
   /** Registra marca de golpe (amassado/corte) em coordenadas do osso. */

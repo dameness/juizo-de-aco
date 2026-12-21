@@ -22,7 +22,7 @@ export function lerpSword(out: SwordPose, a: SwordPose, b: SwordPose, t: number)
   return out;
 }
 
-export type BodyState = 'stand' | 'roll' | 'down' | 'getup' | 'dead' | 'crawl';
+export type BodyState = 'stand' | 'roll' | 'down' | 'getup' | 'dead' | 'crawl' | 'climb';
 
 export interface AnimInput {
   state: BodyState;
@@ -87,6 +87,12 @@ export interface AnimInput {
   mount: number; mountYaw: number; mountRear: number; mountBank: number; mountGait: number; mountPhase: number;
   /** 0..1: a mão da arma acompanha o passo (repouso) */
   sway: number;
+  /** escalando: a borda onde as mãos apoiam (referencial de yaw, relativo aos pés) e se passa por cima */
+  climbEdge: V3; climbVault: boolean;
+  /** escudo no braço esquerdo: 0 = nenhum, 1 = broquel (no punho), 2 = escudo grande (no antebraço) */
+  shield: number;
+  /** 0..1: o escudo sobe para a guarda alta (bloqueio) */
+  shieldUp: number;
   /** cabeça/ombros cortados etc. não afetam o fantasma */
 }
 
@@ -95,7 +101,8 @@ export function newAnimInput(): AnimInput {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
     sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
-    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1,
+    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1, shield: 0, shieldUp: 0,
+    climbEdge: v3(), climbVault: false,
   };
 }
 
@@ -263,7 +270,7 @@ function upperBody(a: AnimInput, pose: Pose) {
 /** Braços por IK a partir da pose da espada. */
 function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
   const chestP = wp.pos[B.Chest], chestR = wp.rot[B.Chest];
-  if (!a.sword) { freeArm(pose, 'R', a); if (!grabArm(a, pose, wp, null)) freeArm(pose, 'L', a); return; }
+  if (!a.sword) { freeArm(pose, 'R', a); if (!grabArm(a, pose, wp, null)) { if (a.shield) shieldArm(a, pose, wp); else freeArm(pose, 'L', a); } return; }
   const sw = swaySword(a);
   // ponto e direções no referencial de yaw
   const mx = a.bowLeft ? -1 : 1;
@@ -301,7 +308,40 @@ function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
     qCopy(_handL, _hand);
     // cajado: o pulso esquerdo também dentro do que a junta deixa (o corpo refaz este braço assim; ver leftArmToHilt)
     solveArm(a, pose, wp, 'L', _w, _handL, undefined, a.tightWrist ? COS_WRIST_L : COS_WRIST);
-  } else freeArm(pose, 'L', a, 1);
+  } else if (a.shield && !a.freeLeftArm) shieldArm(a, pose, wp);
+  else freeArm(pose, 'L', a, 1);
+}
+
+// ---------------- escudo (braço esquerdo) ----------------
+// Referencial do peito: x esquerda, y cima, z frente. Alvo = empunhadura da mão esquerda.
+// Broquel: soco à frente, palma para baixo, a alça atravessa o punho (d) e os dedos apontam para a frente (o disco fica
+// diante do punho, de frente para o inimigo). Guarda alta: o punho sobe à altura do queixo, mais esticado.
+const BUCK_LOW = v3(0.1, -0.13, 0.44), BUCK_HIGH = v3(0.06, 0.06, 0.47);
+const BUCK_D = vNorm(v3(), v3(-1, 0.15, 0.1)), BUCK_E = vNorm(v3(), v3(-0.1, -0.15, 1));
+const BUCK_POLE = vNorm(v3(), v3(0.7, -0.8, -0.1));
+// Escudo grande: antebraço atravessado à frente da barriga (do cotovelo à esquerda para a mão à direita), a mão fecha na
+// alça vertical (d para cima); o escudo, preso no antebraço, cobre o tronco. Guarda alta: sobe até cobrir o rosto.
+const HEAT_LOW = v3(-0.05, -0.13, 0.36), HEAT_HIGH = v3(-0.06, -0.02, 0.36);
+const HEAT_RUN = v3(-0.03, 0.06, 0.34);
+const HEAT_D = v3(0, 1, 0), HEAT_E = vNorm(v3(), v3(-0.92, 0, 0.38));
+const HEAT_POLE = vNorm(v3(), v3(1, -0.35, 0.15));
+const _st = v3(), _sd = v3(), _se = v3(), _sp = v3(), _sq = q4();
+function shieldArm(a: AnimInput, pose: Pose, wp: WorldPose) {
+  const chestP = wp.pos[B.Chest], chestR = wp.rot[B.Chest];
+  const big = a.shield === 2, u = smoothstep(0, 1, a.shieldUp);
+  const lo = big ? HEAT_LOW : BUCK_LOW, hi = big ? HEAT_HIGH : BUCK_HIGH;
+  vSet(_st, lerp(lo.x, hi.x, u), lerp(lo.y, hi.y, u), lerp(lo.z, hi.z, u));
+  // correndo, o escudo grande sobe até o peito (o joelho sobe alto e a ponta entraria na coxa)
+  if (big && _run > 0) { const r = _run * (1 - u); vSet(_st, lerp(_st.x, HEAT_RUN.x, r), lerp(_st.y, HEAT_RUN.y, r), lerp(_st.z, HEAT_RUN.z, r)); }
+  // andando, o escudo balança pouco com o passo (fica na frente do corpo)
+  _st.y += DM.cos(a.gaitPhase * 2) * 0.008 * _moving * (1 - u);
+  qRot(_st, chestR, _st); vAdd(_st, _st, chestP);
+  if (big && _run > 0) { const r = _run * (1 - u); vNorm(_sd, vSet(_sd, 0, 1, -0.45 * r)); qRot(_sd, chestR, _sd); }
+  else qRot(_sd, chestR, big ? HEAT_D : BUCK_D);
+  qRot(_se, chestR, big ? HEAT_E : BUCK_E);
+  handFromBlade(_sq, _sd, _se);
+  vCopy(_sp, big ? HEAT_POLE : BUCK_POLE);
+  solveArm(a, pose, wp, 'L', _st, _sq, _sp);
 }
 
 const _sw: SwordPose = { p: v3(), d: v3(), e: v3() };
@@ -561,6 +601,71 @@ function getupPose(a: AnimInput, pose: Pose) {
   qIdentity(pose.rot[B.HandR]); qIdentity(pose.rot[B.HandL]);
 }
 
+/**
+ * Escalar (subir e ficar em cima) e pular por cima. A cápsula sobe e avança por um caminho roteirizado (knight.ts,
+ * climbMove); aqui só o corpo: agacha e estica os braços para a borda, encolhe as pernas puxando, apoia o joelho em
+ * cima e levanta (ou passa com as pernas encolhidas e cai do outro lado amortecendo).
+ */
+function climbPose(a: AnimInput, pose: Pose) {
+  const t = a.t;
+  let py: number, pz: number, lean: number, thR: number, shR: number, thL: number, shL: number;
+  if (!a.climbVault) {
+    const reach = smoothstep(0, 0.15, t), pull = smoothstep(0.1, 0.6, t), mantle = smoothstep(0.6, 0.85, t), rise = smoothstep(0.85, 1, t);
+    py = lerp(lerp(lerp(0.95, 0.82, reach), 0.55, pull), 0.7, mantle);
+    py = lerp(py, 0.93, rise);
+    pz = 0.1 * pull * (1 - rise);
+    lean = lerp(lerp(lerp(4, 16, reach), 44, pull), 26, mantle);
+    lean = lerp(lean, 4, rise);
+    thR = lerp(lerp(lerp(-8, -20, reach), -85, pull), -95, mantle);
+    shR = lerp(lerp(lerp(14, 30, reach), 115, pull), 125, mantle);
+    thL = lerp(lerp(lerp(-8, -14, reach), -60, pull), -25, mantle);
+    shL = lerp(lerp(lerp(14, 25, reach), 95, pull), 70, mantle);
+    thR = lerp(thR, -6, rise); shR = lerp(shR, 14, rise); thL = lerp(thL, -6, rise); shL = lerp(shL, 14, rise);
+  } else {
+    const reach = smoothstep(0, 0.12, t), tuck = smoothstep(0.08, 0.4, t), land = smoothstep(0.62, 0.9, t), rise = smoothstep(0.88, 1, t);
+    py = lerp(lerp(lerp(0.95, 0.84, reach), 0.6, tuck), 0.72, land);
+    py = lerp(py, 0.93, rise);
+    pz = 0;
+    lean = lerp(lerp(lerp(4, 16, reach), 28, tuck), 14, land);
+    lean = lerp(lean, 4, rise);
+    thR = lerp(lerp(-8, -88, tuck), -40, land); shR = lerp(lerp(14, 105, tuck), 60, land);
+    thL = lerp(lerp(-8, -78, tuck), -34, land); shL = lerp(lerp(14, 115, tuck), 55, land);
+    thR = lerp(thR, -6, rise); shR = lerp(shR, 14, rise); thL = lerp(thL, -6, rise); shL = lerp(shL, 14, rise);
+  }
+  vSet(pose.pelvis, 0, py, pz);
+  eul(pose.rot[B.Pelvis], lean * 0.45, 0, 0);
+  eul(pose.rot[B.Abdomen], lean * 0.3, 0, 0);
+  eul(pose.rot[B.Chest], lean * 0.25, 0, 0);
+  // olha para a frente (a borda), não para o chão
+  eul(pose.rot[B.Neck], -lean * 0.4, 0, 0);
+  eul(pose.rot[B.Head], -lean * 0.3, 0, 0);
+  eul(pose.rot[B.ThighR], thR, 0, -6);
+  eul(pose.rot[B.ShinR], shR, 0, 0);
+  eul(pose.rot[B.FootR], -thR * 0.25, 0, 0);
+  eul(pose.rot[B.ThighL], thL, 0, 6);
+  eul(pose.rot[B.ShinL], shL, 0, 0);
+  eul(pose.rot[B.FootL], -thL * 0.25, 0, 0);
+}
+
+const CLIMB_REST = v3(0.3, 0.9, 0.12);
+/** mão da arma na borda: lâmina para cima, para fora e um pouco para trás; nós dos dedos para a frente (sobre a borda) */
+const CLIMB_BLADE_D = vNorm(v3(), v3(-0.6, 0.75, -0.25)), CLIMB_BLADE_E = v3(0.2, 0.2, 0.95);
+/** Mãos na borda (IK dos dois braços) enquanto puxa; soltam no fim. A arma vai junto na mão direita. */
+function climbArms(a: AnimInput, pose: Pose, wp: WorldPose) {
+  const t = a.t, e = a.climbEdge;
+  const hold = smoothstep(0, 0.14, t) * (1 - (a.climbVault ? smoothstep(0.58, 0.74, t) : smoothstep(0.7, 0.88, t)));
+  for (const side of ['R', 'L'] as const) {
+    if (side === 'L' && a.freeLeftArm) continue;
+    const s = side === 'R' ? -1 : 1;
+    // borda: um palmo para cada lado do centro, a mão em cima (a pegada fica uns 4 cm acima da superfície)
+    vSet(_hip, lerp(s * CLIMB_REST.x, s * 0.2, hold), lerp(CLIMB_REST.y, e.y + 0.05, hold), lerp(CLIMB_REST.z, e.z + 0.06, hold));
+    // com arma: a lâmina sai do punho para cima e para fora (deitada ao longo da borda ela raspava no topo)
+    if (side === 'R' && a.sword && !a.bowLeft) handFromBlade(_hand, CLIMB_BLADE_D, CLIMB_BLADE_E);
+    else handFromBlade(side === 'R' ? _hand : _handL, side === 'R' ? GRAB_DR : GRAB_D, GRAB_E);
+    solveArm(a, pose, wp, side, _hip, side === 'R' ? _hand : _handL);
+  }
+}
+
 function crawlPose(a: AnimInput, pose: Pose) {
   const ph = a.gaitPhase;
   const s = DM.sin(ph), c = DM.cos(ph);
@@ -598,6 +703,12 @@ export function animate(a: AnimInput, pose: Pose): WorldPose {
     case 'crawl':
       resetArmHistory(a);
       crawlPose(a, pose);
+      break;
+    case 'climb':
+      resetArmHistory(a);
+      climbPose(a, pose);
+      forwardKinematics(pose, root, rootRot, _local);
+      climbArms(a, pose, _local);
       break;
     case 'down': case 'dead':
       resetArmHistory(a);

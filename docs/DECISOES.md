@@ -555,3 +555,68 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   do quadril: a canela entrava até 10 cm no flanco (o pé ficava por baixo da barriga). Pé 14 cm mais alto e 5 cm mais
   para fora, joelho aberto (polo da IK para o lado); estribos do horseview seguem o pé. Canela 3–7 cm fora do flanco no
   passo, trote e galope (`tests/estribo.test.ts`, mede contra a casca do tronco via `barrelHalfWidth`).
+
+## Visual e mapa: playtest de jogador novo (21/12/2026)
+- **Chão em anéis no BR (Baixo):** as brasas do terreno (faixa de 22 m fora da muralha) usavam
+  `sin(tempo + ruído(11 m) × 25)`: as curvas de nível desse ruído são círculos concêntricos laranja/marrom. No Ultra, a
+  versão antiga (manchas de 3 m com limiar) estourava em laranja com o bloom. Agora os dois presets leem o mesmo ruído
+  fino (3 m) como **rede de fendas** (cume do ruído, linha fina) com pulsação lenta e intensidade menor. Não era o mapa
+  de queimado nem decalque: o Mínimo (uma faixa lisa) nunca teve o problema.
+- **Corpos:** a cápsula (r 0,3) parava dois cavaleiros a ~0,66 m, e com o ombro e o braço da arma isso é um corpo dentro
+  do outro. `BODY_SEP = 0,95 m` (centro a centro) em `keepApart` (`knight.ts`): quem anda para cima de outro em pé perde
+  só a parte da velocidade que o aproxima (cheia a 0,95, some a 1,15 m) e quem nasceu dentro é afastado devagar
+  (≤ 1,2 m/s). Não vale para agarrados (`GRAP.dist` é de propósito), execução, saque, rolamento, montado nem caído. Alcance de
+  todas as armas é ≥ 1,0 m, então nenhuma fica sem poder acertar. Teste `separacao.test.ts`.
+- **Câmera travada colada:** abaixo de ~2,4 m o ombro abre (+1,1 m), a câmera sobe um pouco e o olhar não passa de
+  22° para baixo; a 0,95 m o jogador sai do centro da tela e o alvo fica visível (antes: mesmo ponto da tela, olhar
+  de cima para dentro do próprio corpo).
+- **Cavalos na Liça:** medido bot×bot (3 sementes, 90 s): centro a centro nunca abaixo de 1,14 m (as cápsulas de 0,55
+  de raio seguram isso) e o corpo do cavalo tem ~0,7 m de largura, então os corpos não se cruzam na sim. Subir
+  `HORSE.gap` (cabeça/garupa) de 0,6 para 0,9 só piorou: trombadas a galope 3 → 8 em 6 duelos. **Barreira entre as raias:
+  não adotada.** A Liça é de passagens livres (investida, golpe, volta, 25% pelo outro lado, atropelo, jogador a pé
+  também usa a arena); uma cerca no meio exigiria duas raias fixas e mataria a volta e o atropelo. Fica como ideia
+  para um modo "torneio de lança" à parte.
+- **Caixas e barris pretos:** o tom `timber` (0x4e3e33) multiplicava a madeira escura sob a luz fraca do BR; barril, carroça
+  e caixa ganham o tom `crate` (0xa88660), arcos de ferro 0x5a544c. Casas e cercas ficam como estavam.
+- **Casa do BR:** vão da porta com batente de madeira clara (só visual) e uma tocha ao lado, para achar a entrada de longe;
+  o caminho (vão de 1,4 m, recipiente a 0,85 m para dentro, lado de alcance livre) já existia.
+- **Revistar:** com o painel de saque aberto a câmera passa 1 m para o lado, sobe e olha para o recipiente.
+- **Montanhas:** a borda do vale agora tem LODs longes de passo 2 e 4 (eram 4 e 8: ~11 e 22 m por degrau na crista) e a
+  pedra ganha estratos horizontais e crista mais clara com a altura. Cartão pintado não foi preciso.
+- **Fogo no corpo:** língua estreita e alta (era quadrado redondo), 40 Hz, no máx. 3 por osso, ponta mais escura, opacidade
+  0,5. A cortina de chamas e a de fumaça da muralha somem a poucos metros da câmera (antes o mínimo era 0,4): dentro do
+  fogo a tela não vira névoa laranja. O texto do HUD da zona é de outra frente.
+- **Espada no escuro:** a cor de vértice do aço da lâmina sobe 2,1× (armadura intacta): metal só reflete o ambiente, e o
+  pátio à noite quase não tem.
+- **Cota de malha "descalça":** as calças de malha (`chausses`) cobrem perna e pé de propósito e não há bota por cima; é o
+  visual da classe, não bug. **Cavalo no pátio do duelo:** é a opção Cavalos (DECISOES "Cavalos": um solto ao lado do
+  jogador no duelo, para montar); desliga em Opções. **Placa laranja ruidosa na tela de morte:** não reproduzi.
+
+## Escudos (21/12/2026)
+- **Dois escudos, duas aparências cada** (`data/shields.json`, visual em `src/render/shield.ts`, forma em
+  `src/sim/knight/shield.ts`): **broquel** (aço polido ou couro com cravos, 36 cm, alça no punho) e **escudo de
+  escudeiro** (heater de 94 × 62 cm, curvo, brasão pintado ou tábuas com faixas de ferro, preso no antebraço).
+  "Escudeiro" no jogo é o nível de bot mais fácil; o escudo grande é um item, não uma classe.
+- **Só com arma de uma mão** (espada de armas, maça, adaga; a de mão e meia fica de uma mão). Com arma de duas mãos,
+  arco ou o braço esquerdo cortado, o escudo vai nas costas e não protege. Classes "Espada e broquel" e "Espada e
+  escudo" no menu; aparecem nas batalhas em times.
+- **Pose** (`shieldArm`): broquel como um soco à frente do peito, disco de frente para o inimigo; escudo grande com o
+  antebraço atravessado na frente da barriga. A guarda (botão direito) sobe os dois. **Coxa:** o dono viu o escudo
+  grande atravessar a coxa. Agora ele fica 6 cm mais à frente e 7 cm mais alto, inclinado 24° com a ponta para a frente,
+  e sobe até o peito ao correr. Folga medida contra coxa e canela (em pé, andando, trotando, correndo, guarda): mais de
+  3 cm além da perneira (`tests/escudo.test.ts`).
+- **Bloqueio pela forma:** o escudo é um corpo físico na mão esquerda (a lâmina bate e para nele) e o golpe cuja lâmina
+  passa pela face dele não fere: vira bloqueio (fôlego × 0,75 no broquel, × 0,55 no grande; sem guarda × 1,4 e perde
+  equilíbrio). Guarda apertada em cima da hora apara como a espada; a janela do broquel é 1,5× maior, a do grande 0,8×.
+  Não há cone fixo: de lado ou de costas o golpe não passa pelo escudo. Chute e agarrão ignoram o escudo.
+- **Desgaste:** cada bloqueio gasta velocidade × massa da arma × 0,5; flecha 4–5, virote 12–14, brasa 10 (broquel) e
+  30 (madeira). Sem integridade racha e cai (evento `shieldBreak`, som de madeira rachando).
+- **Projéteis:** flecha e virote que chegam pela face cravam no escudo (seguem a mão esquerda); no broquel de aço
+  resvalam. A brasa estoura no escudo.
+- **Peso:** o escudo conta inteiro no peso do cavaleiro (broquel 1,3 kg, grande 5 kg ≈ 4% menos de corrida); 30% dele
+  vai no corpo físico da mão (o motor do ombro não segurava a guarda com tudo na ponta do braço).
+- **Saque do BR:** vaga própria "Escudo" no equipamento (`L_SHIELD`), cabe na bolsa, cai no chão deitado, fica no corpo
+  do morto. Baús, carroças, acampamentos, armeiros e a torre têm escudos; bots pegam o melhor.
+- **Duelos de bots** (Cavaleiro, 10 cada): escudo grande × Duelista 5:5, broquel × Duelista 4:5, escudo grande × Bruto 4:6,
+  broquel × Malha 6:4.
+- Prints: `npm run shots -- escudo` (inclui `escudo-costas`). Online: mesma sim, entrada igual (sem campo novo no fio).

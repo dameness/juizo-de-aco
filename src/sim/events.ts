@@ -16,9 +16,13 @@ export type SimEvent =
       arrow?: boolean }
   | { type: 'arrowShot'; knight: number; arrow: number; pos: V3; power: number; bolt?: boolean; ember?: boolean }
   /** flecha cravou no chão/parede (surface), quebrou, resvalou na armadura, ou foi recolhida */
-  | { type: 'arrowStick'; arrow: number; pos: V3; what: 'ground' | 'wall' | 'break' | 'glance' | 'body' | 'horse' }
+  | { type: 'arrowStick'; arrow: number; pos: V3; what: 'ground' | 'wall' | 'break' | 'glance' | 'body' | 'horse' | 'shield' }
   | { type: 'arrowPickup'; knight: number; n: number }
-  | { type: 'clash'; a: number; b: number; pos: V3; speed: number; parry: boolean; blocker: number }
+  | { type: 'clash'; a: number; b: number; pos: V3; speed: number; parry: boolean; blocker: number;
+      /** parou no escudo de quem defendeu: 1 = broquel de aço, 2 = broquel de couro, 3 = escudo grande (madeira) */
+      shield?: number }
+  /** o escudo rachou e caiu do braço */
+  | { type: 'shieldBreak'; knight: number; pos: V3; shield: number }
   | { type: 'sever'; knight: number; bone: number; region: Region; pos: V3; dir: V3; attacker: number; debris: number }
   | { type: 'stagger'; knight: number; strength: number }
   | { type: 'fall'; knight: number; pos: V3 }
@@ -32,7 +36,7 @@ export type SimEvent =
   /** desfecho do agarrão: técnica de quem segura (ok = funcionou) ou quem estava preso se soltou (break) */
   | { type: 'grapple'; knight: number; victim: number; move: GrappleMove; ok: boolean; pos: V3; /** arma que o preso tinha na mão antes da técnica (o aviso do desarme diz qual) */ weapon?: string }
   | { type: 'stun'; knight: number; seconds: number }
-  | { type: 'disarm'; knight: number; debris: number }
+  | { type: 'disarm'; knight: number; debris: number; /** quem desarmou (-1: ninguém, ex. a mão caiu sozinha) */ by: number }
   | { type: 'death'; knight: number; killer: number; cause: string; region: Region | 'bleed' | 'fire' | 'none'; pos: V3 }
   | { type: 'execution'; knight: number; victim: number; kind: 'visor' | 'armpit' | 'decap'; pos: V3; duration: number }
   | { type: 'voice'; knight: number; cat: VoiceCat; intensity: number }
@@ -41,6 +45,8 @@ export type SimEvent =
   | { type: 'invFail'; knight: number; reason: number; src: number; dst: number; uid: number }
   | { type: 'loot'; knight: number; kind: string; dur: number }
   | { type: 'bandage'; knight: number; done: boolean }
+  /** elixir: começou a beber, bebeu, foi interrompido (o frasco não se gasta) ou não pôde (vigor ainda ativo, fôlego e vida cheios) */
+  | { type: 'drink'; knight: number; phase: 'start' | 'done' | 'cut' | 'vigor' | 'full' }
   | { type: 'reload'; knight: number; done: boolean }
   /** feiticeiro: começou a conjurar (brasa ou repulsão) */
   | { type: 'cast'; knight: number; spell: 'ember' | 'wave' }

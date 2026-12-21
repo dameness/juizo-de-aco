@@ -4,6 +4,7 @@ import armorJson from '../../data/armor.json' with { type: 'json' };
 import loadoutsJson from '../../data/loadouts.json' with { type: 'json' };
 import lootJson from '../../data/loot.json' with { type: 'json' };
 import damageJson from '../../data/damage.json' with { type: 'json' };
+import shieldsJson from '../../data/shields.json' with { type: 'json' };
 import type { Region } from './skeleton.ts';
 
 export type WeaponTypeId = 'dagger' | 'arming' | 'bastard' | 'longsword' | 'montante' | 'axe' | 'mace' | 'spear' | 'bow' | 'crossbow' | 'staff';
@@ -32,7 +33,13 @@ export interface ArmorPiece {
 }
 /** point: fenda estreita (visor) onde só a ponta entra; corte bate na placa. */
 export interface GapDef { name: string; region: string; t: [number, number]; angle: [number, number]; side: string; point?: boolean }
-export interface Loadout { pieces: string[]; weapon: WeaponTypeId; quality: QualityId }
+export interface Loadout { pieces: string[]; weapon: WeaponTypeId; quality: QualityId; /** escudo no braço esquerdo (só com arma de uma mão) */ shield?: ShieldTypeId; shieldLook?: number }
+
+/** Escudos (data/shields.json): broquel na mão esquerda, escudo grande preso no antebraço. */
+export type ShieldTypeId = 'buckler' | 'heater';
+export interface ShieldType { name: string; desc: string; mass: number; radius?: number; width?: number; height?: number; blockStamina: number; parryMul: number; integrity: number; wear: number; arrow: number; bolt: number; ember: number }
+export const SHIELDS = shieldsJson.types as Record<ShieldTypeId, ShieldType>;
+export const SHIELD_LOOKS = shieldsJson.looks as Record<ShieldTypeId, string[]>;
 
 export const WEAPONS = weaponsJson.types as Record<WeaponTypeId, WeaponType>;
 export const QUALITIES = weaponsJson.qualities as Record<QualityId, Quality>;
@@ -43,9 +50,10 @@ export const SLOTS = armorJson.slots as Slot[];
 export const SLOT_NAMES = armorJson.slotNames as Record<Slot, string>;
 export const LOADOUTS = loadoutsJson as Record<string, Loadout>;
 
-/** Saque: tabela por tipo de recipiente. Item: 'bandage', 'armor:<peça>', 'weapon:<tipo>' ou 'nothing'. */
-export interface LootKindDef { name: string; value: number; rolls: [number, number]; quality: Partial<Record<QualityId, number>>; items: [string, number][] }
-export interface LootDef { maxBandages: number; /** fração da massa da bolsa que conta no peso do cavaleiro (não vestida) */ bagLoad: number; start: { loadout: string; bandages: number }; kinds: Record<string, LootKindDef> }
+/** Saque: tabela por tipo de recipiente. Item: 'bandage', 'armor:<peça>', 'weapon:<tipo>' ou 'nothing'. `elixir`: chance de
+ *  um elixir a mais no recipiente, sorteado à parte (não tira a vez de nenhum outro item). */
+export interface LootKindDef { name: string; value: number; rolls: [number, number]; quality: Partial<Record<QualityId, number>>; items: [string, number][]; elixir?: number }
+export interface LootDef { maxBandages: number; maxElixirs: number; /** fração da massa da bolsa que conta no peso do cavaleiro (não vestida) */ bagLoad: number; start: { loadout: string; bandages: number }; kinds: Record<string, LootKindDef> }
 export const LOOT = lootJson as unknown as LootDef;
 
 /** Arco e flechas (data/damage.json, "arrow"). */
@@ -53,3 +61,5 @@ export const ARROW = damageJson.arrow;
 /** Besta e virotes (data/damage.json, "bolt"). */
 export const BOLT = damageJson.bolt;
 export const SPELL = damageJson.spell;
+/** Elixir de ervas (data/damage.json, "elixir"). */
+export const ELIXIR = damageJson.elixir;

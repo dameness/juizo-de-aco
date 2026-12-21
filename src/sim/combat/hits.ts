@@ -4,7 +4,9 @@
 import { DT } from '../constants.ts';
 import { clamp, qConj, qRot, segSegDistSq, v3, vCopy, vDot, vLen, vNorm, vSet, type V3 } from '../math.ts';
 import { B, BONES, BONE_COUNT, GRIP_LOCAL, REGIONS, type Region } from '../skeleton.ts';
-import { WEAPONS } from '../data.ts';
+import { SHIELDS, WEAPONS } from '../data.ts';
+import { segmentInShield, shieldSound } from '../knight/shield.ts';
+import type { ShieldItem } from '../knight/equipment.ts';
 import { BLADE_START, GUARD_Z } from '../knight/ragdoll.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Horse } from '../horse.ts';
@@ -226,12 +228,15 @@ export class HitSystem {
     this.defend(att, def, pos, aStrike ? va : vb);
   }
 
-  /** O golpe de `att` parou na lâmina de `def`: parry (guarda apertada em cima da hora) ou bloqueio. */
-  private defend(att: Knight, def: Knight, pos: V3, sAtt: number) {
+  /** O golpe de `att` parou na lâmina (ou no escudo `sh`) de `def`: parry (guarda apertada em cima da hora) ou bloqueio. */
+  private defend(att: Knight, def: Knight, pos: V3, sAtt: number, sh: ShieldItem | null = null) {
     const emit = (e: SimEvent) => this.host.emit(e);
     const ca = att.combat, cd = def.combat;
     const src = dirTo(_v, def, att);
-    if (cd.guard && cd.guardT < DMG.parry.window) {
+    const sd = sh ? SHIELDS[sh.type] : null, snd = sh ? shieldSound(sh) : undefined;
+    // o escudo gasta com o golpe (velocidade x massa da arma); rachando, o que sobrou do golpe não entra (o braço cede)
+    if (sh && sd) def.wearShield(sAtt * WEAPONS[att.eq.weapon!.type].mass * sd.wear * ca.power, pos);
+    if (cd.guard && cd.guardT < DMG.parry.window * (sd ? sd.parryMul : 1)) {
       // parry: o golpe é desviado e quem defendeu ganha a janela de contra-ataque. Em cima da hora = perfeito:
       // o atacante fica mais tempo aberto, perde vigor e equilíbrio, e o contra-golpe sai mais forte.
       const perfect = cd.guardT < DMG.parry.perfect;
@@ -246,12 +251,12 @@ export class HitSystem {
         att.hitReact(vSet(_vb, -src.x, 0, -src.z), 0.7);
       }
       emit({ type: 'parry', knight: def.id, victim: att.id, pos, perfect });
-      emit({ type: 'clash', a: att.id, b: def.id, pos, speed: sAtt, parry: true, blocker: def.id });
+      emit({ type: 'clash', a: att.id, b: def.id, pos, speed: sAtt, parry: true, blocker: def.id, shield: snd });
       return;
     }
     // bloqueio: custa vigor proporcional à força do golpe; sem vigor a guarda quebra
     const wt = WEAPONS[att.eq.weapon!.type];
-    const cost = DMG.block.base + sAtt * wt.mass * DMG.block.perImpulse * ca.power * (cd.guard ? 1 : 1.4);
+    const cost = (DMG.block.base + sAtt * wt.mass * DMG.block.perImpulse * ca.power * (cd.guard ? 1 : 1.4)) * (sd ? sd.blockStamina : 1);
     ca.recoil(DMG.block.recoil);
     ca.hitstop = 0.06; cd.hitstop = 0.05;
     def.useStamina(cost);
@@ -261,7 +266,30 @@ export class HitSystem {
       def.balance -= 35;
       cd.guardBreak = 0.8;
     } else if (!cd.guard) def.balance -= 8;
-    emit({ type: 'clash', a: att.id, b: def.id, pos, speed: sAtt, parry: false, blocker: def.id });
+    emit({ type: 'clash', a: att.id, b: def.id, pos, speed: sAtt, parry: false, blocker: def.id, shield: snd });
+  }
+
+  /** A lâmina de `a` passou pelo escudo de `v` neste passo? (pontos da lâmina, do quadro anterior ao atual) */
+  private shieldContact(a: Knight, v: Knight): ShieldItem | null {
+    const sh = v.shieldUp();
+    if (!sh) return null;
+    const bl = this.blades[a.id];
+    const hp = v.body.pos[B.HandL], hr = v.body.rot[B.HandL];
+    for (let i = 0; i <= IDX_GUARD; i++) {
+      if (bl.reversed && i < N_BLADE) continue;
+      const t = segmentInShield(sh.type, hp, hr, bl.prev[i], bl.cur[i], 0.03, 4);
+      if (t >= 0) { lerpP(_p, bl.prev[i], bl.cur[i], t); return sh; }
+    }
+    return null;
+  }
+
+  /** O golpe de `a` parou no escudo de `v` (o ponto de contato está em _p). */
+  private shieldBlock(a: Knight, v: Knight, sh: ShieldItem) {
+    const c = a.combat, bl = this.blades[a.id];
+    c.hitVictims.add(v.id);
+    c.pairCooldown.set(v.id, 0.35); v.combat.pairCooldown.set(a.id, 0.35);
+    this.clashCd.set(Math.min(a.id, v.id) * 256 + Math.max(a.id, v.id), 0.25);
+    this.defend(a, v, vCopy(v3(), _p), Math.max(bl.maxSpd, 3), sh);
   }
 
   /** A guarda que leu o golpe apanha a lâmina antes do corpo (o fantasma da guarda já está na linha; a física às
@@ -294,6 +322,9 @@ export class HitSystem {
     if (!striking && (c.pairCooldown.has(v.id) || bl.maxSpd < DMG.incidental.minSpeed || c.phase === 'wind' || c.act === 'parried')) return;
     // a volta do mesmo golpe não acerta de novo quem ele já acertou (ou quem o aparou)
     if (!striking && c.phase === 'recover' && (c.act === 'cut' || c.act === 'thrust' || c.act === 'mord') && c.hitVictims.has(v.id)) return;
+    // escudo: a lâmina que passa pela face do escudo para ali (golpe bloqueado; encostar sem golpe não fere)
+    const sh = this.shieldContact(a, v);
+    if (sh) { if (striking) this.shieldBlock(a, v, sh); return; }
     const pads = this.padsFor(v);
     let best = -1, bestBone = -1, bestScore = 0, bestS = 0, bestT = 0;
     for (let b = 0; b < BONE_COUNT; b++) {
@@ -385,6 +416,8 @@ export class HitSystem {
     const bl = this.blades[a.id];
     const c = a.combat;
     if (!bl.ok || !c.striking || bl.maxSpd < 4 || c.hitVictims.has(HORSE_ID0 + h.id)) return;
+    // o cavalo de um aliado não é alvo (como a flecha, que passa por ele)
+    if (h.rider >= 0 && this.host.knights[h.rider]?.isAlly(a)) return;
     const dx = h.pos.x - a.pos.x, dz = h.pos.z - a.pos.z;
     if (dx * dx + dz * dz > 4.5 * 4.5) return;
     const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
@@ -515,11 +548,13 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   v.hurtT = v.host.time;
   v.hp -= res.damage;
   v.wounds[REGIONS.indexOf(region)] += res.damage;
-  // golpe que fere interrompe a bandagem
+  // golpe que fere interrompe a bandagem e o elixir
   const va = v.combat.act;
   // golpe que encosta no armado do agarrão o corta (mesmo resvalando na placa)
-  if ((res.damage > 2 && (va === 'bandage' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
+  if ((res.damage > 2 && (va === 'bandage' || va === 'drink' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
   v.bleed = Math.min(DMG.bleed.max * 2, v.bleed + res.bleed);
+  // escalando, qualquer golpe que pega derruba (pendurado não se defende)
+  if (v.state === 'climb' && !v.dead) v.fall(0.3);
   // empurrão físico no osso
   if (v.rag && res.impulse > 0) {
     _imp.x = dir.x * res.impulse; _imp.y = dir.y * res.impulse * 0.5; _imp.z = dir.z * res.impulse;
@@ -552,7 +587,7 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   if (!ranged && (res.deflected || (kind === 'thrust' && res.layer === 'plate' && !res.gap && res.damage < 4))) ac.recoil(DMG.deflect.recoil);
   if (!ranged) ac.hitstop = Math.max(ac.hitstop, res.sever ? 0.14 : clamp(0.035 + res.damage * 0.0025, 0.035, 0.12));
   // desarme, decepar, morte
-  if (res.disarm && !res.sever) v.dropWeapon(dir);
+  if (res.disarm && !res.sever) v.dropWeapon(dir, a.id);
   if (v.training) v.hp = Math.max(1, v.hp);
   else {
     if (res.sever && !v.dead) v.sever(bone, a.id, dir, pos, speed);

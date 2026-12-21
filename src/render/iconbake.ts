@@ -1,4 +1,4 @@
-// Fotos dos itens para o inventário: cada arma (por qualidade), peça de armadura, aljava, feixe de virotes e bandagem é
+// Fotos dos itens para o inventário: cada arma (por qualidade), peça de armadura, aljava, feixe de virotes, bandagem e elixir é
 // desenhada com a malha e os materiais do próprio jogo, em 3/4, com luz de estúdio (chave quente, contraluz fria) e
 // fundo transparente, e todas vão para um atlas WebP em public/icons. Só roda pela ferramenta `npm run icones`
 // (scripts/icones.ts abre scripts/icones.html); o jogo só carrega o atlas pronto.
@@ -9,6 +9,8 @@ import type { QualityId, WeaponTypeId } from '../sim/data.ts';
 import { buildSwordObject, knightMaterials } from './knight/view.ts';
 import { bundleGeometries, wornPieceGeometries } from './grounditems.ts';
 import { StaffObject } from './staff.ts';
+import { ShieldObject, shieldFacing } from './shield.ts';
+import { SHIELD_LOOKS, type ShieldTypeId } from '../sim/data.ts';
 
 /** Lado da foto final (px) e quanto maior ela é desenhada antes de reduzir (antisserrilhado). */
 export const CELL = 96;
@@ -59,7 +61,7 @@ export function iconList(): IconEntry[] {
       pose: { kind: 'worn', yaw: side ? 0.9 : 0.5, pitch: slot === 'helmet' ? 0.12 : 0.2, side, roll: slot === 'arms' ? 0.6 : slot === 'gauntlets' ? 0.35 : 0 },
     });
   }
-  for (const kind of ['arrows', 'bolts', 'bandage'] as const) {
+  for (const kind of ['arrows', 'bolts', 'bandage', 'elixir'] as const) {
     out.push({
       key: `o:${kind}`,
       build: () => {
@@ -67,8 +69,12 @@ export function iconList(): IconEntry[] {
         for (const [m, geo] of bundleGeometries(kind)) g.add(new THREE.Mesh(geo.clone(), mats[m]));
         return g;
       },
-      pose: kind === 'bandage' ? { kind: 'worn', yaw: 0.6, pitch: 0.55, pad: 0.16 } : { kind: 'diag', roll: kind === 'arrows' ? 0.3 : 0.6, flip: kind === 'arrows' },
+      pose: kind === 'bandage' ? { kind: 'worn', yaw: 0.6, pitch: 0.55, pad: 0.16 } : kind === 'elixir' ? { kind: 'worn', yaw: 0.5, pitch: 0.22, pad: 0.1, roll: -0.18 } : { kind: 'diag', roll: kind === 'arrows' ? 0.3 : 0.6, flip: kind === 'arrows' },
     });
+  }
+  // escudos: de frente em 3/4, cada aparência
+  for (const type of Object.keys(SHIELD_LOOKS) as ShieldTypeId[]) for (let look = 0; look < SHIELD_LOOKS[type].length; look++) {
+    out.push({ key: `s:${type}:${look}`, build: () => shieldFacing(new ShieldObject(type, look)), pose: { kind: 'worn', yaw: 0.45, pitch: 0.15, pad: 0.06 } });
   }
   return out;
 }

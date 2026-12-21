@@ -1,0 +1,13 @@
+{
+  "comment": "Escudos no braço esquerdo. Bloqueiam pela forma (o que bate na face para ali; ver src/sim/knight/shield.ts). blockStamina multiplica o fôlego do bloqueio de espada; parryMul alarga a janela do aparo; wear = integridade gasta por (velocidade x massa da arma); arrow/bolt/ember = gasto por projétil.",
+  "types": {
+    "buckler": { "name": "Broquel", "desc": "escudo de mão redondo; anda com a espada de uma mão",
+      "mass": 1.3, "radius": 0.18, "blockStamina": 0.75, "parryMul": 1.5, "integrity": 160, "wear": 0.55, "arrow": 4, "bolt": 12, "ember": 10 },
+    "heater": { "name": "Escudo de escudeiro", "desc": "escudo grande de madeira e couro, preso no antebraço",
+      "mass": 5.0, "width": 0.62, "height": 0.94, "blockStamina": 0.55, "parryMul": 0.8, "integrity": 260, "wear": 0.5, "arrow": 5, "bolt": 14, "ember": 30 }
+  },
+  "looks": {
+    "buckler": ["Aço polido", "Couro e cravos"],
+    "heater": ["Brasão pintado", "Tábuas e ferro"]
+  }
+}
