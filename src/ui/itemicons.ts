@@ -35,6 +35,7 @@ function photoKey(it: Item): string | null {
     return CELL_OF.has(k) ? k : `w:${it.type}:common`;
   }
   if (it.kind === 'armor') return `a:${it.piece}`;
+  if (it.kind === 'shield') return `s:${it.type}:${it.look}`;
   return `o:${it.kind}`;
 }
 
@@ -86,6 +87,11 @@ const ARMOR_PIECE: Record<string, string> = {
   brigandine: S('<path d="M8 6 L12 5 C13 8 19 8 20 5 L24 6 L26 12 L24 14 L23 26 L9 26 L8 14 L6 12 Z" class="f"/><circle cx="12" cy="13" r="0.9" class="dot"/><circle cx="20" cy="13" r="0.9" class="dot"/><circle cx="12" cy="19" r="0.9" class="dot"/><circle cx="20" cy="19" r="0.9" class="dot"/><circle cx="16" cy="16" r="0.9" class="dot"/>'),
 };
 
+const SHIELD: Record<string, string> = {
+  buckler: S('<circle cx="16" cy="16" r="11" class="f"/><circle cx="16" cy="16" r="4"/><circle cx="16" cy="16" r="8" class="thin"/>'),
+  heater: S('<path d="M6 5 L26 5 L26 14 C26 21 21 25 16 28 C11 25 6 21 6 14 Z" class="f"/><path d="M6 17 L16 10 L26 17" class="cut"/>'),
+};
+
 const OTHER: Record<string, string> = {
   arrows: S('<path d="M5 27 L22 10 M9 28 L26 11 M5 23 L22 6"/><path d="M22 10 L23 6 L26 9 Z M26 11 L27 7 L30 10 Z M22 6 L23 2 L26 5 Z" class="f"/><path d="M5 27 L4 24 M5 27 L8 28" class="thin"/>'),
   bolts: S('<path d="M6 26 L22 10 M10 28 L26 12"/><path d="M22 10 L25 6 L26 9 Z M26 12 L29 8 L30 11 Z" class="f"/><path d="M6 26 L5 22 M6 26 L10 27 M10 28 L9 24" class="thin"/>'),
@@ -97,6 +103,7 @@ const OTHER: Record<string, string> = {
 export function itemSvg(it: Item): string {
   if (it.kind === 'weapon') return WEAPON[it.type] ?? WEAPON.arming;
   if (it.kind === 'armor') return ARMOR_PIECE[it.piece] ?? ARMOR_SLOT[PIECES[it.piece]?.slot] ?? ARMOR_SLOT.chest;
+  if (it.kind === 'shield') return SHIELD[it.type] ?? SHIELD.heater;
   return OTHER[it.kind] ?? '';
 }
 
@@ -116,5 +123,6 @@ export function slotGhost(area: string): string {
   if (area in ARMOR_SLOT) return ARMOR_SLOT[area];
   if (area === 'w0' || area === 'w1') return WEAPON.arming;
   if (area === 'dagger') return WEAPON.dagger;
+  if (area === 'shield') return SHIELD.heater;
   return '';
 }

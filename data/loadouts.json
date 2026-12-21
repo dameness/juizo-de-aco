@@ -9,5 +9,7 @@
   "spearman": { "pieces": ["kettle", "brigandine", "mailsleeves", "mailmitts", "chausses"], "weapon": "spear", "quality": "common" },
   "archer": { "pieces": ["kettle", "chausses"], "weapon": "bow", "quality": "common" },
   "crossbowman": { "pieces": ["kettle", "brigandine", "chausses"], "weapon": "crossbow", "quality": "common" },
-  "sorcerer": { "pieces": ["hood", "robe"], "weapon": "staff", "quality": "common" }
+  "sorcerer": { "pieces": ["hood", "robe"], "weapon": "staff", "quality": "common" },
+  "buckler": { "pieces": ["coif", "hauberk", "mailsleeves", "gauntlets", "chausses"], "weapon": "arming", "quality": "common", "shield": "buckler", "shieldLook": 0 },
+  "shieldbearer": { "pieces": ["kettle", "hauberk", "mailsleeves", "mailmitts", "chausses"], "weapon": "arming", "quality": "common", "shield": "heater", "shieldLook": 0 }
 }

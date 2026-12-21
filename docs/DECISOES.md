@@ -591,6 +591,35 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Cota de malha "descalça":** as calças de malha (`chausses`) cobrem perna e pé de propósito e não há bota por cima; é o
   visual da classe, não bug. **Cavalo no pátio do duelo:** é a opção Cavalos (DECISOES "Cavalos": um solto ao lado do
   jogador no duelo, para montar); desliga em Opções. **Placa laranja ruidosa na tela de morte:** não reproduzi.
+
+## Escudos (21/12/2026)
+- **Dois escudos, duas aparências cada** (`data/shields.json`, visual em `src/render/shield.ts`, forma em
+  `src/sim/knight/shield.ts`): **broquel** (aço polido ou couro com cravos, 36 cm, alça no punho) e **escudo de
+  escudeiro** (heater de 94 × 62 cm, curvo, brasão pintado ou tábuas com faixas de ferro, preso no antebraço).
+  "Escudeiro" no jogo é o nível de bot mais fácil; o escudo grande é um item, não uma classe.
+- **Só com arma de uma mão** (espada de armas, maça, adaga; a de mão e meia fica de uma mão). Com arma de duas mãos,
+  arco ou o braço esquerdo cortado, o escudo vai nas costas e não protege. Classes "Espada e broquel" e "Espada e
+  escudo" no menu; aparecem nas batalhas em times.
+- **Pose** (`shieldArm`): broquel como um soco à frente do peito, disco de frente para o inimigo; escudo grande com o
+  antebraço atravessado na frente da barriga. A guarda (botão direito) sobe os dois. **Coxa:** o dono viu o escudo
+  grande atravessar a coxa. Agora ele fica 6 cm mais à frente e 7 cm mais alto, inclinado 24° com a ponta para a frente,
+  e sobe até o peito ao correr. Folga medida contra coxa e canela (em pé, andando, trotando, correndo, guarda): mais de
+  3 cm além da perneira (`tests/escudo.test.ts`).
+- **Bloqueio pela forma:** o escudo é um corpo físico na mão esquerda (a lâmina bate e para nele) e o golpe cuja lâmina
+  passa pela face dele não fere: vira bloqueio (fôlego × 0,75 no broquel, × 0,55 no grande; sem guarda × 1,4 e perde
+  equilíbrio). Guarda apertada em cima da hora apara como a espada; a janela do broquel é 1,5× maior, a do grande 0,8×.
+  Não há cone fixo: de lado ou de costas o golpe não passa pelo escudo. Chute e agarrão ignoram o escudo.
+- **Desgaste:** cada bloqueio gasta velocidade × massa da arma × 0,5; flecha 4–5, virote 12–14, brasa 10 (broquel) e
+  30 (madeira). Sem integridade racha e cai (evento `shieldBreak`, som de madeira rachando).
+- **Projéteis:** flecha e virote que chegam pela face cravam no escudo (seguem a mão esquerda); no broquel de aço
+  resvalam. A brasa estoura no escudo.
+- **Peso:** o escudo conta inteiro no peso do cavaleiro (broquel 1,3 kg, grande 5 kg ≈ 4% menos de corrida); 30% dele
+  vai no corpo físico da mão (o motor do ombro não segurava a guarda com tudo na ponta do braço).
+- **Saque do BR:** vaga própria "Escudo" no equipamento (`L_SHIELD`), cabe na bolsa, cai no chão deitado, fica no corpo
+  do morto. Baús, carroças, acampamentos, armeiros e a torre têm escudos; bots pegam o melhor.
+- **Duelos de bots** (Cavaleiro, 10 cada): escudo grande × Duelista 5:5, broquel × Duelista 4:5, escudo grande × Bruto 4:6,
+  broquel × Malha 6:4.
+- Prints: `npm run shots -- escudo` (inclui `escudo-costas`). Online: mesma sim, entrada igual (sem campo novo no fio).
 ## Ritmo do BR (playtest de jogador novo)
 - **Problema medido** (6 seeds, 16 bots só de bots, `node scripts/ritmo-br.ts`): fim em 2,8–5,0 min, 8 vivos em 1,3–2,4 min, primeira morte em 34–61 s. A zona começava a andar aos 75 s e o jogador novo nascia de gibão a 40 m do primeiro saque.
 - **Alvo (decisão do dono): partida de 8 a 12 min com 16 cavaleiros.** Calendário da zona em `ZONE_STAGES`: primeira espera 150 s (2,5 min parado), depois 80/65/55/45/30 s; avanços 60/45/40/35/30/30 s; fecha em 11,1 min. `zs` (zoneScale) continua multiplicando tudo.

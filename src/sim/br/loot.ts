@@ -1,13 +1,13 @@
 // Saque: recipientes (casas, carroças, baús, armeiros, acampamentos), cadáveres e armas soltas no chão.
 // Quem saqueia leva o que melhora o equipamento; o que trocou fica no lugar (outro pode pegar).
-import { ARROW, BOLT, LOOT, PIECES, QUALITIES, WEAPONS, type QualityId, type WeaponTypeId } from '../data.ts';
-import { ammoUsable, isRanged, makeArmor, makeWeapon, type ArmorItem, type Equipment, type Item, type WeaponItem } from '../knight/equipment.ts';
+import { ARROW, BOLT, LOOT, PIECES, QUALITIES, SHIELDS, SHIELD_LOOKS, WEAPONS, type QualityId, type ShieldTypeId, type WeaponTypeId } from '../data.ts';
+import { ammoUsable, isRanged, makeArmor, makeShield, makeWeapon, type ArmorItem, type Equipment, type Item, type ShieldItem, type WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Rng } from '../rng.ts';
 import { B } from '../skeleton.ts';
 import type { V3 } from '../math.ts';
 import type { LootSpot } from '../world/types.ts';
-import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_BAG, L_BANDAGE, L_BOLTS, L_DAGGER, L_ELIXIR, L_SWORD0, R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_ELIXIRS_FULL, R_FIT,
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_BAG, L_BANDAGE, L_BOLTS, L_DAGGER, L_ELIXIR, L_SHIELD, L_SWORD0, R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_ELIXIRS_FULL, R_FIT,
   R_NO_BOW, R_NO_XBOW, isBagLoc, isOwnLoc } from './inv.ts';
 
 export interface Container {
@@ -34,6 +34,7 @@ export function itemName(it: Item): string {
   if (it.kind === 'armor') return PIECES[it.piece].name;
   if (it.kind === 'arrows') return `Aljava (${it.n} flechas)`;
   if (it.kind === 'bolts') return `Virotes (${it.n})`;
+  if (it.kind === 'shield') return SHIELDS[it.type].name;
   const q = it.quality === 'common' ? '' : ` ${QUALITIES[it.quality].name}`;
   return `${WEAPONS[it.type].name}${q}`;
 }
@@ -61,6 +62,7 @@ export function rollLoot(kind: string, rng: Rng): Item[] {
     const [k, id] = s.split(':');
     if (k === 'armor') out.push(makeArmor(id));
     else if (k === 'weapon') out.push(makeWeapon(id as WeaponTypeId, pickWeighted(rng, qual)));
+    else if (k === 'shield') out.push(makeShield(id as ShieldTypeId, rng.int(SHIELD_LOOKS[id as ShieldTypeId].length)));
   }
   // armas de corpo a corpo +20% (pedido do dono) sem mexer no resto: uma arma de mão a mais com a chance que soma 20%
   // à média de armas de mão deste tipo de baú (o resto continua com a mesma média)
@@ -126,8 +128,14 @@ function weaponScoreIO(w: WeaponItem | null): void {
   sc.v = wt.tier * 100 + 60 + q + 20 * Math.min(1, w.integrity / (wt.durability * QUALITIES[w.quality].durability));
 }
 export function weaponScore(w: WeaponItem | null): number { weaponScoreIO(w); return sc.v; }
+/** Valor do escudo: o grande protege mais; gasto, vale menos. */
+export function shieldScore(sh: ShieldItem | null): number {
+  if (!sh) return 0;
+  const d = SHIELDS[sh.type];
+  return (sh.type === 'heater' ? 120 : 90) * (0.3 + 0.7 * Math.max(0, sh.integrity) / d.integrity);
+}
 
-/** O que o morto ainda carrega no corpo: armadura que ainda presta, armas e a bolsa. Bandagens, elixires e munição vão para o
+/** O que o morto ainda carrega no corpo: armadura que ainda presta, armas, escudo e a bolsa. Bandagens, elixires e munição vão para o
  *  recipiente do cadáver na hora da morte (viram itens com uid). */
 export function corpseItems(dead: Knight): Item[] {
   return corpseItemsInto(dead, []);
@@ -141,6 +149,7 @@ export function corpseItemsInto(dead: Knight, out: Item[]): Item[] {
   for (const s of keys) { const a = e.armor[s]; if (a && armorScore(a) > 0) out.push(a); }
   for (const w of e.swords) if (w) out.push(w);
   if (e.dagger) out.push(e.dagger);
+  if (e.shield) out.push(e.shield);
   for (const b of e.bag) if (b) out.push(b);
   return out;
 }
@@ -283,6 +292,10 @@ function planInto(k: Knight, items: Item[], plan: PlanBuf): void {
     for (const it of items) if (it.kind === 'weapon' && it.type === 'dagger') { d = it; break; }
     if (d) { push(plan, d); plan.weapons++; }
   }
+  // escudo: o melhor achado, se for melhor que o do braço
+  let bestSh: ShieldItem | null = null;
+  for (const it of items) if (it.kind === 'shield' && shieldScore(it) > shieldScore(bestSh)) bestSh = it;
+  if (bestSh && shieldScore(bestSh) > shieldScore(e.shield) + 15 && !k.severed[B.HandL]) { push(plan, bestSh); plan.armor++; }
   // bandagens até o máximo
   let room = LOOT.maxBandages - e.bandages;
   for (const it of items) if (it.kind === 'bandage' && room > 0) { push(plan, it); plan.bandages++; room--; }
@@ -316,6 +329,7 @@ export function lootValue(k: Knight, items: Item[]): number {
     else if (it.kind === 'arrows') v += Math.min(it.n, ARROW.max - k.eq.arrows) * 4;
     else if (it.kind === 'bolts') v += Math.min(it.n, BOLT.max - k.eq.bolts) * 7;
     else if (it.kind === 'armor') { armorScoreIO(it); const a = sc.v; armorScoreIO(k.eq.armor[PIECES[it.piece].slot]); v += a - sc.v; }
+    else if (it.kind === 'shield') v += shieldScore(it) - shieldScore(k.eq.shield);
     else {
       weaponScoreIO(it); const w = sc.v;
       v += Math.max(0, w - Math.min(beltScore(k.eq, k.eq.swords[0], items), beltScore(k.eq, k.eq.swords[1], items))) * 0.9;
@@ -352,6 +366,10 @@ export function autoDest(k: Knight, it: Item, src: number): number {
     const slot = PIECES[it.piece].slot, loc = ARMOR_LOC[slot], cur = e.armor[slot];
     if (fromBag || !cur || armorScore(it) > armorScore(cur) + 8) return loc;
     return bag >= 0 ? bag : loc;
+  }
+  if (it.kind === 'shield') {
+    if (fromBag || !e.shield || shieldScore(it) > shieldScore(e.shield) + 15) return L_SHIELD;
+    return bag >= 0 ? bag : L_SHIELD;
   }
   // sem a mão direita a arma não serve na mão: vai para a bolsa se der
   if (k.severed[B.HandR] && !fromBag && bag >= 0) return bag;

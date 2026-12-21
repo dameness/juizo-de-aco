@@ -469,7 +469,20 @@ export class AudioEngine {
     for (const e of events) {
       switch (e.type) {
         case 'swing': this.sfx(e.charged || e.weapon === 'montante' || e.weapon === 'axe' ? 'whooshHeavy' : 'whoosh', e.pos, Math.min(0.8, e.speed / 14), { send: 0.1 }); break;
-        case 'clash': if (!e.parry) this.sfx('clash', e.pos, Math.min(1, 0.45 + e.speed / 14), { send: 0.35 }); break;
+        case 'clash': {
+          const vol = Math.min(1, 0.45 + e.speed / 14);
+          // no escudo: madeira dá baque surdo, couro amassa, o broquel de aço soa como sino curto
+          if (e.shield === 3) { this.sfx('stepWood', e.pos, vol, { rate: 0.55, send: 0.3 }); this.sfx('kick', e.pos, vol * 0.7, { rate: 0.9, send: 0.2 }); }
+          else if (e.shield === 2) this.sfx('dent', e.pos, vol * 0.8, { rate: 1.15, send: 0.3 });
+          else if (e.shield === 1) { if (!e.parry) this.sfx('clash', e.pos, vol, { rate: 0.85, send: 0.4 }); }
+          else if (!e.parry) this.sfx('clash', e.pos, vol, { send: 0.35 });
+          break;
+        }
+        case 'shieldBreak':
+          this.sfx('stepWood', e.pos, 1, { rate: 0.42, send: 0.4 });
+          this.sfx('creak', e.pos, 0.8, { rate: 2.2, send: 0.3 });
+          if (e.shield === 1) this.sfx('clank', e.pos, 0.8, { rate: 0.8, send: 0.3 });
+          break;
         case 'parry':
           this.sfx(e.perfect ? 'parryPerfect' : 'parry', e.pos, e.perfect ? 1 : 0.85, { send: e.perfect ? 0.5 : 0.35 });
           break;
@@ -559,7 +572,7 @@ export class AudioEngine {
         case 'arrowStick':
           if (e.what === 'glance') this.sfx('scrape', e.pos, 0.6, { rate: 1.4, send: 0.3 });
           else if (e.what === 'break') this.sfx('stepWood', e.pos, 0.6, { rate: 1.5, send: 0.2 });
-          else if (e.what === 'wall') this.sfx('stepWood', e.pos, 0.75, { rate: 1.2, send: 0.3 });
+          else if (e.what === 'wall' || e.what === 'shield') this.sfx('stepWood', e.pos, 0.75, { rate: e.what === 'shield' ? 1.0 : 1.2, send: 0.3 });
           else if (e.what === 'ground') this.sfx('stepMud', e.pos, 0.45, { rate: 1.4, send: 0.1 });
           break;
         case 'reload': {

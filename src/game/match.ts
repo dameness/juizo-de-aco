@@ -86,6 +86,8 @@ export const LOADOUT_INFO: Record<string, { name: string; desc: string }> = {
   archer: { name: 'Arqueiro', desc: 'chapéu de ferro, arco longo: atira de longe, adaga de perto' },
   crossbowman: { name: 'Besteiro', desc: 'brigantina, besta: virote que fura a placa, recarga lenta' },
   sorcerer: { name: 'Feiticeiro', desc: 'capuz e manto, cajado: brasa que atravessa a armadura, repulsão' },
+  buckler: { name: 'Espada e broquel', desc: 'capelo e loriga, espada de armas e broquel: apara mais fácil' },
+  shieldbearer: { name: 'Espada e escudo', desc: 'chapéu de ferro, loriga, espada e escudo grande: para golpe e flecha de frente' },
   gambeson: { name: 'Gibão', desc: 'só o gibão acolchoado e a adaga' },
 };
 
@@ -208,7 +210,7 @@ export class Match {
       const C = VALLEY.castle, cz = C.z - 42, t = sim.world.terrain!;
       const names = [...BR_NAMES];
       for (let i = names.length - 1; i > 0; i--) { const j = r.int(i + 1); [names[i], names[j]] = [names[j], names[i]]; }
-      const pool = ['duelist', 'mail', 'fullplate', 'brute', 'duelist', 'mail'];
+      const pool = ['duelist', 'mail', 'fullplate', 'brute', 'shieldbearer', 'buckler', 'duelist', 'mail'];
       let ni = 0;
       // online: os humanos de cada time ocupam as primeiras vagas dele
       const bySide = [0, 1].map((tm) => (cfg.seats ?? []).map((st, si) => ({ st, si })).filter((x) => x.st.team === tm));

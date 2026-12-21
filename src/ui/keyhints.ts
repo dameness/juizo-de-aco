@@ -206,9 +206,10 @@ export function keyRows(c: HintCtx): Row[] {
   // segurar meio segundo (um toque sem querer não vira a espada na mão)
   if (canGrip) add('F', `segure: ${nextGrip}`, free);
   g = 'Defesa';
-  if (threat && !threat.grab) add('Dir', 'aparar no tempo', true, true);
-  else if (c.guardDir && c.locked) add('Mouse', 'puxe ↑ ← → para pôr a guarda');
-  else add('Dir', 'guarda (no tempo: aparar)');
+  const shield = me.anim.shield > 0;
+  if (threat && !threat.grab) add('Dir', shield ? 'escudo: aparar no tempo' : 'aparar no tempo', true, true);
+  else if (c.guardDir && c.locked && !shield) add('Mouse', 'puxe ↑ ← → para pôr a guarda');
+  else add('Dir', shield ? 'erguer o escudo (no tempo: aparar)' : 'guarda (no tempo: aparar)');
   spaceRow(add, me);
   g = 'Movimento';
   add('Shift', 'correr');

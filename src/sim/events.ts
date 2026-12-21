@@ -16,9 +16,13 @@ export type SimEvent =
       arrow?: boolean }
   | { type: 'arrowShot'; knight: number; arrow: number; pos: V3; power: number; bolt?: boolean; ember?: boolean }
   /** flecha cravou no chão/parede (surface), quebrou, resvalou na armadura, ou foi recolhida */
-  | { type: 'arrowStick'; arrow: number; pos: V3; what: 'ground' | 'wall' | 'break' | 'glance' | 'body' | 'horse' }
+  | { type: 'arrowStick'; arrow: number; pos: V3; what: 'ground' | 'wall' | 'break' | 'glance' | 'body' | 'horse' | 'shield' }
   | { type: 'arrowPickup'; knight: number; n: number }
-  | { type: 'clash'; a: number; b: number; pos: V3; speed: number; parry: boolean; blocker: number }
+  | { type: 'clash'; a: number; b: number; pos: V3; speed: number; parry: boolean; blocker: number;
+      /** parou no escudo de quem defendeu: 1 = broquel de aço, 2 = broquel de couro, 3 = escudo grande (madeira) */
+      shield?: number }
+  /** o escudo rachou e caiu do braço */
+  | { type: 'shieldBreak'; knight: number; pos: V3; shield: number }
   | { type: 'sever'; knight: number; bone: number; region: Region; pos: V3; dir: V3; attacker: number; debris: number }
   | { type: 'stagger'; knight: number; strength: number }
   | { type: 'fall'; knight: number; pos: V3 }

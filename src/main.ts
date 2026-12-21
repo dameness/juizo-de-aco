@@ -29,7 +29,7 @@ import { LootView } from './render/lootview.ts';
 import { BrHud } from './ui/brhud.ts';
 import { InvPanel } from './ui/invpanel.ts';
 import { OP_CLOSE } from './sim/br/inv.ts';
-import { makeArmor, makeWeapon, type Item } from './sim/knight/equipment.ts';
+import { makeArmor, makeShield, makeWeapon, type Item } from './sim/knight/equipment.ts';
 import { LessonHud } from './ui/lessonhud.ts';
 import { LESSONS, lessonById } from './game/lessons.ts';
 import { heightAt } from './sim/world/terrain.ts';
@@ -468,7 +468,7 @@ async function boot() {
     foe2: shot === 'gore' || demo === 'f3' ? params.get('foe2') ?? 'mail' : null,
     difficulty: (params.get('diff') as Difficulty | null) ?? 'cavaleiro',
     ai: (params.get('ai') ?? (shot === 'impact' ? 'guard' : shot || demo ? 'idle' : 'guard')) as DummyMode | 'bot',
-    near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
+    near: shot === 'impact' || shot === 'exec' || shot === 'escudo' || demo === 'f2' || demo === 'f3',
     testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
     // liça: boneco de cota de malha e parado (sem guarda), para o golpe a galope entrar e contar
     ...(shot === 'escalar' ? { map: (params.get('map') === 'valley' ? 'valley' : 'courtyard') as 'valley' | 'courtyard' } : {}),
@@ -1170,7 +1170,7 @@ async function boot() {
     return dropOut;
   };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || shot === 'escudo' || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     netFrameSteps = 0;
@@ -1605,7 +1605,7 @@ async function boot() {
       }
     }
     // liça a cavalo (treino): painel com o que fazer e a marca sobre o boneco (no outro lado da liça ele some na névoa)
-    if (scene === 'sandbox' && m.cfg.mounted && p && !m.lesson) {
+    if (scene === 'sandbox' && m.cfg.mounted && p && !m.lesson && !params.has('nohud')) {
       const foe = m.foe, wt = p.eq.weapon ? WEAPONS[p.eq.weapon.type] : null, spear = wt?.head === 'spear';
       const swapped = saddleLoadout(m.cfg.loadout) !== m.cfg.loadout;
       lessonHud.guide({
@@ -1930,15 +1930,15 @@ async function boot() {
       player.teleport(c.reach.x, views.ground(c.reach.x, c.reach.z) + 0.1, c.reach.z);
       for (let i = 0; i < 30; i++) { match.step(null); match.pending.length = 0; }
       c.items = [own(makeArmor('cuirass')), own(makeWeapon('longsword', 'fine')), own(makeWeapon('axe', 'rusty')), own({ kind: 'arrows', uid: 0, n: 12 }),
-        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow')), own({ kind: 'elixir', uid: 0 })];
+        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow')), own({ kind: 'elixir', uid: 0 }), own(makeShield('buckler', 0))];
       c.version++;
       const fx0 = Math.sin(player.yaw), fz0 = Math.cos(player.yaw);
       const drop = (it: Item, f: number, r: number) => {
         const x = player.pos.x + fx0 * f + fz0 * r, z = player.pos.z + fz0 * f - fx0 * r;
-        br.ground.push({ uid: it.uid, item: it, pos: { x, y: views.ground(x, z), z }, yaw: f * 3 + r, born: sim.time });
+        br.ground.push({ uid: it.uid, item: it, pos: { x, y: sim.phys.groundHeight(x, z, player.pos.y + 1.2, player.pos.y - 1), z }, yaw: f * 3 + r, born: sim.time });
       };
       drop(own(makeArmor('bascinet')), 0.9, 0.4); drop(own(makeArmor('greaves')), 1.2, -0.5); drop(own({ kind: 'bolts', uid: 0, n: 8 }), 0.7, -0.2);
-      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); drop(own({ kind: 'elixir', uid: 0 }), 0.8, -0.55); }
+      if (params.has('chao')) { drop(own(makeShield('heater', 0)), 1.3, 1.0); drop(own(makeShield('buckler', 1)), 0.4, -0.9); drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); drop(own({ kind: 'elixir', uid: 0 }), 0.8, -0.55); }
       br.groundVersion++;
       player.eq.bag[0] = own(makeArmor('hauberk')); player.eq.bag[1] = own(makeWeapon('spear')); player.eq.armor.helmet = own(makeArmor('coif')); player.onArmorChanged();
       if (params.has('cheio')) {
@@ -1950,7 +1950,8 @@ async function boot() {
         e.swords[0] = own(makeWeapon('montante', 'fine')); e.swords[1] = own(makeWeapon('mace', 'rusty'));
         e.bag[2] = own(makeWeapon('bow')); e.bag[3] = own(makeWeapon('staff')); e.bag[4] = own(makeArmor('kettle')); e.bag[5] = own(makeArmor('brigandine'));
         e.arrows = 14; e.bolts = 0;
-        player.onArmorChanged();
+        e.shield = own(makeShield('heater', 1));
+        player.onArmorChanged(); player.onShieldChanged();
       }
       if (params.has('inv')) br.open(player, c.id);
       player.eq.elixirs = 2;
@@ -2089,11 +2090,26 @@ async function boot() {
     orbit.update();
     hud.show(true);
   }
+  if ((shot === 'escudo') && player) {
+    // escudo no braço: o "jogador" parado (guard: na guarda alta), visto de perto em volta dele; o adversário à frente.
+    player.forceShieldUp = params.has('guard');
+    if (!params.has('play')) hud.show(false);
+    // sh=heater|buckler: dá o escudo (com arma de duas mãos ele vai nas costas)
+    if (params.has('sh')) { player.eq.shield = makeShield(params.get('sh') === 'buckler' ? 'buckler' : 'heater', Number(params.get('slook') ?? 0)); player.onShieldChanged(); }
+    if (params.has('slook') && player.eq.shield) player.eq.shield.look = Number(params.get('slook'));
+    const foe = sim.knights[1];
+    if (foe && params.has('foeguard')) foe.forceShieldUp = true;
+    for (let i = 0; i < 150; i++) { ins[0].buttons = params.has('guard') ? BTN.GUARD : 0; sim.step(ins); }
+    const c = player.body.pos[B.Chest];
+    orbit.target.set(c.x, c.y + Number(params.get('oh') ?? -0.15), c.z);
+    orbit.yaw = player.yaw + Number(params.get('oy') ?? 0.8); orbit.pitch = Number(params.get('op') ?? 0.1); orbit.dist = Number(params.get('od') ?? 2.3);
+    orbit.update();
+  }
   if (shot === 'castelo' || shot === 'menu') {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar' || shot === 'escudo';
   loop.start();
 }
 

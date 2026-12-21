@@ -3,7 +3,7 @@
 // no passo seguinte (alcance, linha de visão, item ainda lá, vaga certa). Dois inteiros no fio: `inv` e `invItem`.
 import type { Slot } from '../data.ts';
 
-/** Vagas da bolsa (armas e peças de armadura sobressalentes). */
+/** Vagas da bolsa (armas, escudos e peças de armadura sobressalentes). */
 export const BAG_SIZE = 6;
 /** Alcance do painel: até onde o baú/corpo e os itens do chão ficam ao alcance da mão (m). */
 export const INV_REACH = 2.5;
@@ -18,6 +18,8 @@ export const L_ARROWS = 8;
 export const L_BOLTS = 9;
 export const L_BANDAGE = 10;
 export const L_ELIXIR = 11;
+/** Escudo no braço esquerdo. */
+export const L_SHIELD = 12;
 /** Bolsa: L_BAG..L_BAG+BAG_SIZE-1 */
 export const L_BAG = 16;
 /** O baú/corpo aberto no painel. */
@@ -32,7 +34,7 @@ export const isBagLoc = (l: number) => l >= L_BAG && l < L_BAG + BAG_SIZE;
 export const isArmorLoc = (l: number) => l >= L_ARMOR && l < L_ARMOR + 5;
 export const isSwordLoc = (l: number) => l === L_SWORD0 || l === L_SWORD1;
 /** Lugar do próprio cavaleiro (equipamento, munição, bolsa). */
-export const isOwnLoc = (l: number) => (l >= 0 && l <= L_ELIXIR) || isBagLoc(l);
+export const isOwnLoc = (l: number) => (l >= 0 && l <= L_SHIELD) || isBagLoc(l);
 
 // ---- operações ----
 export const OP_MOVE = 1;

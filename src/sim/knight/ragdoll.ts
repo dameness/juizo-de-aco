@@ -7,6 +7,8 @@ import {
 } from '../math.ts';
 import { L_BODY, L_DEBRIS, L_LIMB, type JBody, type PhysicsWorld } from '../physics/jolt.ts';
 import type { WorldPose } from '../anim/pose.ts';
+import { HEATER_RC, shieldMount } from './shield.ts';
+import { SHIELDS, type ShieldTypeId } from '../data.ts';
 import { DT } from '../constants.ts';
 
 export interface SwordShapeDef {
@@ -63,6 +65,37 @@ export function handSwordShape(J: any, sword: SwordShapeDef | null, reversed = f
   return cs;
 }
 
+/** Parte do peso do escudo que vai no corpo da mão esquerda (o resto conta no peso do cavaleiro): com o peso
+ *  inteiro na ponta do braço o motor do ombro não segurava a guarda. */
+export const SHIELD_HAND_MASS = 0.3;
+
+/** Mão esquerda com o escudo: punho + disco (broquel) ou duas caixas (escudo grande: corpo e ponta), no referencial
+ *  da mão, na mesma montagem do visual (shield.ts). A lâmina que bate nele para de verdade. */
+export function handShieldShape(J: any, type: ShieldTypeId | null): JoltNS.ShapeSettings {
+  const hb = BONES[B.HandL];
+  const hand = capsuleShape(J, hb.capA, hb.capB, hb.radius);
+  if (!type) return hand;
+  const cs = new J.StaticCompoundShapeSettings();
+  cs.AddShape(jv(J, 0, 0, 0), jq(J, 0, 0, 0, 1), hand, 0);
+  const m = shieldMount(type);
+  const add = (shape: JoltNS.ShapeSettings, c: V3, rot: Q4) => {
+    const p = qRot(v3(), m.rot, c);
+    const q = qMul(q4(), m.rot, rot);
+    cs.AddShape(jv(J, m.origin.x + p.x, m.origin.y + p.y, m.origin.z + p.z), jq(J, q.x, q.y, q.z, q.w), shape, 0);
+  };
+  if (type === 'buckler') {
+    // disco: cilindro com o eixo (Y) na frente do escudo (X)
+    add(new J.CylinderShapeSettings(0.025, SHIELDS.buckler.radius ?? 0.18, 0.005), v3(0.015, 0, 0), qFromAxisAngle(q4(), 0, 0, 1, -Math.PI / 2));
+  } else {
+    const W = SHIELDS.heater.width ?? 0.62, H = SHIELDS.heater.height ?? 0.94;
+    // a face é curva: a caixa fica atrás do meio da face e grossa o bastante para cobrir as bordas
+    const sag = (W / 2) * (W / 2) / (2 * HEATER_RC);
+    add(new J.BoxShapeSettings(jv(J, 0.02 + sag / 2, W / 2 - 0.02, 0.27), 0.01), v3(-sag / 2 - 0.01, 0, -0.29), q4());
+    add(new J.BoxShapeSettings(jv(J, 0.02 + sag / 3, W / 4, 0.17), 0.01), v3(-sag / 3 - 0.01, 0, -(H - 0.2)), q4());
+  }
+  return cs;
+}
+
 /** Geometria da espada no referencial da mão (modo normal): lâmina começa em z = 0,07 e a guarda em 0,055. */
 export const BLADE_START = 0.07;
 export const GUARD_Z = 0.055;
@@ -72,6 +105,8 @@ export interface RagdollOpts {
   /** Massa extra (armadura) por osso, kg. */
   extraMass: number[];
   sword: SwordShapeDef | null;
+  /** escudo no braço esquerdo (forma física na mão esquerda) */
+  shield?: ShieldTypeId | null;
 }
 
 const LEG_BONES = [B.ThighR, B.ShinR, B.FootR, B.ThighL, B.ShinL, B.FootL];
@@ -106,10 +141,10 @@ export class Ragdoll {
       const bd = BONES[i];
       const p = bd.parent < 0 ? v3(base.x, base.y, base.z) : vAdd(v3(), restPos[bd.parent], bd.offset);
       restPos.push(p);
-      const shapeSettings = i === B.HandR ? handSwordShape(J, opts.sword) : capsuleShape(J, bd.capA, bd.capB, bd.radius);
+      const shapeSettings = i === B.HandR ? handSwordShape(J, opts.sword) : i === B.HandL && opts.shield ? handShieldShape(J, opts.shield) : capsuleShape(J, bd.capA, bd.capB, bd.radius);
       const shape = shapeSettings.Create().Get();
       const cs = new J.BodyCreationSettings(shape, jr(J, p.x, p.y, p.z), jq(J, 0, 0, 0, 1), J.EMotionType_Dynamic, L_BODY);
-      const m = bd.mass + (opts.extraMass[i] ?? 0) + (i === B.HandR && opts.sword ? opts.sword.mass : 0);
+      const m = bd.mass + (opts.extraMass[i] ?? 0) + (i === B.HandR && opts.sword ? opts.sword.mass : 0) + (i === B.HandL && opts.shield ? SHIELDS[opts.shield].mass * SHIELD_HAND_MASS : 0);
       this.mass.push(m);
       cs.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
       cs.mMassPropertiesOverride.mMass = m;
@@ -120,7 +155,7 @@ export class Ragdoll {
       cs.mMaxAngularVelocity = 40;
       cs.mMaxLinearVelocity = 60;
       cs.mAllowSleeping = false; // cavaleiro vivo nunca dorme (dormir e acordar dá solavanco)
-      cs.mMotionQuality = i === B.HandR ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
+      cs.mMotionQuality = i === B.HandR || (i === B.HandL && opts.shield) ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
       const cg = new J.CollisionGroup(phys.groupFilter, opts.groupId, i);
       cs.mCollisionGroup = cg;
       J.destroy(cg);

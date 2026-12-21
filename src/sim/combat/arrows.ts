@@ -4,7 +4,8 @@
 import { DT } from '../constants.ts';
 import { clamp, qConj, qRot, segSegDistSq, v3, vCopy, vSet, type Q4, type V3 } from '../math.ts';
 import { B, BONES, BONE_COUNT } from '../skeleton.ts';
-import { ARROW, BOLT, SPELL, WEAPONS } from '../data.ts';
+import { ARROW, BOLT, SHIELDS, SPELL, WEAPONS } from '../data.ts';
+import { segmentInShield, shieldSound } from '../knight/shield.ts';
 import { hasBow, hasCrossbow } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Horse } from '../horse.ts';
@@ -250,9 +251,10 @@ export class ArrowSystem {
     const sp = DM.hypot(a.vel.x, a.vel.y, a.vel.z);
     if (sp > 1e-3) vSet(a.dir, a.vel.x / sp, a.vel.y / sp, a.vel.z / sp);
     // mundo estático
-    let best = 2, what: 'world' | 'knight' | 'horse' = 'world', bk: Knight | null = null, bb = -1, bh: Horse | null = null;
+    let best = 2, what: 'world' | 'knight' | 'horse' | 'shield' = 'world', bk: Knight | null = null, bb = -1, bh: Horse | null = null;
     const f = this.host.phys.rayStatic(a.pos, _seg, _ray);
     if (f >= 0) best = f;
+    const owner = this.host.knights[a.owner];
     // cavaleiros
     for (const k of this.host.knights) {
       if (k.id === a.owner && a.t < 0.4) continue;
@@ -268,9 +270,15 @@ export class ArrowSystem {
         const d2 = segSegDistSq(a.pos, _b, _a, _d, _ss);
         if (d2 < r * r && _ss.s < best) { best = _ss.s; what = 'knight'; bk = k; bb = bn; }
       }
+      // escudo no braço: para a flecha/virote que chega pela face
+      const sh = k.shieldUp();
+      if (sh) {
+        const steps = Math.max(4, Math.ceil(DM.hypot(_seg.x, _seg.y, _seg.z) / 0.04));
+        const t = segmentInShield(sh.type, k.body.pos[B.HandL], k.body.rot[B.HandL], a.pos, _b, 0.005, steps);
+        if (t >= 0 && t < best) { best = t; what = 'shield'; bk = k; }
+      }
     }
     // cavalos (tronco e pescoço)
-    const owner = this.host.knights[a.owner];
     for (const h of this.host.horses ?? []) {
       if (h.state === 'dead' || (h.rider === a.owner && a.t < 0.4)) continue;
       // cavalo montado por um aliado: a flecha passa (como passa pelo aliado)
@@ -286,6 +294,7 @@ export class ArrowSystem {
     if (best > 1) { vCopy(a.pos, _b); if (a.pos.y < -50) a.state = 'gone'; return; }
     vSet(_p, a.pos.x + _seg.x * best, a.pos.y + _seg.y * best, a.pos.z + _seg.z * best);
     if (what === 'knight') this.hitKnight(a, bk!, bb, sp);
+    else if (what === 'shield') this.hitShield(a, bk!, sp);
     else if (what === 'horse') this.hitHorse(a, bh!, sp);
     else this.hitWorld(a, sp);
   }
@@ -396,6 +405,35 @@ export class ArrowSystem {
     qRot(a.localDir, _iq, a.dir);
     vCopy(a.pos, _p);
     this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'body' });
+  }
+
+  /** Parou no escudo: crava na madeira/couro (fica presa à mão esquerda) ou resvala no aço; o escudo gasta. */
+  private hitShield(a: Arrow, v: Knight, sp: number) {
+    const sh = v.eq.shield!;
+    const sd = SHIELDS[sh.type];
+    const att = this.host.knights[a.owner];
+    if (att && v.isAlly(att)) { a.skip = v.id; vCopy(a.pos, _p); return; }
+    const pos = vCopy(v3(), _p);
+    const broke = v.wearShield(a.ember ? sd.ember : a.bolt ? sd.bolt : sd.arrow, pos);
+    this.host.emit({ type: 'clash', a: a.owner, b: v.id, pos: vCopy(v3(), pos), speed: sp * 0.3, parry: false, blocker: v.id, shield: shieldSound(sh) });
+    if (a.ember) { this.burst(a, _p, 'knight'); return; }
+    if (broke || (sh.type === 'buckler' && sh.look === 0)) {
+      // aço (ou o escudo que rachou): resvala e cai torta
+      const rng = this.host.rng;
+      a.skip = v.id; vCopy(a.pos, _p);
+      a.vel.x = -a.vel.x * 0.15 + (rng.next() - 0.5) * 2; a.vel.y = rng.next() * 2; a.vel.z = -a.vel.z * 0.15 + (rng.next() - 0.5) * 2;
+      this.host.emit({ type: 'arrowStick', arrow: a.id, pos, what: 'glance' });
+      return;
+    }
+    // cravou no escudo: segue a mão esquerda
+    const bp = v.body.pos[B.HandL], br = v.body.rot[B.HandL];
+    a.state = 'body'; a.knight = v.id; a.bone = B.HandL; a.t = 0;
+    vSet(_p, _p.x + a.dir.x * 0.05, _p.y + a.dir.y * 0.05, _p.z + a.dir.z * 0.05);
+    vSet(_l, _p.x - bp.x, _p.y - bp.y, _p.z - bp.z);
+    qRot(a.local, qConj(_iq, br), _l);
+    qRot(a.localDir, qConj(_iq, br), a.dir);
+    vCopy(a.pos, _p);
+    this.host.emit({ type: 'arrowStick', arrow: a.id, pos, what: 'shield' });
   }
 
   /** Cravada: acompanha o osso (ou o cavalo); some se o osso foi decepado com ela. */
