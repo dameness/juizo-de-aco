@@ -1352,10 +1352,12 @@ async function boot() {
       const { yaw, pitch } = bowAng;
       input.aim = { yaw, pitch, zone: null, face: yaw, bow: true };
       const on = ah.onTarget;
+      // o rótulo mede de quem atira (não da câmera, que fica ~2,5 m atrás): entre os centros se mira um cavaleiro, senão até o ponto
+      const hdist = ah.knight ? p!.distanceTo(ah.knight) : Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z);
       const dr = p!.combat.act === 'draw' && p!.combat.phase === 'wind' ? p!.combat.draw : -1;
       // cajado: a brasa se desfaz no fim do alcance; mirando alguém mais longe, a mira avisa
       const far = p!.combat.staff && on && Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z) > SPELL.ember.speed * SPELL.ember.life + 1;
-      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(dist)} m: longe demais` : `${Math.round(dist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
+      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(hdist)} m: longe demais` : `${Math.round(hdist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
       if (dr >= 0) {
         xhShake = p!.combat.aimShake();
         if (dist > 30) xhDrop = dropLadder(p!, bowAng.yaw, bowAng.pitch, rangedDraw(p!));
