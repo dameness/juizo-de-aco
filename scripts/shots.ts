@@ -163,7 +163,7 @@ const s = await startSession({ headed });
 let failed = 0;
 try {
   for (const [name, q] of Object.entries(SCENES)) {
-    if (only && !name.includes(only)) continue;
+    if (only && !only.split(',').some((o) => name.includes(o))) continue; // vários: a,b,c
     for (const preset of presets) {
       const t0 = Date.now();
       // tamanho da janela (padrão 1280×720): vw/vh na query, ou vp=LxA (ex.: 960x540, a tela pequena)
