@@ -451,7 +451,7 @@ export class Hud {
     // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
     this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
     // o anel que fecha é o aviso de aparar: diz isso com todas as letras
-    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA' : win ? 'Dir: aparar' : 'Dir quando fechar';
+    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: APARAR! (perfeito)' : win ? 'Dir: APARAR!' : 'Dir quando fechar';
   }
 
   /** Clarão no centro da tela quando o jogador apara (mais forte no perfeito). */
