@@ -2,6 +2,8 @@
 import * as THREE from 'three/webgpu';
 import type { TreeDef } from '../sim/world/types.ts';
 
+/** trava colada: de CLOSE_FAR (m, sem efeito) a CLOSE_NEAR (efeito cheio); o olhar não desce mais que CLOSE_PITCH (rad) */
+const CLOSE_FAR = 2.4, CLOSE_NEAR = 1.1, CLOSE_PITCH = 0.38;
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _want = new THREE.Vector3(), _dir = new THREE.Vector3(), _start = new THREE.Vector3();
 
 /** Giro do tremor (rad por shake²): golpe comum (shake ~0,5) ~0,3°, pesado (1,2) ~1,6°. */
@@ -30,6 +32,11 @@ export class ThirdPersonCam {
   /** 0/1: tensionando o arco (afasta, sobe e abre o ombro, como mirar sobre o ombro) */
   bow = 0;
   private bowK = 0;
+  /** 0/1: revistando (painel de saque aberto): a câmera passa para o lado e sobe para o corpo não tapar o recipiente */
+  looting = 0;
+  /** onde fica o recipiente (a câmera olha para ele enquanto revista) */
+  readonly lootAt = new THREE.Vector3();
+  private lootK = 0;
   private liftK = 0;
   private mountK = 0;
   private combatK = 0;
@@ -126,16 +133,26 @@ export class ThirdPersonCam {
     this.sprintK += (this.sprint - this.sprintK) * (1 - Math.exp(-dt * 3));
     this.mountK += (this.mounted - this.mountK) * (1 - Math.exp(-dt * 3));
     this.bowK += (this.bow - this.bowK) * (1 - Math.exp(-dt * 4));
+    this.lootK += (this.looting - this.lootK) * (1 - Math.exp(-dt * 4));
+    const LK = this.lootK * (1 - L) * (1 - this.mountK);
     const C = this.combatK, S = this.sprintK, M = this.mountK, Bw = this.bowK * (1 - M);
     this.sideK += (this.side - this.sideK) * (1 - Math.exp(-dt * 9));
     // luta perto: só afasta (o deslocamento de ombro fica, senão o próprio corpo tapa o adversário); correndo: centraliza metade
     // luta perto: o ombro abre e a câmera sobe um pouco, para olhar o adversário por cima do próprio ombro (o corpo e o
     // braço da arma não ficam na frente dele no meio da tela)
     const baseSh = (this.shoulder * (1 - 0.5 * S) + 0.22 * C * (1 - Bw) + 0.85 * Bw) * this.sideK, baseD = this.dist + 0.4 * C * (1 - Bw) + 0.2 * S + 1.6 * M + 0.7 * Bw;
-    const shoulder = downed ? 0 : baseSh + (1.2 * Math.sign(this.sideK || 1) - baseSh) * L;
-    const dist = downed ? baseD + 0.4 : baseD + (Math.min(baseD, 1.75) - baseD) * L;
+    // alvo travado colado (< ~2,4 m): os dois corpos ocupavam o mesmo ponto da tela e a câmera olhava de cima para
+    // baixo para dentro do jogador. Abre bem o ombro (a câmera vai para o lado, para separar os dois na tela) e sobe um pouco, e o olhar não passa de CLOSE_PITCH para baixo
+    let close = 0;
+    if (lockPos) {
+      const dh = Math.hypot(lockPos.x - this.pivot.x, lockPos.z - this.pivot.z);
+      close = Math.max(0, Math.min(1, (CLOSE_FAR - dh) / (CLOSE_FAR - CLOSE_NEAR))) * L;
+      close = close * close * (3 - 2 * close);
+    }
+    const shoulder = downed ? 0 : baseSh + (1.2 * Math.sign(this.sideK || 1) - baseSh) * L + 1.1 * Math.sign(this.sideK || 1) * close + 1.05 * Math.sign(this.sideK || 1) * LK;
+    const dist = (downed ? baseD + 0.4 : baseD + (Math.min(baseD, 1.75) - baseD) * L) - 0.6 * close + 0.35 * LK;
     _want.copy(this.pivot).addScaledVector(_r, shoulder);
-    _want.y += this.height + 0.25 * C * (1 - L) * (1 - Bw) + 0.3 * L + 0.35 * M + 0.28 * Bw;
+    _want.y += this.height + 0.25 * C * (1 - L) * (1 - Bw) + 0.3 * L + 0.35 * M + 0.28 * Bw + 0.25 * close + 0.3 * LK;
     const start = _start.copy(_want); // sem alocar por quadro
     _want.addScaledVector(_f, -dist);
     // colisão com o cenário
@@ -167,9 +184,14 @@ export class ThirdPersonCam {
     if (L > 0.001 && this.lookPrimed) {
       // olha para o alvo, com o alvo um pouco à direita do centro e o jogador embaixo à esquerda
       _dir.subVectors(this.look, this.pos).normalize();
-      const yaw = Math.atan2(_dir.x, _dir.z) + 0.03, pitch = Math.asin(Math.max(-1, Math.min(1, _dir.y))) - 0.03;
+      const yaw = Math.atan2(_dir.x, _dir.z) + 0.03, pitch = Math.max(Math.asin(Math.max(-1, Math.min(1, _dir.y))) - 0.03, -CLOSE_PITCH - (1 - close) * 1.2);
       _dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       _f.lerp(_dir, L).normalize();
+    }
+    if (LK > 0.001) {
+      // revistando: olha para o recipiente (o corpo, que estava no meio da tela entre a câmera e ele, sai para o lado)
+      _dir.subVectors(this.lootAt, this.pos).normalize();
+      _f.lerp(_dir, LK * 0.85).normalize();
     }
     this.aimDir.copy(_f);
     this.cam.lookAt(this.cam.position.x + _f.x, this.cam.position.y + _f.y, this.cam.position.z + _f.z);

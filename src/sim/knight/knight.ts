@@ -75,9 +75,43 @@ const DAGGER_HAND_TWIST = 20 * DEG;
 const _q = q4(), _q2 = q4(), _v = v3(), _v2 = v3();
 /** ângulo (a) e seu seno/cosseno (s, c): ver sinCosOf */
 const _sc = { a: 0, s: 0, c: 0 };
+/** Velocidade pedida no plano (m/s), ajustada por `keepApart` sem alocar. */
+const _dv = { x: 0, z: 0 };
+/**
+ * Distância mínima (centro a centro, m) entre dois cavaleiros em pé. As cápsulas (r 0,3) paravam a ~0,66 m, e com o
+ * ombro e o braço da arma isso é um corpo dentro do outro; daqui para dentro quem anda para cima do outro perde a
+ * parte da velocidade que o aproxima (cheio a SEP, de graça a SEP + FADE) e quem já está dentro é afastado devagar.
+ */
+export const BODY_SEP = 0.95;
+const BODY_FADE = 0.2;
 const Z_AXIS = v3(0, 0, 1);
 /** quanto a mão esquerda é puxada para o cabo fora do golpe (0..1 da velocidade por passo) */
 const GRIP_HOLD = 0.9;
+
+/** Tira de `_dv` o que aproxima `k` de outro cavaleiro em pé abaixo de BODY_SEP e o afasta de quem já entrou. */
+function keepApart(k: Knight) {
+  const list = k.host.knights;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o === k || o.dead || o.state !== 'stand' || o.mount >= 0 || o.execBy >= 0) continue;
+    const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z;
+    if (dx > BODY_SEP + BODY_FADE || dx < -BODY_SEP - BODY_FADE || dz > BODY_SEP + BODY_FADE || dz < -BODY_SEP - BODY_FADE) continue;
+    if (Math.abs(o.pos.y - k.pos.y) > 1) continue;
+    // agarrados ficam a um palmo de propósito (GRAP.dist)
+    if (o.combat.act === 'hold' || o.combat.act === 'held' || k.combat.act === 'hold' || k.combat.act === 'held') continue;
+    const d = DM.hypot(dx, dz);
+    if (d >= BODY_SEP + BODY_FADE) continue;
+    let nx: number, nz: number;
+    if (d > 1e-3) { nx = dx / d; nz = dz / d; } else { nx = k.id < o.id ? 1 : -1; nz = 0; } // exatamente no mesmo ponto: cada um para um lado
+    const w = d <= BODY_SEP ? 1 : (BODY_SEP + BODY_FADE - d) / BODY_FADE;
+    const inward = _dv.x * nx + _dv.z * nz;
+    if (inward > 0) { _dv.x -= inward * w * nx; _dv.z -= inward * w * nz; }
+    if (d < BODY_SEP) {
+      const out = Math.min(1.2, (BODY_SEP - d) * 3);
+      _dv.x -= nx * out; _dv.z -= nz * out;
+    }
+  }
+}
 
 export class Knight {
   readonly id: number;
@@ -817,7 +851,9 @@ export class Knight {
     qFromYaw(k.yawQ, k.yaw);
     // aceleração
     const accel = k.state === 'roll' ? 60 : sprint ? 9 : 12;
-    const dvx = tx * desired + k.push.x, dvz = tz * desired + k.push.z, md = accel * DT;
+    _dv.x = tx * desired + k.push.x; _dv.z = tz * desired + k.push.z;
+    if (k.state === 'stand' && !k.dead && !hp && !ex && k.mount < 0 && k.execBy < 0 && k.combat.act !== 'loot') keepApart(k);
+    const dvx = _dv.x, dvz = _dv.z, md = accel * DT;
     const vx0 = k.vel.x, vz0 = k.vel.z;
     k.vel.x = vx0 < dvx ? Math.min(vx0 + md, dvx) : Math.max(vx0 - md, dvx);
     k.vel.z = vz0 < dvz ? Math.min(vz0 + md, dvz) : Math.max(vz0 - md, dvz);

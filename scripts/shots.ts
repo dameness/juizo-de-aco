@@ -156,6 +156,13 @@ export const SCENES: Record<string, string> = {
   'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
   // painel de saque aberto num baú (bolsa, chão, comparação) em 1280×720 e na janela pequena; itens largados de perto
   'saque-painel': 'shot=br&seed=4&at=6&inv=0',
+  // revisão visual do mapa (barril, carroça e caixa de perto; casa do BR com a porta marcada)
+  'barril-br': 'shot=br&seed=4&at=0.5&rack=0&kind=barrel&oy=0.9&op=0.25&od=3.2',
+  // casa do BR de fora (batente e tocha na porta) e as montanhas da borda vistas do vale
+  'casa-br': 'shot=br&seed=4&at=0.5&rack=0&kind=house&oy=3.14&op=0.15&od=13',
+  'casa-br-lado': 'shot=br&seed=4&at=0.5&rack=0&kind=house&oy=0.3&op=0.15&od=13',
+  'barril-br-luz': 'shot=br&seed=4&at=0.5&rack=0&kind=barrel&oy=3.9&op=0.25&od=3.2',
+  'carroca-br': 'shot=br&seed=4&at=0.5&rack=0&kind=cart&oy=0.9&op=0.25&od=4.5',
   'saque-painel-pequeno': 'shot=br&seed=4&at=6&inv=0&vw=1024&vh=576',
   // tudo vestido e a bolsa cheia (os ícones de cada vaga), na janela pequena
   'saque-cheio-pequeno': 'shot=br&seed=4&at=6&inv=0&cheio&vw=1024&vh=576',

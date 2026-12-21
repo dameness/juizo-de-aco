@@ -927,7 +927,7 @@ async function boot() {
     return out;
   };
   /** Tab sem ninguém por perto: falta girar (rad) para olhar para trás */
-  let turnLeft = 0, runFov = 0, softId = -1;
+  let turnLeft = 0, runFov = 0, softId = -1, lootSeen = false;
   /** arco: alvo seguido pelo Tab (-1 = nenhum) e o desvio da mira em volta dele que o mouse escolhe */
   let bowTrack = -1;
   const bowSt: BowTrack = { offYaw: 0, offPitch: 0, setYaw: 0, setPitch: 0 };
@@ -1355,6 +1355,11 @@ async function boot() {
       runFov += ((running ? 1 : 0) - runFov) * (1 - Math.exp(-dt * 4));
       tp.aimLift = lp ? input.lockAim : 0;
       tp.bow = camK.combat.act === 'draw' && camK.combat.phase === 'wind' ? 1 : 0;
+      // revistando: o painel de saque aberto (ou o gesto de revistar) leva a câmera para o lado e para o recipiente
+      const la = camK.combat.act === 'loot' ? camK.combat.lootAt : null;
+      if (la) { tp.lootAt.set(la.x, la.y + 0.3, la.z); lootSeen = true; }
+      if (!la && !invPanel.visible) lootSeen = false;
+      tp.looting = (la || (invPanel.visible && lootSeen)) && camK === p ? 1 : 0;
       tp.update(focus, lp, dt, downed);
       // travado: a câmera enquadra o alvo e o mouse vertical sobe/desce a mira por cima disso
       if (lp) {

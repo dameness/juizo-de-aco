@@ -705,6 +705,14 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
 - **Brasa do Feiticeiro:** alcance 39 → 54 m (34 m/s por 1,6 s), rastro brilhante, encolhe no fim e apaga num estouro visível; a mira fica translúcida com o projétil no ar (a brasa ficava escondida atrás do centro da mira); "N m: longe demais" além do alcance.
 - **Ícones 3D:** atlas WebP (71 KB, 49 ícones) feito com os próprios modelos do jogo (`npm run icones`, `src/render/iconbake.ts`); moldura dourada (fina) ou ferrugem (enferrujada), escurece com pouca integridade; cartões com ícone de 52 px. Itens no chão (aljava, virotes, bandagem) deitam certo (rotação em graus). Sobra: manoplas quadradas, cristal do cajado claro.
 
+## Visual e mapa (21/12, playtest de jogador novo)
+- Chão em anéis no BR em Baixo: era o brilho de brasas (`sin(tempo + ruído × 25)`), não decalque nem queimado; agora fendas finas
+  nos dois presets. Corpos: `BODY_SEP` 0,95 m na sim + câmera travada que abre o ombro quando o alvo está colado. Barris,
+  carroças e caixas mais claros; porta das casas do BR com batente e tocha; câmera passa para o lado ao revistar; LOD
+  longe do terreno com o dobro de resolução e estratos na pedra; fogo no corpo em língua, cortinas somem de perto; lâmina
+  mais visível. Liça: sem mudança de sim (cavalos já separados em 1,14 m) e sem barreira (ver DECISOES). Prints em
+  `shots/visual-mapa/{antes,depois}`; teste `separacao.test.ts`.
+
 ## Mira antecipada, cavalaria nos times, elixir e escalar
 - **Dica de mira à distância:** losango discreto onde mirar num alvo andando (arco, besta, brasa), só ao puxar/carregar e quando a correção passa de ~30 cm; âmbar com a mira em cima; além de 40 m inclui a queda. Opções → "Dica de mira à distância". Acerto mirando no losango (arco, de lado a 1,75 m/s): 15/25/40 m 0% → 100/100/90%; correndo 0% → 100/90/50%. `src/sim/combat/lead.ts`, `tests/antecipacao.test.ts`. Projéteis não herdam a velocidade de quem atira.
 - **Cavalaria nos times (`src/sim/ai/cavalry.ts`):** os 2 bots de cada lado mais perto dos cavalos montam em ~3 s; escolhem o inimigo mais isolado, desviam de aliados e cavalos, ficam no campo (`TEAM_FIELD`), apeiam se o cavalo morre ou se não acertam nada em 20 s, remontam só seguros; o cavalo mais perto de um humano espera 12 s por ele. Espada aliada não fere cavalo montado por aliado. 4v4 Cavaleiro: 13 golpes da sela por partida, partidas 39 → 71 s.
