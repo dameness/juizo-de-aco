@@ -7,7 +7,7 @@ import type { Difficulty } from '../sim/ai/duelist.ts';
 import type { MatchCfg } from '../game/match.ts';
 import type { Sim } from '../sim/sim.ts';
 
-export const NET_VERSION = 5;
+export const NET_VERSION = 6;
 export const NET_PORT = 8787;
 /** Passos de entrada por mensagem do servidor (1 = 60 mensagens/s: menos atraso; na LAN sobra banda). */
 export const FRAMES_PER_MSG = 1;
@@ -104,7 +104,7 @@ export function simHash(sim: Sim): number {
       const e = k.eq;
       for (const a of Object.values(e.armor)) u(a);
       e.swords.forEach(u); u(e.dagger); e.bag.forEach(u);
-      mix(e.active); mix(e.arrows); mix(e.bolts); mix(e.bandages); mix(br.panel(k)?.container ?? -2);
+      mix(e.active); mix(e.arrows); mix(e.bolts); mix(e.bandages); mix(e.elixirs); mix(br.panel(k)?.container ?? -2);
     }
     mix(br.ground.length);
     for (const g of br.ground) { mix(g.uid); mix(g.pos.x); mix(g.pos.z); }

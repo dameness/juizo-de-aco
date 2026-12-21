@@ -2,7 +2,7 @@
 // brasas perto da câmera e uma luz no trecho mais próximo), chamas no corpo de quem queima, e os recipientes de saque.
 import * as THREE from 'three/webgpu';
 import {
-  texture, uniform, vec2, vec3, float, mix, smoothstep, uv, time, positionLocal, sin, cos, floor, fract, pow, instancedBufferAttribute,
+  texture, uniform, vec2, vec3, float, mix, smoothstep, uv, time, positionLocal, sin, cos, floor, fract, pow, clamp, instancedBufferAttribute,
   varying, cameraPosition,
 } from 'three/tsl';
 import type { Heightfield } from '../sim/world/types.ts';
@@ -57,7 +57,9 @@ export class FireWall {
       const wp = ring(-2, WALL_H);
       m.positionNode = wp;
       // de perto a cortina cobre a tela inteira e as camadas aditivas estouram no branco: apaga o que está a poucos metros
-      const near = smoothstep(2.5, 22, varying(wp).sub(cameraPosition).length()).mul(0.6).add(0.4);
+      // (dentro do fogo a câmera fica colada na cortina de 30 m de altura: antes o mínimo era 0,4 e a tela virava uma
+      // névoa laranja; agora some quase toda a menos de ~4 m e volta cheia a ~30 m)
+      const near = smoothstep(3.5, 30, varying(wp).sub(cameraPosition).length()).mul(0.88).add(0.12);
       // línguas: ruído esticado na vertical (~9 m por ladrilho em volta, 50 m na altura), torcido por um ruído lento;
       // a altura das chamas varia ao longo do anel e no tempo
       const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 9));
@@ -84,13 +86,15 @@ export class FireWall {
     // fumaça: cortina escura por cima, rolando com o vento
     {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
-      m.positionNode = ring(WALL_H * 0.35, WALL_H * 2.2);
+      const swp = ring(WALL_H * 0.35, WALL_H * 2.2);
+      m.positionNode = swp;
+      const snear = smoothstep(6, 45, varying(swp).sub(cameraPosition).length()).mul(0.8).add(0.2);
       const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 140));
       const v = uv().y;
       const n0 = texture(noise, vec2(around.add(time.mul(0.006)), v.mul(0.45).sub(time.mul(0.03))));
       const n = cheap ? n0.r.mul(0.7).add(n0.a.mul(0.3)) : n0.r.mul(0.7).add(texture(noise, vec2(around.mul(2.1), v.mul(0.9).sub(time.mul(0.06)))).a.mul(0.3));
       m.colorNode = mix(vec3(0.16, 0.045, 0.015), vec3(0.02, 0.018, 0.02), smoothstep(0.0, 0.2, v));
-      m.opacityNode = smoothstep(0.2, 0.8, n).mul(smoothstep(0.0, 0.12, v)).mul(smoothstep(1.0, 0.35, v)).mul(0.8);
+      m.opacityNode = smoothstep(0.2, 0.8, n).mul(smoothstep(0.0, 0.12, v)).mul(smoothstep(1.0, 0.35, v)).mul(0.8).mul(snear);
       m.mrtNode = effectOutputs();
       this.smoke = new THREE.Mesh(geo, m);
       this.smoke.frustumCulled = false;
@@ -185,12 +189,16 @@ export class BodyFire {
     const a = instancedBufferAttribute(this.attr, 'vec4') as any;
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     const u = a.w; // 0 nasceu .. 1 morreu
-    m.positionNode = vec3(a.x, a.y, a.z).add((this.uRight as any).mul(positionLocal.x.mul(float(0.32).mul(float(1).sub(u.mul(0.6)))))).add((this.uUp as any).mul(positionLocal.y.mul(float(0.5).mul(float(1).sub(u.mul(0.5))))));
-    const p = uv().sub(0.5).mul(vec2(2, 2));
-    const shape = float(1).sub(smoothstep(0.1, 1, p.length()));
-    // laranja como a muralha: o branco-creme de antes, somado em camadas, virava "fantasmas" brancos sobre o corpo
-    m.colorNode = mix(vec3(1.0, 0.48, 0.13).mul(1.5), vec3(0.85, 0.13, 0.02), u);
-    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.7);
+    // língua de fogo estreita e alta (o quadrado redondo de antes, somado em dezenas, virava um borrão laranja sobre o
+    // corpo): o quad nasce de pé no osso, encolhe e some no topo
+    m.positionNode = vec3(a.x, a.y, a.z).add((this.uRight as any).mul(positionLocal.x.mul(float(0.2).mul(float(1).sub(u.mul(0.5)))))).add((this.uUp as any).mul(positionLocal.y.add(0.5).mul(float(0.62).mul(float(1).sub(u.mul(0.35))))));
+    const p = uv().sub(vec2(0.5, 0)).mul(vec2(2, 1)); // x -1..1, y 0 (base) .. 1 (ponta)
+    const wid = pow(float(1).sub(p.y), float(0.8)).mul(0.95).add(0.02);
+    const flick = sin(time.mul(23).add(a.x.mul(97))).mul(0.12).add(1);
+    const shape = smoothstep(wid.mul(flick), wid.mul(0.3), p.x.abs()).mul(smoothstep(0.0, 0.12, p.y)).mul(float(1).sub(smoothstep(0.7, 1.0, p.y)));
+    // laranja como a muralha, sem estourar para o branco-creme (aditivo em camadas) e mais escuro na ponta
+    m.colorNode = mix(vec3(1.0, 0.5, 0.14).mul(1.15), vec3(0.8, 0.12, 0.02), clamp(p.y.add(u.mul(0.5)), 0, 1));
+    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.5);
     m.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, this.n);
     this.mesh.frustumCulled = false;
@@ -204,11 +212,11 @@ export class BodyFire {
     this.uUp.value.set(e[4], e[5], e[6]);
     // nascem nos ossos de quem queima (mais quanto mais tempo no fogo)
     this.acc += dt;
-    const spawnN = Math.floor(this.acc * 60);
-    this.acc -= spawnN / 60;
+    const spawnN = Math.floor(this.acc * 40);
+    this.acc -= spawnN / 40;
     for (let s = 0; s < spawnN; s++) for (const k of sim.knights) {
       if (k.burning <= 0.05) continue;
-      const per = Math.min(4, 1 + Math.floor(k.burning / 3));
+      const per = Math.min(3, 1 + Math.floor(k.burning / 4));
       for (let j = 0; j < per; j++) {
         const b = bonePos(k.id, Math.floor(Math.random() * 16));
         if (!b) continue;
@@ -222,7 +230,7 @@ export class BodyFire {
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
-      this.pos[i * 3 + 1] += dt * 1.6;
+      this.pos[i * 3 + 1] += dt * 1.1;
       const u = 1 - Math.max(0, this.life[i]) / this.max[i];
       const o = live * 4, d = this.data;
       d[o] = this.pos[i * 3]; d[o + 1] = this.pos[i * 3 + 1]; d[o + 2] = this.pos[i * 3 + 2]; d[o + 3] = u;

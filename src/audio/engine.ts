@@ -42,7 +42,7 @@ export class AudioEngine {
   /** onde está o ouvinte (câmera) no último quadro */
   private readonly listenerPos = { x: 0, y: 0, z: 0 };
   private loops = new Map<string, { src: AudioBufferSourceNode; g: GainNode; pan?: PannerNode }>();
-  /** sons em laço que duram uma ação de um cavaleiro (manivela da besta, bandagem): param quando a ação acaba */
+  /** sons em laço que duram uma ação de um cavaleiro (manivela da besta, bandagem, elixir): param quando a ação acaba */
   private acts: { knight: number; act: string; src: AudioBufferSourceNode; g: GainNode; pan: PannerNode; gain: number }[] = [];
   private ambT = { crow: 12, bell: 40 };
   private areaT = 0;
@@ -508,7 +508,7 @@ export class AudioEngine {
           else this.sfx('stepWood', at, 0.5);
           break;
         }
-        case 'pickup': { const k = sim.knights[e.knight]; if (k) this.sfx(/Bandagem/.test(e.item) ? 'roll' : 'clank', k.body.pos[B.Chest], 0.35); break; }
+        case 'pickup': { const k = sim.knights[e.knight]; if (k) this.sfx(/Bandagem|Elixir/.test(e.item) ? 'roll' : 'clank', k.body.pos[B.Chest], 0.35); break; }
         case 'announce': for (let i = 0; i < 3; i++) this.sfx('bell', { x: listener.x + 60, y: listener.y + 20, z: listener.z + 90 }, 1.5, { delay: i * 1.6, hrtf: false, send: 0.6 }); break;
         case 'horse': {
           const g = Math.min(1, 0.3 + e.speed / 12);
@@ -575,6 +575,12 @@ export class AudioEngine {
           if (!k) break;
           if (!e.done && k.combat.act === 'bandage') this.actLoop(k, 'bandage', 'cloth', 0.5);
           else if (e.done) this.sfx('mail', k.body.pos[B.Chest], 0.2, { rate: 0.6 });
+          break;
+        }
+        case 'drink': {
+          // elixir: a rolha e os goles acompanham o gole (param se for interrompido)
+          const k = sim.knights[e.knight];
+          if (k && e.phase === 'start' && k.combat.act === 'drink') this.actLoop(k, 'drink', 'gulp', 0.6);
           break;
         }
         case 'arrowPickup': { const k = sim.knights[e.knight]; if (k) this.sfx('stepWood', k.body.pos[B.HandR], 0.25, { rate: 1.6 }); break; }

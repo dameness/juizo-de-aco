@@ -4,7 +4,7 @@
 import { Match, type MatchCfg } from '../src/game/match.ts';
 import { BTN, withStance, type InputFrame } from '../src/sim/input.ts';
 import { Rng } from '../src/sim/rng.ts';
-import { ARROW, BOLT, LOADOUTS, SPELL, WEAPONS } from '../src/sim/data.ts';
+import { ARROW, BOLT, LOADOUTS, LOOT, SPELL, WEAPONS } from '../src/sim/data.ts';
 import { heightAt } from '../src/sim/world/terrain.ts';
 import { DT } from '../src/sim/constants.ts';
 import { jolt } from '../src/sim/physics/jolt.ts';
@@ -24,7 +24,7 @@ const LIMBS = [B.HandR, B.HandR, B.ForearmR, B.HandL, B.ForearmL, B.UpperArmL, B
 type Kind = 'sandbox' | 'duel' | 'joust' | 'br' | 'team';
 const KINDS: Kind[] = ['sandbox', 'duel', 'joust', 'br', 'team'];
 
-const BUTTONS = [BTN.ATTACK, BTN.THRUST, BTN.GUARD, BTN.ROLL, BTN.SPRINT, BTN.KICK, BTN.GRIP, BTN.INTERACT, BTN.BANDAGE, BTN.DROP, BTN.GRAB, BTN.JOG];
+const BUTTONS = [BTN.ATTACK, BTN.THRUST, BTN.GUARD, BTN.ROLL, BTN.SPRINT, BTN.KICK, BTN.GRIP, BTN.INTERACT, BTN.BANDAGE, BTN.DRINK, BTN.DROP, BTN.GRAB, BTN.JOG];
 /** chance por passo de começar a segurar cada botão, e quanto segura (s) */
 const P_PRESS = [0.03, 0.02, 0.02, 0.006, 0.01, 0.006, 0.002, 0.01, 0.004, 0.0005, 0.006, 0.01];
 
@@ -158,10 +158,11 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
       for (const id of ids) if (id >= n || id < -1) bad('evento-id', `${e.type}: id ${id} fora (n=${n})`, seed, scen, tick);
       if (typeof ee.horse === 'number' && ((ee.horse as number) < 0 || (ee.horse as number) >= sim.horses.length)) bad('evento-cavalo', `${e.type}: cavalo ${ee.horse}`, seed, scen, tick);
       const kn = typeof ee.knight === 'number' ? sim.knights[ee.knight as number] : null;
-      if (kn && deadSince[kn.id] >= 0 && tick - deadSince[kn.id] > 2 && ['swing', 'arrowShot', 'kick', 'roll', 'cast', 'bandage', 'reload', 'loot', 'grab', 'parry', 'riposte', 'pickup', 'execution'].includes(e.type))
+      if (kn && deadSince[kn.id] >= 0 && tick - deadSince[kn.id] > 2 && ['swing', 'arrowShot', 'kick', 'roll', 'cast', 'bandage', 'drink', 'reload', 'loot', 'grab', 'parry', 'riposte', 'pickup', 'execution'].includes(e.type))
         bad(`morto-age:${e.type}`, `${kn.name} morto há ${tick - deadSince[kn.id]} passos emitiu ${e.type}`, seed, scen, tick);
       if (e.type === 'pickup' || e.type === 'loot') if (kn && kn.mount >= 0) bad(`montado:${e.type}`, `${kn.name} ${e.type} montado`, seed, scen, tick);
       if (e.type === 'bandage' && kn && kn.mount >= 0 && !e.done) bad('montado:bandagem', `${kn.name} enfaixa montado`, seed, scen, tick);
+      if (e.type === 'drink' && kn && kn.mount >= 0 && e.phase === 'start') bad('montado:elixir', `${kn.name} bebe montado`, seed, scen, tick);
     }
     for (const k of sim.knights) {
       const c = k.combat;
@@ -176,6 +177,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
       if (!(e.arrows >= 0 && e.arrows <= ARROW.max && Number.isInteger(e.arrows))) bad('flechas', `${k.name} flechas ${e.arrows}`, seed, scen, tick);
       if (!(e.bolts >= 0 && e.bolts <= BOLT.max && Number.isInteger(e.bolts))) bad('virotes', `${k.name} virotes ${e.bolts}`, seed, scen, tick);
       if (!(e.bandages >= 0 && Number.isInteger(e.bandages))) bad('bandagens', `${k.name} bandagens ${e.bandages}`, seed, scen, tick);
+      if (!(e.elixirs >= 0 && e.elixirs <= LOOT.maxElixirs && Number.isInteger(e.elixirs))) bad('elixires', `${k.name} elixires ${e.elixirs}`, seed, scen, tick);
       if (e.weapon && k.severed[B.HandR]) bad('arma-sem-mao', `${k.name} empunha ${e.weapon.type} sem a mão direita`, seed, scen, tick);
       if (e.active >= 0 && !e.weapon) bad('slot-vazio', `${k.name} slot ativo ${e.active} sem arma`, seed, scen, tick);
       if (e.swords[0] && e.swords[0] === e.swords[1]) bad('arma-dupla', `${k.name} mesma arma nos dois slots`, seed, scen, tick);
@@ -203,7 +205,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
         else if (h.rider !== k.id) bad('montaria-elo', `${k.name} no cavalo ${h.id} cujo cavaleiro é ${h.rider}`, seed, scen, tick);
         if (k.state !== 'stand') bad(`montado-${k.state}`, `${k.name} montado em ${k.state}`, seed, scen, tick);
         if (h?.dead && k.mountT >= 1) bad('montado-cavalo-morto', `${k.name}`, seed, scen, tick);
-        if (['roll', 'bandage', 'grab', 'hold', 'held', 'loot', 'kick', 'exec'].includes(c.act)) bad(`montado-act:${c.act}`, `${k.name} montado faz ${c.act}`, seed, scen, tick);
+        if (['roll', 'bandage', 'drink', 'grab', 'hold', 'held', 'loot', 'kick', 'exec'].includes(c.act)) bad(`montado-act:${c.act}`, `${k.name} montado faz ${c.act}`, seed, scen, tick);
       }
       if (k.execBy >= 0) {
         const ex = sim.knights[k.execBy];

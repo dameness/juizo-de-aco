@@ -1,4 +1,4 @@
-// Equipamento: 5 slots de armadura, 2 espadas + adaga, bandagens. Camadas por região para o dano.
+// Equipamento: 5 slots de armadura, 2 espadas + adaga, bandagens, elixires. Camadas por região para o dano.
 import { ARROW, BOLT, LAYERS, SPELL, LOADOUTS, PIECES, QUALITIES, SLOTS, WEAPONS, type ArmorPiece, type GapId, type LayerId, type QualityId, type Slot, type WeaponTypeId } from '../data.ts';
 import { BONES, BONE_COUNT, REGIONS, type Region } from '../skeleton.ts';
 import { widenNumbers } from '../shapes.ts';
@@ -14,7 +14,7 @@ export interface ArmorItem {
   /** Amassado visível 0..1 por região. */
   dent: Partial<Record<Region, number>>;
 }
-export type Item = WeaponItem | ArmorItem | { kind: 'bandage'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
+export type Item = WeaponItem | ArmorItem | { kind: 'bandage'; uid: number } | { kind: 'elixir'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
 
 export function makeWeapon(type: WeaponTypeId, quality: QualityId = 'common'): WeaponItem {
   // loaded sempre presente e integrity já como número real: todas as armas com a mesma forma para o JIT (ver shapes.ts)
@@ -43,6 +43,8 @@ export class Equipment {
   /** 0, 1 = espadas; 2 = adaga; -1 = desarmado */
   active = 2;
   bandages = 0;
+  /** elixires de ervas (H: fôlego e vigor) */
+  elixirs = 0;
   /** flechas na aljava (só servem com arco) */
   arrows = 0;
   /** virotes na bolsa (só servem com besta) */
@@ -149,7 +151,7 @@ export function ammoUsable(e: Equipment, kind: 'arrows' | 'bolts'): boolean {
   const t = kind === 'arrows' ? 'bow' : 'crossbow';
   return e.swords.some((w) => w?.type === t) || e.bag.some((w) => w?.kind === 'weapon' && w.type === t);
 }
-/** Massa de tabela do item (kg). Munição e bandagens quase não pesam. */
+/** Massa de tabela do item (kg). Munição, bandagens e elixires quase não pesam. */
 export function itemMass(it: Item): number {
   if (it.kind === 'armor') return PIECES[it.piece].mass;
   if (it.kind === 'weapon') return WEAPONS[it.type].mass;

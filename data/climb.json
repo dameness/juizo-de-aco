@@ -1,0 +1,16 @@
+{
+  "_doc": "Escalar e pular obstáculos (Espaço olhando para um obstáculo baixo). Alturas em m a partir dos pés; tempo e fôlego = base + porAltura * h + porPeso * peso (peso 1 = 25 kg; placa ~1,07).",
+  "maxHeight": 2.0,
+  "minHeight": 0.42,
+  "overloadFrom": 1.15,
+  "overloadCut": 1.6,
+  "reach": 1.25,
+  "facingDeg": 35,
+  "ledgeDepth": 0.62,
+  "vaultMaxThick": 0.7,
+  "vaultDrop": 1.3,
+  "climbTime": [0.55, 0.28, 0.25],
+  "vaultTime": [0.42, 0.22, 0.2],
+  "stamina": [10, 6, 8],
+  "minStamina": 12
+}

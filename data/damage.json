@@ -11,6 +11,8 @@
     "max": 100, "regen": 6.5, "regenDelay": 0.9, "start": 100,
     "ember": { "cost": 25, "castSec": 0.45, "speed": 34, "life": 1.6, "damage": 26, "headMul": 1.3, "layer": { "gambeson": 1.0, "mail": 0.85, "plate": 0.7 }, "balance": 14, "stun": 0.22, "impulse": 22, "recover": 0.32, "sway": 0.008, "steady": 1.5 },
     "wave": { "cost": 40, "windSec": 0.32, "recoverSec": 0.5, "radius": 4.2, "cone": 110, "push": 6, "balance": 32, "stagger": 0.9, "damage": 6 } },
+  "elixir": { "comment": "Elixir de ervas (H, battle royale): parado ou andando devagar, bebe em drinkSec (golpe que fere, chute, rolar ou queda interrompem e o frasco não se gasta). Pronto: o fôlego enche (stamina, até 100), o corpo volta a se firmar (balance) e vem o vigor: por vigorSec o fôlego volta regenMul vezes mais rápido, e heal de vida volta aos poucos em healSec. Não se bebe outro com o vigor ainda ativo, nem montado, nem com fôlego e vida quase cheios (minStamina, minHp).",
+    "drinkSec": 1.3, "stamina": 100, "balance": 40, "vigorSec": 20, "regenMul": 1.6, "heal": 12, "healSec": 6, "minStamina": 92, "minHp": 95 },
   "kinds": {
     "cut": { "base": 30, "vRef": 12, "expo": 1.6, "minSpeed": 4.5, "balance": 1.0, "impulse": 1.0 },
     "thrust": { "base": 40, "vRef": 7, "expo": 1.4, "minSpeed": 2.5, "balance": 0.7, "impulse": 0.8 },

@@ -5,7 +5,7 @@ import { OP_CLOSE, OP_OPEN, packInv } from '../sim/br/inv.ts';
 
 const KEYMAP: Record<string, number> = {
   Space: BTN.ROLL, ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, KeyR: BTN.THRUST, KeyQ: BTN.KICK,
-  KeyE: BTN.INTERACT, KeyB: BTN.BANDAGE, KeyG: BTN.DROP, KeyC: BTN.GRAB,
+  KeyE: BTN.INTERACT, KeyB: BTN.BANDAGE, KeyH: BTN.DRINK, KeyG: BTN.DROP, KeyC: BTN.GRAB,
 };
 
 /**

@@ -3,12 +3,13 @@
 import { HORSE } from '../sim/horse.ts';
 import { keyHtml } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
-import { PIECES, SLOTS, SPELL } from '../sim/data.ts';
+import { ELIXIR, PIECES, SLOTS, SPELL } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import type { GrappleMove, SimEvent } from '../sim/events.ts';
 import { breakAt, grappleChance, type HoldMove } from '../sim/combat/grapple.ts';
 import { clamp } from '../sim/math.ts';
+import { PRESETS, type PresetName } from '../render/presets.ts';
 
 /** Avisos do agarrão: [quem segurou e deu certo, deu errado, quem foi seguro e deu certo, deu errado]. */
 const GRAPPLE_TOAST: Record<GrappleMove, [string, string, string, string]> = {
@@ -32,6 +33,7 @@ export function grappleToast(move: GrappleMove, i: number, weapon?: string): str
 }
 import { deathText, type KnightStats, type MatchResult } from '../game/match.ts';
 import { DMG } from '../sim/combat/damage.ts';
+import { BTN } from '../sim/input.ts';
 
 /** Golpe vindo na direção do jogador, como o HUD o mostra (posição de tela do atacante, linha e tempo até chegar). */
 /** Colunas da grade de números da tela de fim: 3 ou 4, a que fecha as linhas ou ao menos não deixa um número sozinho
@@ -47,6 +49,26 @@ export const fillRange = (i: HTMLInputElement) => i.style.setProperty('--p', `${
 
 export interface ThreatView { x: number; y: number; h: 'high' | 'mid' | 'low'; side: number; thrust: boolean; eta: number; grab?: boolean }
 export type WarnMode = 'full' | 'dir' | 'off';
+
+/**
+ * A tecla que a sim recusa por falta de fôlego (golpe, estocada e chute abaixo de 4; rolar até 12), com o cavaleiro
+ * livre para agir: antes nada acontecia e parecia que o botão tinha falhado. `edge` = botões que acabaram de descer.
+ */
+export function staminaRefused(edge: number, stamina: number, idle: boolean, mounted: boolean): boolean {
+  if (!idle) return false;
+  if (edge & (BTN.ATTACK | BTN.THRUST | BTN.KICK) && stamina < 4) return true;
+  return !mounted && (edge & BTN.ROLL) !== 0 && stamina <= 12;
+}
+
+/**
+ * Online o clique chega à sim com o atraso da rede (`delayMs`: ida e volta + fila): o anel mostrava o tempo da tela e
+ * quem apertava no "AGORA" aparava tarde ou levava o golpe. O tempo até o contato que o anel mostra desconta esse
+ * atraso (até 0,25 s); offline o atraso é 0.
+ */
+export function threatLead(eta: number, delayMs: number): number {
+  const lead = delayMs > 0 ? Math.min(0.25, delayMs / 1000) : 0;
+  return Math.max(0, eta - lead);
+}
 
 /** Formas da silhueta (vista de frente; a direita do cavaleiro fica à esquerda de quem olha). viewBox 0 0 100 212. */
 const SHAPES: Record<Region, string> = {
@@ -137,6 +159,8 @@ export class Hud {
   onRematch: () => void = () => {};
   onMenu: () => void = () => {};
   onResume: () => void = () => {};
+  onPreset: (p: PresetName) => void = () => {};
+  onSkip: () => void = () => {};
   /** Sensibilidade mudada na pausa. */
   onSens: (v: number) => void = () => {};
   onVolume: (v: number) => void = () => {};
@@ -151,7 +175,7 @@ export class Hud {
       <div class="hud-me">
         <div class="sil-wrap"></div>
         <div class="bars">
-          <div class="bar hp"><i></i></div>
+          <div class="bar hp"><i></i><b>vida</b></div>
           <div class="bar st"><i></i><b>fôlego</b></div>
           <div class="bar hhp hidden"><i></i><b>vida do cavalo</b></div>
           <div class="bar hst hidden"><i></i><b>fôlego do cavalo</b></div>
@@ -169,7 +193,9 @@ export class Hud {
       <div class="stance hidden"><i class="s-left"></i><i class="s-top"></i><i class="s-right"></i></div>
       <div class="aim"><i class="aim-dot"></i><span class="aim-label"></span></div>
       <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span><div class="xh-drop hidden"></div></div>
+      <div class="climb-prompt hidden"><kbd>Espaço</kbd><span></span></div>
       <div class="softmark hidden"></div>
+      <div class="leadmark hidden"><i></i></div>
       <div class="threat hidden"><i class="th-target"></i><i class="th-ring"></i><i class="th-arc"></i><b class="th-lbl"></b></div>
       <div class="parry-flash"></div>
       <div class="ringen hidden"><b class="rg-title"></b><div class="rg-opts"></div><div class="rg-bar"><i></i></div></div>
@@ -182,7 +208,9 @@ export class Hud {
       <div class="pause hidden">
         <div class="pause-box">
         <h1>Pausa</h1>
-        <div class="end-buttons col"><button data-a="resume">Continuar</button><button data-a="rematch">Recomeçar o duelo</button><button data-a="menu">Menu principal</button></div>
+        <div class="end-buttons col"><button data-a="resume">Continuar</button><button data-a="rematch">Recomeçar o duelo</button><button data-a="skip" class="hidden">Pular lição</button><button data-a="menu">Menu principal</button></div>
+        <div class="pause-lbl">Gráficos</div>
+        <div class="pause-presets">${(Object.keys(PRESETS) as PresetName[]).map((n) => `<button data-p="${n}">${PRESETS[n].label}</button>`).join('')}</div>
         <label class="pause-sens ps-sens">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05"> <output></output></label>
         <label class="pause-sens ps-vol">Volume <input type="range" min="0" max="1" step="0.05"> <output></output></label>
         <p class="hint">Clique fora do quadro para voltar a lutar.</p>
@@ -190,7 +218,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -203,8 +231,11 @@ export class Hud {
     r.querySelector('.sil-wrap')!.appendChild(this.self.el);
     r.querySelector('.foe-sil')!.appendChild(this.foeSil.el);
     r.addEventListener('click', (e) => {
-      const a = (e.target as HTMLElement).closest('button')?.dataset.a;
-      if (a === 'rematch') this.onRematch();
+      const btn = (e.target as HTMLElement).closest('button');
+      const a = btn?.dataset.a;
+      if (btn?.dataset.p) { this.onPreset(btn.dataset.p as PresetName); this.setPreset(btn.dataset.p as PresetName); return; }
+      if (a === 'skip') this.onSkip();
+      else if (a === 'rematch') this.onRematch();
       else if (a === 'menu') this.onMenu();
       else if (a === 'resume' || (e.target as HTMLElement).classList.contains('pause')) this.onResume();
     });
@@ -227,6 +258,7 @@ export class Hud {
       setW(this.els.hpFill, me.hp);
       setW(this.els.stFill, me.stamina);
       this.els.st.classList.toggle('low', me.stamina < 22 || me.combat.guardBreak > 0);
+      this.els.st.classList.toggle('vigor', me.vigor > 0 && !me.dead);
       this.els.hp.classList.toggle('low', me.hp < 35 && !me.dead);
       // fôlego do cavalo, embaixo do do cavaleiro, só montado
       const horse = me.mount >= 0 ? me.host.horses?.[me.mount] : undefined;
@@ -251,7 +283,9 @@ export class Hud {
       const b = me.dead ? 0 : me.bleed; // morto: o corpo ainda "sangra" na sim, mas o aviso não serve mais
       setText(this.els.bleed, b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '');
       this.els.bleed.classList.toggle('pulse', b > 1);
-      setText(this.els.band, me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens');
+      const nx = me.eq.elixirs;
+      setText(this.els.band, (me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens')
+        + (nx > 0 ? ` · ${nx} elixi${nx > 1 ? 'res' : 'r'} (H)` : ''));
       const w = me.eq.weapon;
       const grip = me.combat.grip === 'half' ? ' · meia-espada' : me.combat.grip === 'mordschlag' ? ' · mordschlag' : '';
       // a pegada mudou com a mesma arma na mão: aviso no meio da tela
@@ -312,6 +346,18 @@ export class Hud {
     this.els['xh-label'].textContent = x.label;
   }
 
+  private climbKey = '';
+  /** "Espaço Escalar / Pular por cima" abaixo da mira, olhando para um obstáculo baixo; apagado sem fôlego. null esconde. */
+  climbPrompt(text: string | null, dim = false) {
+    const key = text ? `${text}|${dim}` : '';
+    if (key === this.climbKey) return;
+    this.climbKey = key;
+    const el = this.els['climb-prompt'];
+    el.classList.toggle('hidden', !text);
+    el.classList.toggle('dim', dim);
+    if (text) (el.querySelector('span') as HTMLElement).textContent = text;
+  }
+
   private xhAt = '';
   /** Mira fora do centro (arco travado: no peito do alvo). null volta ao centro. */
   crosshairAt(x: number | null, y = 0) {
@@ -370,6 +416,23 @@ export class Hud {
     if (x === null) { if (!l.classList.contains('hidden')) l.classList.add('hidden'); return; }
     l.classList.remove('hidden');
     l.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+  }
+
+  private leadKey = '';
+  /**
+   * Marca de antecipação (arco, besta, cajado tensionados): onde pôr a mira para o projétil encontrar quem anda.
+   * Losango pequeno e discreto; `a` (0..1) é o quanto aparece; `on`, a mira já está nela. null esconde.
+   */
+  leadAt(x: number | null, y = 0, a = 1, on = false) {
+    const l = this.els.leadmark;
+    const key = x === null ? '' : `${x.toFixed(0)}|${y.toFixed(0)}|${(a * 20).toFixed(0)}|${on ? 1 : 0}`;
+    if (key === this.leadKey) return;
+    this.leadKey = key;
+    if (x === null) { l.classList.add('hidden'); return; }
+    l.classList.remove('hidden');
+    l.classList.toggle('on', on);
+    l.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+    l.style.opacity = (Math.round(a * 20) / 20).toFixed(2);
   }
 
   private lastSt = -1;
@@ -451,7 +514,7 @@ export class Hud {
     // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
     this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
     // o anel que fecha é o aviso de aparar: diz isso com todas as letras
-    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA' : win ? 'Dir: aparar' : 'Dir quando fechar';
+    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA · perfeito!' : win ? 'Dir: APARAR!' : 'Dir quando fechar';
   }
 
   /** Clarão no centro da tela quando o jogador apara (mais forte no perfeito). */
@@ -459,6 +522,16 @@ export class Hud {
     const f = this.els['parry-flash'];
     f.classList.remove('on', 'perfect'); void f.offsetWidth;
     f.classList.add('on'); if (perfect) f.classList.add('perfect');
+  }
+
+  /** Fôlego recusou a ação: aviso curto e a barra pisca (no máximo uma vez a cada 1,2 s). */
+  private tiredT = 0;
+  tired(now: number) {
+    if (now - this.tiredT < 1.2) return;
+    this.tiredT = now;
+    this.toast('Sem fôlego', 0.8);
+    const b = this.els.st;
+    b.classList.remove('refused'); void b.offsetWidth; b.classList.add('refused');
   }
 
   toast(text: string, sec = 1.1) {
@@ -481,6 +554,11 @@ export class Hud {
         return `<span class="${ch < 35 ? 'bad' : ch > 70 ? 'good' : ''}">${keyHtml(k)}${name} <em>${ch}%</em></span>`;
       };
       html = opt('Esq', 'derrubar', 'throw') + opt('Dir', 'desarmar', 'disarm') + opt('R', 'pomo', 'pommel') + opt('Q', 'empurrar', 'shove');
+      // o que pesa na chance (as mesmas parcelas de grappleChance): vigor, peso, equilíbrio do outro, se foi pego aberto
+      const dw = me.weight - p.weight;
+      const why = [`vigor ${Math.round(me.stamina)} × ${Math.round(p.stamina)}`, dw > 0.05 ? 'você pesa mais' : dw < -0.05 ? 'ele pesa mais' : 'peso igual',
+        p.balance < 40 ? 'ele está desequilibrado' : `equilíbrio dele ${Math.round(p.balance)}`, ...(p.combat.grabOpened ? ['pego aberto'] : [])].join(' · ');
+      html += `<small class="rg-why">${why}</small>`;
       title = 'Segurando'; key = 'h' + html; fill = 1 - c.t / c.dur; cls = 'hold';
     } else if (me && c && p && c.act === 'held') {
       title = 'Agarrado! Lute para se soltar'; key = 'v'; fill = c.struggle / breakAt(p, me); cls = 'held';
@@ -511,9 +589,15 @@ export class Hud {
       else if (e.type === 'grapple' && e.victim === player && e.move !== 'release') this.toast(grappleToast(e.move, e.ok ? 2 : 3, e.weapon), 1.3);
       else if (e.type === 'stagger' && e.knight === player && e.strength > 0.85) this.toast('Guarda quebrada');
       else if (e.type === 'disarm' && e.knight === player) this.toast(me?.eq.weapon?.type === 'dagger' ? 'Desarmado: adaga' : 'Desarmado');
-      else if (e.type === 'disarm' && e.knight !== player) this.toast('Desarmou!');
+      else if (e.type === 'disarm' && e.by === player) this.toast('Desarmou!');
       else if (e.type === 'bandage' && e.knight === player && e.done) this.toast('Ferida enfaixada');
       else if (e.type === 'bandage' && e.knight === player && !e.done) this.toast('Enfaixando…', 2.4);
+      else if (e.type === 'drink' && e.knight === player) {
+        if (e.phase === 'start') this.toast('Bebendo…', ELIXIR.drinkSec);
+        else if (e.phase === 'done') this.toast('Revigorado');
+        else if (e.phase === 'vigor') this.toast('Ainda revigorado', 1.2);
+        else if (e.phase === 'full') this.toast('Fôlego e vida cheios', 1.2);
+      }
     }
   }
 
@@ -561,6 +645,11 @@ export class Hud {
     b.classList.toggle('hidden', label === null);
     if (label !== null) b.textContent = label;
   }
+
+  /** "Pular lição" da pausa: só no treino guiado. */
+  setSkip(show: boolean) { this.els.pause.querySelector('[data-a="skip"]')!.classList.toggle('hidden', !show); }
+  /** Marca o preset gráfico atual nos botões da pausa. */
+  setPreset(p: PresetName) { this.els.pause.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === p)); }
 
   setPaused(p: boolean) { this.paused = p; this.els.pause.classList.toggle('hidden', !p); document.body.classList.toggle('paused', p); }
   get isPaused() { return this.paused; }

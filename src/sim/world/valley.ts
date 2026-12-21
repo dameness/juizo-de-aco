@@ -243,6 +243,13 @@ export function valleyWorld(seed = 1): WorldDef {
       const [lx, lz] = local(h.x, h.z, h.yaw, 0, -h.d + 0.85), [rx, rz] = local(h.x, h.z, h.yaw, 0, -h.d - 0.7);
       lootBox(lx, lz, h.yaw + Math.PI, 'house', rx, rz);
     }
+    // porta marcada (só visual): batente de madeira clara no vão e uma tocha ao lado, para achar a entrada de longe
+    {
+      const [dx, dz] = local(h.x, h.z, h.yaw, 0, -h.d);
+      S.push({ pos: v3(dx, y0 + wh, dz), half: v3(0.78, wh, t + 0.07), rot: qFromYaw(q4(), h.yaw), mat: 'wood', tag: 'doorframe', noCollide: true });
+      const [tx, tz] = local(h.x, h.z, h.yaw, 1.15, -h.d - t - 0.12);
+      lights.push({ pos: v3(tx, y0 + 1.6, tz), color: 0xff8a3a, intensity: 22, range: 9, kind: 'torch', facing: h.yaw + Math.PI, above: 1.6 });
+    }
     // telhado (só visual): inteiro nas casas de pé, caibros queimados nas que ardem. Centro no topo das paredes.
     S.push({ pos: v3(h.x, y0 + wh * 2, h.z), half: v3(h.w + 0.35, 0.1, h.d + 0.35), rot: qFromYaw(q4(), h.yaw), mat: 'wood', tag: h.burning ? 'charred' : 'roof', noCollide: true });
     if (h.burning) {

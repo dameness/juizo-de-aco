@@ -65,6 +65,7 @@ export class BrHud {
     r.id = 'brhud';
     r.className = 'hidden';
     r.innerHTML = `
+      <div class="br-vignette"></div>
       <div class="br-top"><span class="br-alive"></span><span class="br-kills"></span></div>
       <div class="br-zone"><span class="br-zone-t"></span><span class="br-zone-dir"><i></i><b></b></span></div>
       <div class="br-feed"></div>
@@ -83,7 +84,7 @@ export class BrHud {
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     const q = (s: string) => r.querySelector(s) as HTMLElement;
-    for (const k of ['br-alive', 'br-kills', 'br-zone', 'br-zone-t', 'br-zone-dir', 'br-feed', 'br-announce', 'br-pick', 'br-prompt', 'br-belt', 'br-spec', 'br-result', 'br-regions'])
+    for (const k of ['br-alive', 'br-kills', 'br-zone', 'br-zone-t', 'br-zone-dir', 'br-vignette', 'br-feed', 'br-announce', 'br-pick', 'br-prompt', 'br-belt', 'br-spec', 'br-result', 'br-regions'])
       this.els[k] = q(`.${k}`);
     this.els.dirArrow = q('.br-zone-dir i');
     this.els.dirText = q('.br-zone-dir b');
@@ -197,8 +198,15 @@ export class BrHud {
     if (z.phase === 'closed') zt = 'O vale queima';
     else if (z.phase === 'wait') zt = z.stage === 0 && sim.time < 3 ? 'A muralha de fogo se ergue' : `A muralha avança em ${fmt(z.remaining)}`;
     else zt = z.stage === last ? `O fogo fecha o vale · ${fmt(z.remaining)}` : `A muralha avança · ${fmt(z.remaining)}`;
+    // queimando: a linha de cima diz isso (taxa real da sim) e não mostra o cronômetro de quem está dentro
+    const burning = !!me && !me.dead && !br.over && z.inside(me.pos.x, me.pos.z) < 0;
+    if (burning) {
+      const rate = z.dps * (1 + Math.min(1, -z.inside(me!.pos.x, me!.pos.z) / 40));
+      zt = `Você está no fogo · −${rate.toFixed(1).replace('.', ',')}/s`;
+    }
     this.set('zt', this.els['br-zone-t'], zt);
-    this.els['br-zone'].classList.toggle('shrink', z.phase !== 'wait');
+    this.els['br-zone'].classList.toggle('shrink', z.phase !== 'wait' || burning);
+    this.els['br-vignette'].classList.toggle('on', burning);
 
     // direção para a próxima zona segura (se você está fora dela)
     if (me && !me.dead) {

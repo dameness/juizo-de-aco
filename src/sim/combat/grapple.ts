@@ -94,7 +94,7 @@ export function resolveHoldMove(a: Knight, v: Knight | null, move: HoldMove) {
     case 'disarm': {
       // torce o braço da espada: ela voa para o lado esquerdo de quem segura
       vSet(_s, DM.cos(a.yaw), 0, -DM.sin(a.yaw));
-      v.dropWeapon(v3(_s.x * 0.7 + fwd.x * 0.3, 0, _s.z * 0.7 + fwd.z * 0.3));
+      v.dropWeapon(v3(_s.x * 0.7 + fwd.x * 0.3, 0, _s.z * 0.7 + fwd.z * 0.3), a.id);
       v.stun = Math.max(v.stun, 0.12);
       break;
     }

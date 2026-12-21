@@ -81,6 +81,10 @@ export const SCENES: Record<string, string> = {
   'alcance-arco-voo': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=30',
   'alcance-arco-lado': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=25&cam=orbit&od=5',
   'alcance-besta': 'scene=sandbox&shot=alcance&loadout=crossbowman&foe=mail&ai=idle&dist=45',
+  // dica de antecipação: arco tensionado num alvo andando de lado a 25 m; besta num que corre; brasa
+  'mira-anda': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=25&walk=1&pitch=0.1',
+  'mira-corre-besta': 'scene=sandbox&shot=alcance&loadout=crossbowman&foe=mail&ai=idle&dist=25&walk=2&pitch=0.1',
+  'mira-corre-brasa': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=30&walk=2&pitch=0.1',
   'alcance-brasa': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40',
   'alcance-brasa-lado': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40&cam=orbit&od=7',
   'alcance-brasa-fim': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=62&puff',
@@ -129,6 +133,13 @@ export const SCENES: Record<string, string> = {
   'armeiro-0': 'shot=br&seed=4&at=0.5&rack=0&view=wall',
   'armeiro-1': 'shot=br&seed=4&at=0.5&rack=1&view=wall',
   'armeiro-lanca': 'shot=br&seed=1&at=0.5&rack=0&view=wall',
+  // escalar: a dica no painel e na mira (câmera do jogo), uma carroça do vale no meio da subida, na borda e em cima, a do pátio, a cerca do vale
+  'escalar-dica': 'scene=sandbox&shot=escalar&cam=jogo&loadout=duelist',
+  'escalar-sobe': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=0.45&oy=1.57&od=3.2',
+  'escalar-borda': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=0.8&oy=1.57&od=3.2',
+  'escalar-em-cima': 'scene=sandbox&shot=escalar&map=valley&loadout=fullplate&at=1.8&oh=0.4&oy=1.2&od=3.6',
+  'escalar-patio': 'scene=sandbox&shot=escalar&loadout=fullplate&at=0.6&oy=-1.3',
+  'escalar-cerca': 'scene=sandbox&shot=escalar&map=valley&alvo=fence&loadout=mail&at=0.45&od=3.6',
   // F5: o vale
   vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25',
   'vila-chamas': 'scene=vale&shot=vale&ox=145&oz=-22&oh=1&oy=2.2&op=0.16&od=30&wx=0.55',
@@ -145,10 +156,19 @@ export const SCENES: Record<string, string> = {
   'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
   // painel de saque aberto num baú (bolsa, chão, comparação) em 1280×720 e na janela pequena; itens largados de perto
   'saque-painel': 'shot=br&seed=4&at=6&inv=0',
+  // revisão visual do mapa (barril, carroça e caixa de perto; casa do BR com a porta marcada)
+  'barril-br': 'shot=br&seed=4&at=0.5&rack=0&kind=barrel&oy=0.9&op=0.25&od=3.2',
+  // casa do BR de fora (batente e tocha na porta) e as montanhas da borda vistas do vale
+  'casa-br': 'shot=br&seed=4&at=0.5&rack=0&kind=house&oy=3.14&op=0.15&od=13',
+  'casa-br-lado': 'shot=br&seed=4&at=0.5&rack=0&kind=house&oy=0.3&op=0.15&od=13',
+  'barril-br-luz': 'shot=br&seed=4&at=0.5&rack=0&kind=barrel&oy=3.9&op=0.25&od=3.2',
+  'carroca-br': 'shot=br&seed=4&at=0.5&rack=0&kind=cart&oy=0.9&op=0.25&od=4.5',
   'saque-painel-pequeno': 'shot=br&seed=4&at=6&inv=0&vw=1024&vh=576',
   // tudo vestido e a bolsa cheia (os ícones de cada vaga), na janela pequena
   'saque-cheio-pequeno': 'shot=br&seed=4&at=6&inv=0&cheio&vw=1024&vh=576',
   'saque-chao': 'shot=br&seed=4&at=6&chao=1&oy=1.6&op=0.45&od=2.0',
+  // bebendo o elixir (H): o frasco na mão esquerda, na boca
+  'elixir-beber': 'shot=br&seed=4&at=6&chao=1&beber=0.7',
   // tela de resultado do BR no fim (morto, outro venceu), na janela pequena: nada do HUD do vale por baixo
   'br-resultado-540': 'shot=br&seed=4&at=60&result=dead&vp=960x540',
   'br-vitoria-540': 'shot=br&seed=4&at=900&zs=0.25&result&vp=960x540',
@@ -159,7 +179,7 @@ const s = await startSession({ headed });
 let failed = 0;
 try {
   for (const [name, q] of Object.entries(SCENES)) {
-    if (only && !name.includes(only)) continue;
+    if (only && !only.split(',').some((o) => name.includes(o))) continue; // vários: a,b,c
     for (const preset of presets) {
       const t0 = Date.now();
       // tamanho da janela (padrão 1280×720): vw/vh na query, ou vp=LxA (ex.: 960x540, a tela pequena)

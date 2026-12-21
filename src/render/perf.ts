@@ -5,6 +5,8 @@ import { PRESET_ORDER, autoSavePreset, savedPreset, type PresetName, type Preset
 import type { Gfx } from './gfx.ts';
 
 const BUDGET = 1000 / 60;
+/** quadro médio acima disto (~18 fps) já é perto demais do limite de 12 fps em que a sim vira câmera lenta */
+const CRAWL_MS = 1000 / 18;
 
 export class PerfTuner {
   private samples: number[] = [];
@@ -27,6 +29,8 @@ export class PerfTuner {
   private win: number[] = [];
   private winT = 0;
   private slowWins = 0;
+  /** tempo seguido (ms) num ritmo tão baixo (< ~18 fps) que a sim está perto de ficar em câmera lenta (o loop limita 5 passos por quadro: abaixo de 12 fps ela atrasa) */
+  private crawlFor = 0;
   onPresetChange?: (p: PresetName) => void;
   private gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>;
   /** onde grava (padrão: localStorage; os testes passam um mapa) */
@@ -87,6 +91,10 @@ export class PerfTuner {
         w.length = 0; this.winT = 0;
       }
     }
+    // emergência: ritmo de slideshow na resolução mínima. Não espera os 10 s das janelas: desce um preset em ~2 s,
+    // antes de chegar nos 12 fps em que a sim deixa de acompanhar o relógio.
+    this.crawlFor = atMin && this.smoothed > CRAWL_MS ? this.crawlFor + frameMs : 0;
+    if (this.crawlFor >= 2000) { this.crawlFor = 0; this.slowWins = 2; }
     if (this.slowWins >= 2) {
       this.slowWins = 0;
       const cur = PRESET_ORDER.indexOf(this.gfx.preset.name);
