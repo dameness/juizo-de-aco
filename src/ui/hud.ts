@@ -489,6 +489,11 @@ export class Hud {
         return `<span class="${ch < 35 ? 'bad' : ch > 70 ? 'good' : ''}">${keyHtml(k)}${name} <em>${ch}%</em></span>`;
       };
       html = opt('Esq', 'derrubar', 'throw') + opt('Dir', 'desarmar', 'disarm') + opt('R', 'pomo', 'pommel') + opt('Q', 'empurrar', 'shove');
+      // o que pesa na chance (as mesmas parcelas de grappleChance): vigor, peso, equilíbrio do outro, se foi pego aberto
+      const dw = me.weight - p.weight;
+      const why = [`vigor ${Math.round(me.stamina)} × ${Math.round(p.stamina)}`, dw > 0.05 ? 'você pesa mais' : dw < -0.05 ? 'ele pesa mais' : 'peso igual',
+        p.balance < 40 ? 'ele está desequilibrado' : `equilíbrio dele ${Math.round(p.balance)}`, ...(p.combat.grabOpened ? ['pego aberto'] : [])].join(' · ');
+      html += `<small class="rg-why">${why}</small>`;
       title = 'Segurando'; key = 'h' + html; fill = 1 - c.t / c.dur; cls = 'hold';
     } else if (me && c && p && c.act === 'held') {
       title = 'Agarrado! Lute para se soltar'; key = 'v'; fill = c.struggle / breakAt(p, me); cls = 'held';

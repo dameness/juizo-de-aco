@@ -219,7 +219,7 @@ export class Match {
       }
       if (sim.lod) sim.lod.focus = this.player ? [this.player.id] : [];
     } else if (cfg.mode === 'lesson') {
-      // treino guiado: os dois no meio do pátio, a `dist` m; ninguém morre de golpe (só a execução mata)
+      // treino guiado: os dois no meio do pátio, a `dist` m; golpe não mata (vida mínima 1) e o sangramento é limitado a 2,5 (nunca "sangrando muito"); só a execução mata
       const def = lessonById(cfg.lesson ?? '') ?? lessonById('guarda')!;
       const h = def.dist / 2;
       const me = sim.addKnight({ x: 0, y: 0, z: -h }, 0, lo(def.loadout), 'Você');
@@ -276,7 +276,7 @@ export class Match {
       // classe de distância (a sua ou a do adversário): afasta os dois ao longo do eixo do duelo, simétricos em torno do meio
       const champ0 = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
       if (cfg.mode === 'duel' && !near && !tilt && (isRangedLoadout(lo(cfg.loadout)) || isRangedLoadout(lo(champ0?.loadout ?? cfg.foe)))) {
-        const dx = p1.x - p0.x, dz = p1.z - p0.z, len = Math.hypot(dx, dz) || 1, h = RANGED_DUEL_DIST / 2;
+        const dx = p1.x - p0.x, dz = p1.z - p0.z, len = DM.hypot(dx, dz) || 1, h = RANGED_DUEL_DIST / 2;
         const mx = (p0.x + p1.x) / 2, mz = (p0.z + p1.z) / 2, my = (p0.y + p1.y) / 2;
         p0 = { x: mx - (dx / len) * h, y: my, z: mz - (dz / len) * h };
         p1 = { x: mx + (dx / len) * h, y: my, z: mz + (dz / len) * h };

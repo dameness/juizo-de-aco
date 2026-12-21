@@ -1532,7 +1532,7 @@ async function boot() {
     if (m.lesson) {
       const L = m.lesson, i = LESSONS.indexOf(L.def), last = i === LESSONS.length - 1;
       const wait = L.done ? L.t - L.doneAt : 0;
-      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1);
+      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1, p ? L.foe.distanceTo(p) : -1);
       if (L.done && scene === 'lesson' && !shot) menu.lessonDone(L.def.id);
       if (scene === 'lesson' && L.done && !lessonNext && !shot && wait > (last ? 6 : 3.5)) {
         lessonNext = true;
@@ -1578,7 +1578,7 @@ async function boot() {
     stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
       // CPU do quadro (sim + preparar o desenho) contra o tempo do quadro: se a CPU usa pouco do quadro, quem segura é a placa
-      'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
+      'câmera lenta': loop.realtime < 0.97 ? `${Math.round(loop.realtime * 100)}% da velocidade real` : 'não', 'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
       ...(p ? {
         estado: `${p.state} st ${p.stamina.toFixed(0)} eq ${p.balance.toFixed(0)} hp ${p.hp.toFixed(0)}`,
         golpe: `${p.combat.act}/${p.combat.phase} ${p.combat.grip}${p.combat.guard ? ' guarda' : ''}`,
