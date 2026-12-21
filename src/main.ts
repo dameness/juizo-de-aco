@@ -1703,6 +1703,23 @@ async function boot() {
       }
     }
   }
+  /**
+   * Prints de luta com piloto automático: a câmera do ombro olha para o adversário mais perto, como o jogador miraria
+   * (o mouse não mexe no piloto; antes ela ficava no rumo do começo e o próprio corpo tapava o outro). O centro da
+   * tela passa pelo outro: o rumo sai da posição da câmera (ombro 0,88 m, 3,5 m atrás, a câmera de luta).
+   */
+  const shotFaceFoe = () => {
+    if (!player || params.get('cam') === 'orbit') return;
+    let f: Knight | null = null, bd = 1e9;
+    for (const k of match.sim.knights) if (k !== player && !k.dead && !player.isAlly(k)) { const d = k.distanceTo(player); if (d < bd) { bd = d; f = k; } }
+    if (!f) { input.yaw = player.yaw; return; }
+    let y = Math.atan2(f.pos.x - player.pos.x, f.pos.z - player.pos.z);
+    for (let i = 0; i < 3; i++) {
+      const cx = player.pos.x - Math.cos(y) * 0.88 - Math.sin(y) * 3.5, cz = player.pos.z + Math.sin(y) * 0.88 - Math.cos(y) * 3.5;
+      y = Math.atan2(f.pos.x - cx, f.pos.z - cz);
+    }
+    input.yaw = y; input.pitch = 0;
+  };
   if (shot === 'duelo' && player) {
     // duelo bot × bot visto do ombro do "jogador": para no primeiro golpe que entra depois de `min` s
     match.autopilot('campeao');
@@ -1725,6 +1742,7 @@ async function boot() {
       if (hit) { for (let j = 0; j < 2; j++) { match.step(null); fx.update(1 / 60); } match.pending.length = 0; break; }
     }
     fxFrozen = true;
+    shotFaceFoe();
     if (params.get('cam') === 'orbit') {
       // de perto, em volta do "jogador" (oy relativo ao rumo dele)
       const c = player.body.pos[B.Chest];
@@ -1749,6 +1767,7 @@ async function boot() {
       if (hit) break;
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if ((shot === 'aviso' || shot === 'aparo') && player) {
     // aviso do golpe (o anel fechando no meio da janela do parry) ou o instante de um aparo perfeito do "jogador"
@@ -1769,6 +1788,7 @@ async function boot() {
       if (done) { if (shot === 'aparo') for (let j = 0; j < 2; j++) { match.step(null); fx.onEvents(match.pending); fx.update(1 / 60); match.pending.length = 0; } break; }
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if ((shot === 'agarrao' || shot === 'derrubada') && player) {
     // agarrão: o "jogador" anda até o outro e agarra com C; congela segurando ou um instante depois da derrubada
@@ -1788,6 +1808,7 @@ async function boot() {
       if (after >= 0 && after-- <= 0) break;
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if (shot === 'treino' && player && match.lesson) {
     // treino guiado: o painel da lição e o golpe do boneco chegando (anel do aviso)
