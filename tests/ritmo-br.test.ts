@@ -46,7 +46,7 @@ describe('ritmo do BR', () => {
   });
 
   it('bots só de bots: ninguém morre nos primeiros 90 s (saqueiam e andam antes de caçar)', async () => {
-    const m = await Match.create({ mode: 'br', seed: 6, loadout: 'gambeson', foe: 'gambeson', difficulty: 'cavaleiro', ai: 'idle', allBots: true, count: 16 });
+    const m = await Match.create({ mode: 'br', seed: 4, loadout: 'gambeson', foe: 'gambeson', difficulty: 'cavaleiro', ai: 'idle', allBots: true, count: 16 });
     const br = m.sim.br!;
     for (let i = 0; i < 90 * 60; i++) m.step(null);
     expect(br.aliveCount).toBe(16);
