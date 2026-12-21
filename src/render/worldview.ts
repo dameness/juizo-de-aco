@@ -67,7 +67,9 @@ function isIdentity(m: THREE.Matrix4) {
 }
 
 /** Tons por uso (multiplicam a textura). */
-const TINT = { fenceFar: 0x8a7a68, timber: 0x4e3e33, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
+// crate: barris, caixas e carroças de saque ficam à vista de perto e eram quase pretos (0x4e3e33 sobre a madeira escura
+// e o fim de tarde do BR); de propósito mais claros que o enxaimel das casas
+const TINT = { fenceFar: 0x8a7a68, timber: 0x4e3e33, crate: 0xf0dcc0, crateIron: 0x8a847c, charred: 0x1d1a18, burnt: 0x6a625a, roof: 0x5c4c40, iron: 0x2a2724, rope: 0x6a5a40 };
 
 export class WorldView {
   readonly group = new THREE.Group();
@@ -227,27 +229,27 @@ export class WorldView {
       case 'barrel': {
         const g = new THREE.CylinderGeometry(hx * 0.92, hx * 0.92, hy * 2, 10, 1);
         this.place(g, s, 0, 0, 0);
-        this.add(g, 'wood', TINT.timber, true, s.pos.x, s.pos.z);
+        this.add(g, 'wood', TINT.crate, true, s.pos.x, s.pos.z);
         for (const y of [top - 0.15, top - 0.75]) {
           const r = new THREE.CylinderGeometry(hx * 0.95, hx * 0.95, 0.05, 10, 1, true);
           this.place(r, s, 0, y, 0);
-          this.add(r, 'metal', TINT.iron, false, s.pos.x, s.pos.z);
+          this.add(r, 'metal', TINT.crateIron, false, s.pos.x, s.pos.z);
         }
         return;
       }
       case 'cart': {
         const alongX = hx >= hz, L = alongX ? hx : hz, Wd = alongX ? hz : hx;
-        this.box(s, 'wood', W, 0, top - 0.32, 0, alongX ? L : Wd, 0.05, alongX ? Wd : L);
-        for (const e of [-1, 1]) this.box(s, 'wood', TINT.timber, alongX ? 0 : e * Wd, top - 0.12, alongX ? e * Wd : 0, alongX ? L : 0.04, 0.17, alongX ? 0.04 : L);
+        this.box(s, 'wood', TINT.crate, 0, top - 0.32, 0, alongX ? L : Wd, 0.05, alongX ? Wd : L);
+        for (const e of [-1, 1]) this.box(s, 'wood', TINT.crate, alongX ? 0 : e * Wd, top - 0.12, alongX ? e * Wd : 0, alongX ? L : 0.04, 0.17, alongX ? 0.04 : L);
         const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(alongX ? 0 : 1, 0, alongX ? 1 : 0), Math.PI / 2);
         for (const a of [-0.55, 0.55]) for (const e of [-1, 1]) {
           const w = new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12, 1);
           const lx = alongX ? a * L : e * (Wd + 0.06), lz = alongX ? e * (Wd + 0.06) : a * L;
           this.place(w, s, lx, top - 0.65, lz, rot);
-          this.add(w, 'wood', TINT.timber, true, s.pos.x, s.pos.z);
+          this.add(w, 'wood', TINT.crate, true, s.pos.x, s.pos.z);
         }
         // varais
-        this.box(s, 'wood', TINT.timber, alongX ? L + 0.8 : 0, top - 0.6, alongX ? 0 : L + 0.8, alongX ? 0.8 : 0.04, 0.03, alongX ? 0.04 : 0.8,
+        this.box(s, 'wood', TINT.crate, alongX ? L + 0.8 : 0, top - 0.6, alongX ? 0 : L + 0.8, alongX ? 0.8 : 0.04, 0.03, alongX ? 0.04 : 0.8,
           new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(alongX ? 0 : 1, 0, alongX ? 1 : 0), alongX ? -0.25 : 0.25));
         return;
       }
@@ -333,6 +335,17 @@ export class WorldView {
         const spire = new THREE.ConeGeometry(Math.max(hx, hz) * 1.45, 5.5, 4, 1);
         this.place(spire, s, 0, top + 2.75, 0, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4));
         this.add(spire, 'wood', TINT.charred, true, s.pos.x, s.pos.z);
+        return;
+      }
+      case 'crate':
+        this.box(s, 'wood', TINT.crate, 0, 0, 0, hx, hy, hz);
+        return;
+      case 'doorframe': {
+        // batente da casa do BR: dois montantes e a verga, mais claros que a parede (a entrada se acha de longe);
+        // a madeira da porta fica aberta (o vão é a passagem)
+        const w = hx - 0.07;
+        for (const e of [-1, 1]) this.box(s, 'wood', TINT.crate, e * w, 0, 0, 0.09, hy, hz);
+        this.box(s, 'wood', TINT.crate, 0, hy - 0.1, 0, hx, 0.1, hz);
         return;
       }
       default:

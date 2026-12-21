@@ -12,6 +12,11 @@ import { burntAt, emberBand, matSet, tex, wetness } from './materials.ts';
 
 const CHUNK = 32; // células por bloco
 const STEPS = [1, 2, 4, 8];
+/**
+ * Passo dos dois LODs longe (os da malha juntada). Eram 4 e 8 células (11 e 22 m): a crista das montanhas da borda,
+ * que são a silhueta do vale, saía em degraus. Com 2 e 4 são ~30 mil vértices (< 65535 do índice de 16 bits).
+ */
+const FAR_STEPS = [2, 4];
 
 interface Chunk {
   ci: number; cj: number; mesh: THREE.Mesh; lod: number; center: THREE.Vector3;
@@ -83,7 +88,7 @@ export class TerrainView {
     for (const ch of this.chunks) {
       const r: { v0: number; idx: Uint16Array }[] = [];
       for (const lod of [2, 3]) {
-        const g = this.buildChunk(ch.ci, ch.cj, STEPS[lod]);
+        const g = this.buildChunk(ch.ci, ch.cj, FAR_STEPS[lod - 2]);
         r.push({ v0: nv, idx: g.index!.array as Uint16Array });
         nv += g.getAttribute('position').count;
         parts.push(g);
@@ -245,7 +250,8 @@ function cheapTerrainMaterial(t: Heightfield, splat: THREE.Texture): THREE.MeshS
   const alb = sets.map((s, i) => texture(s.map, p.div(scales[i])).rgb);
   let albedo: any = alb[0].mul(w.r).add(alb[1].mul(w.g)).add(alb[2].mul(w.b)).add(alb[3].mul(w.a)).div(sum);
   const noise = tex('noise_rgba');
-  albedo = albedo.mul(mix(float(0.85), float(1.25), texture(noise, p.div(60)).r));
+  const macro = texture(noise, p.div(60)).r;
+  albedo = albedo.mul(mix(float(0.85), float(1.25), macro)).mul(rockStrata(w.b.div(sum), macro));
   albedo = albedo.mul(mix(float(1), float(0.6), clamp(wetness.mul(0.8), 0, 1)));
   const burnt = burntAt(p);
   albedo = mix(albedo, vec3(0.045, 0.042, 0.04), burnt.mul(0.92));
@@ -254,6 +260,19 @@ function cheapTerrainMaterial(t: Heightfield, splat: THREE.Texture): THREE.MeshS
   m.roughnessNode = mix(float(0.92), float(0.35), clamp(wetness, 0, 1));
   m.metalnessNode = float(0);
   return m;
+}
+
+/**
+ * Pedra das montanhas: camadas horizontais (a rocha em estratos, torcidas pelo ruído de macro) e crista mais clara
+ * com a altura. Sem isso a encosta era um cinza chapado com a mesma textura esticada de cima para baixo.
+ */
+function rockStrata(rock: any, macro: any): any {
+  const y = positionWorld.y;
+  // duas freqüências e fase torcida pelo ruído: faixas largas e irregulares (uma senoide só virava listra de pano)
+  const strata = sin(y.mul(0.31).add(macro.mul(9))).mul(0.5).add(sin(y.mul(0.83).sub(macro.mul(5))).mul(0.5)).mul(0.5).add(0.5);
+  const ridge = smoothstep(20, 95, y);
+  const k = mix(mix(float(0.78), float(1.14), strata), float(1.25), ridge.mul(0.5));
+  return mix(float(1), k, clamp(rock, 0, 1).mul(0.9));
 }
 
 /** Material do terreno. Splat em textura (lama, grama morta, pedra, cinza) + altura das texturas para a borda. */
@@ -285,6 +304,7 @@ function terrainMaterial(t: Heightfield, splat: THREE.Texture, normals: boolean)
   const macro = nA ? nA.r.mul(0.6).add(nB!.g.mul(0.4)) : texture(noise, p.div(90)).r.mul(0.6).add(texture(noise, p.div(23)).g.mul(0.4));
   const tint = nA ? nA.a : texture(noise, p.div(140)).a;
   albedo = albedo.mul(mix(float(0.85), float(1.3), macro)).mul(mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 1.0, 0.94), tint));
+  albedo = albedo.mul(rockStrata(W[2], macro));
   // chuva: tudo molhado escurece e brilha; poças nas manchas baixas de lama
   const puddleN = nB ? nB.r.mul(0.65).add(nB.a.mul(0.35)) : texture(noise, p.div(11)).r.mul(0.65).add(texture(noise, p.div(4.3)).a.mul(0.35));
   const puddle = smoothstep(0.52, 0.6, puddleN.add(W[0].mul(0.22)).sub(W[2].mul(0.5))).mul(smoothstep(0.35, 0.8, wetness));
@@ -294,8 +314,13 @@ function terrainMaterial(t: Heightfield, splat: THREE.Texture, normals: boolean)
   const burnt = burntAt(p);
   const ash = vec3(0.045, 0.042, 0.04).mul((nB ? nB.b : texture(noise, p.div(6)).r).mul(0.8).add(0.5));
   albedo = mix(albedo, ash, burnt.mul(0.92));
-  const flick = nB ? sin(time.mul(1.7).add(nB.g.mul(25))).mul(0.5).add(0.5) : texture(noise, p.div(3.1).add(vec2(time.mul(0.05), time.mul(-0.03)))).g;
-  m.emissiveNode = vec3(1.0, 0.32, 0.05).mul(emberBand(p)).mul(smoothstep(0.55, 0.85, flick)).mul(2.2);
+  // brasas: rede fina de fendas (cume do ruído de 3 m) que pulsa devagar. As versões antigas eram manchas de ~3 m
+  // (Ultra, estouravam em laranja com o bloom) ou sin(tempo + ruído(11 m) * 25) (Baixo): as curvas de nível desse
+  // ruído eram círculos concêntricos laranja/marrom por todo o chão perto do fogo. Mesma leitura nos dois presets.
+  const en = texture(noise, p.div(3.1)).g;
+  const crack = smoothstep(0.92, 0.99, float(1).sub(en.mul(2).sub(1).abs()));
+  const pulse = sin(time.mul(1.7).add(en.mul(9))).mul(0.3).add(0.7);
+  m.emissiveNode = vec3(1.0, 0.32, 0.05).mul(emberBand(p)).mul(crack).mul(pulse).mul(0.85);
   m.colorNode = albedo;
   m.roughnessNode = min(mix(ormB.g, float(0.18), wet.mul(0.85)), mix(float(1), float(0.03), puddle));
   m.metalnessNode = float(0);

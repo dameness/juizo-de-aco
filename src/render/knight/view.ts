@@ -126,6 +126,17 @@ function mergeTrim(geos: Map<MatId, THREE.BufferGeometry>): { geo: THREE.BufferG
 
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 
+/**
+ * Lâmina de aço no escuro: metal só reflete o ambiente, e o pátio à noite quase não tem; a espada do jogador sumia.
+ * A cor de vértice da lâmina sobe (reflexo ~2× mais forte, sem tocar na armadura) para a linha do aço aparecer.
+ */
+const BLADE_GAIN = 2.1;
+function sheen(g: THREE.BufferGeometry) {
+  const c = g.getAttribute('color') as THREE.BufferAttribute | undefined;
+  if (!c) return;
+  for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * BLADE_GAIN, c.getY(i) * BLADE_GAIN, c.getZ(i) * BLADE_GAIN);
+}
+
 /** Malha da espada no referencial da mão (também usada para armas soltas no chão). */
 export function buildSwordObject(w: WeaponItem): THREE.Group {
   const def = WEAPONS[w.type];
@@ -139,6 +150,7 @@ export function buildSwordObject(w: WeaponItem): THREE.Group {
     const mb = new ModelBuilder();
     for (const p of parts) mb.add(mat, B.Pelvis, p, col);
     const geo = mb.geometries().get(mat)!;
+    if (mat === 'plate') sheen(geo);
     // ModelBuilder soma REST_POS do osso; aqui queremos o referencial da mão
     const rp = REST_POS[B.Pelvis];
     geo.translate(-rp.x, -rp.y, -rp.z);
@@ -180,6 +192,7 @@ function bladeGeometries(w: WeaponItem): Map<MatId, THREE.BufferGeometry> {
     for (const p of parts) mb.add(mat, B.Pelvis, p, col);
     const g = mb.geometries().get(mat);
     if (!g) continue;
+    if (mat === 'plate') sheen(g);
     g.translate(-rp.x, -rp.y, -rp.z);
     const si = g.getAttribute('skinIndex') as THREE.BufferAttribute, sw = g.getAttribute('skinWeight') as THREE.BufferAttribute;
     for (let v = 0; v < si.count; v++) { si.setXYZW(v, WEAPON_BONE, 0, 0, 0); sw.setXYZW(v, 1, 0, 0, 0); }

@@ -1,7 +1,7 @@
 // Fogo das tochas, braseiros e incêndios: línguas de chama e brasas subindo, tudo calculado na GPU
 // (cada partícula nasce, sobe e morre num ciclo próprio pelo tempo; a CPU só passa a orientação da câmera).
 import * as THREE from 'three/webgpu';
-import { instancedBufferAttribute, uniform, time, fract, sin, vec3, vec2, float, mix, smoothstep, uv, texture, positionLocal, pow } from 'three/tsl';
+import { instancedBufferAttribute, uniform, time, fract, sin, vec3, vec2, float, mix, smoothstep, uv, texture, positionLocal, pow, cameraPosition } from 'three/tsl';
 import type { LightDef } from '../sim/world/types.ts';
 import { tex } from './materials.ts';
 import { effectOutputs } from './gfx.ts';
@@ -57,7 +57,10 @@ export class Fires {
     const shape = float(1).sub(smoothstep(0.15, 1, p.length()));
     const flick = texture(tex('noise_rgba'), uv().mul(0.6).add(vec2(seed, time.mul(-1.6)))).r.mul(0.7).add(0.45);
     mat.colorNode = mix(col, vec3(1.0, 0.55, 0.2).mul(3), ember);
-    mat.opacityNode = shape.mul(mix(pow(float(1).sub(life), float(1.3)).mul(flick).mul(0.75), float(1).sub(life), ember));
+    // de perto (dentro de uma casa em chamas, junto à tocha) as línguas aditivas, grandes e sobrepostas, cobriam a tela
+    // numa névoa clara: somem conforme a câmera chega perto (o alcance acompanha o tamanho da chama)
+    const near = smoothstep(b.x.mul(1.2), b.x.mul(4).add(0.6), center.sub(cameraPosition).length());
+    mat.opacityNode = shape.mul(mix(pow(float(1).sub(life), float(1.3)).mul(flick).mul(0.75), float(1).sub(life), ember)).mul(mix(near, float(1), ember));
     mat.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
     if (!items.length) { this.mesh.count = 0; this.mesh.visible = false; }
@@ -114,7 +117,9 @@ export class Smoke {
     const t = texture(tex('smoke_atlas', false, false), cuv);
     const hot = smoothstep(0.25, 0.0, life);
     mat.colorNode = mix(vec3(0.035, 0.034, 0.036), vec3(0.9, 0.32, 0.08), hot.mul(0.85)).mul(t.r.mul(0.5).add(0.6));
-    mat.opacityNode = t.a.mul(smoothstep(0, 0.08, life)).mul(pow(float(1).sub(life), float(1.2))).mul(0.85);
+    // fumaça: baforadas de vários metros; a câmera dentro delas escurecia/alaranjava tudo
+    const near = smoothstep(size.mul(0.15), size.mul(0.9), center.sub(cameraPosition).length());
+    mat.opacityNode = t.a.mul(smoothstep(0, 0.08, life)).mul(pow(float(1).sub(life), float(1.2))).mul(0.85).mul(near);
     mat.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, n);
     if (!items.length) { this.mesh.count = 0; this.mesh.visible = false; }
