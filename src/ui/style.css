@@ -411,7 +411,8 @@ body.paused .ls-mark, body.hud-end .ls-mark { visibility: hidden; }
 .panel .row-go { display: flex; gap: 10px; flex-wrap: wrap; }
 /* botão de começar sempre à vista: preso no pé do painel, por cima das opções que rolam */
 .panel .stick-go { position: sticky; bottom: -24px; z-index: 2; align-items: center; margin: 16px -26px -24px; padding: 12px 26px 14px;
-  background: linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.94) 26%, rgba(10,8,8,0.98) 100%);
+  /* fundo quase opaco logo abaixo da borda de cima: com 26% de degradê as cartas que rolam apareciam atrás dos botões */
+  background: linear-gradient(180deg, rgba(12,10,9,0) 0, rgba(12,10,9,0.97) 9px, rgba(10,8,8,0.99) 100%);
   /* a faixa entre os botões e a borda de baixo do painel também tapa o que rola (aparecia a linha seguinte das classes) */
   box-shadow: 0 28px 0 0 rgba(10,8,8,0.98); }
 .panel .stick-go .go { margin-top: 0; }
@@ -438,6 +439,8 @@ label.row input[type=text], .panel .n-code {
   width: 55%; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.14); color: var(--ink);
   font: 16px var(--font); padding: 6px 9px; letter-spacing: 0.03em;
 }
+.panel .n-horses, .panel .n-size { margin-top: 7px; } /* a linha dos cavalos colava nas cartas do modo */
+.panel .n-join .go { margin-top: 0; font-size: 17px; letter-spacing: 0.2em; padding: 9px 24px; } /* cabe na linha do código na janela pequena */
 .panel .n-code { width: 8.5em; text-transform: uppercase; letter-spacing: 0.3em; text-align: center; align-self: center; }
 label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-color: var(--blood-hi); }
 .panel .n-room { font-family: var(--font); font-size: 30px; letter-spacing: 0.3em; color: var(--ink); margin-left: 8px; }

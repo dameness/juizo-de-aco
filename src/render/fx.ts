@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
 import { SPELL } from '../sim/data.ts';
-import { vec3 } from 'three/tsl';
+import { vec3, normalView, pow, float } from 'three/tsl';
 import { effectOutputs, type Gfx } from './gfx.ts';
 
 interface Pool {
@@ -71,9 +71,13 @@ export class Fx {
     // as faíscas e brasas continuam
     if (gfx.preset.flashLight) gfx.scene.add(this.flash);
     this.scene = gfx.scene;
-    const add = (r: number, col: [number, number, number]) => {
+    // bolas aditivas com a borda apagada (pela normal virada para a câmera): sem bloom (Mínimo e Baixo) a esfera de cor
+    // chapada aparecia como um disco cor de pêssego, sobretudo o sopro grande quando a brasa estoura perto da câmera
+    const soft = (k: number) => pow(normalView.z.abs(), float(k));
+    const add = (r: number, col: [number, number, number], edge: number) => {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
       m.colorNode = vec3(...col);
+      m.opacityNode = soft(edge);
       m.mrtNode = effectOutputs();
       const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(r, 1), m, 24);
       im.count = 0; im.visible = false; im.frustumCulled = false;
@@ -81,11 +85,12 @@ export class Fx {
       return im;
     };
     // maiores e mais quentes que antes (núcleo 5,5 cm, halo 15 cm escuro): a 20 m a brasa era um pontinho
-    this.emberCore = add(0.075, [3.4, 1.5, 0.45]);
-    this.emberHalo = add(0.2, [1.0, 0.2, 0.04]);
+    this.emberCore = add(0.075, [3.4, 1.5, 0.45], 0.6);
+    this.emberHalo = add(0.2, [1.0, 0.2, 0.04], 2.0);
     {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
       m.colorNode = vec3(1.4, 0.42, 0.08);
+      m.opacityNode = soft(2.2);
       m.mrtNode = effectOutputs();
       const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), m, TRAIL_MAX);
       // cor por instância desde o começo (o shader já nasce com ela; criar depois recompilaria no meio da luta)
@@ -148,11 +153,14 @@ export class Fx {
       if (p.t >= p.dur) { this.puffs.splice(i, 1); continue; }
       if (nt >= TRAIL_MAX) continue;
       const u = p.t / p.dur;
-      const far = cam ? Math.min(3, Math.max(1, cam.distanceTo(this.v.set(p.x, p.y, p.z)) / 12)) : 1;
+      const cd = cam ? cam.distanceTo(this.v.set(p.x, p.y, p.z)) : 12;
+      const far = Math.min(3, Math.max(1, cd / 12));
       const ps = p.size * (0.5 + u * 1.6) * Math.sqrt(far);
+      // perto da câmera o sopro (até ~1 m de raio) virava uma bola laranja chapada: mais fraco quanto mais perto
+      const near = Math.min(1, 0.3 + cd / 14);
       this.mtx.compose(this.v.set(p.x, p.y + u * 0.4, p.z), this.q0, this.one.set(ps, ps, ps));
       this.emberTrail.setMatrixAt(nt, this.mtx);
-      const k = (1 - u) * (1 - u);
+      const k = (1 - u) * (1 - u) * near;
       this.emberTrail.setColorAt(nt, this.col.setRGB(k * 1.1, k * 0.55, k * 0.3));
       nt++;
     }

@@ -151,7 +151,7 @@ export class Hud {
       <div class="hud-me">
         <div class="sil-wrap"></div>
         <div class="bars">
-          <div class="bar hp"><i></i></div>
+          <div class="bar hp"><i></i><b>vida</b></div>
           <div class="bar st"><i></i><b>fôlego</b></div>
           <div class="bar hhp hidden"><i></i><b>vida do cavalo</b></div>
           <div class="bar hst hidden"><i></i><b>fôlego do cavalo</b></div>

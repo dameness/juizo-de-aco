@@ -206,17 +206,17 @@ export class Menu {
           <div class="n-form">
             <label class="row">Seu nome <input type="text" maxlength="20" data-s="netName" placeholder="Cavaleiro"></label>
             <label class="row">Servidor <input type="text" maxlength="80" data-s="server" placeholder="este endereço"></label>
+            <h3>Entrar numa sala</h3>
+            <div class="row-go n-join"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>
             <h3>Criar uma sala</h3>
             <div class="cards">${card('netMode', 'duel', 'Duelo', 'um contra um')}${card('netMode', 'team', 'Times', 'vermelhos contra azuis')}${card('netMode', 'br', 'Battle royale', 'dezesseis no vale')}</div>
             <div class="cards grid compact n-size">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
-            <div class="cards">${card('horses', 'on', 'Com cavalos', 'soltos no mapa')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
+            <div class="cards n-horses">${card('horses', 'on', 'Com cavalos', 'soltos no mapa')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
             <h3>Dificuldade dos bots</h3>
             <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
             <h3>Sua armadura e arma</h3>
             <div class="cards grid compact">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
             <div class="row-go"><button class="go" data-a="ncreate">Criar sala</button></div>
-            <h3>Entrar numa sala</h3>
-            <div class="row-go"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>
           </div>
           <div class="n-lobby hidden">
             <h3>Sala <b class="n-room"></b> <button class="go quiet n-copy" data-a="ncopy" title="Copia o código para mandar aos amigos">Copiar código</button></h3>
@@ -276,6 +276,13 @@ export class Menu {
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     r.addEventListener('click', (e) => this.click(e));
+    // Enter no código entra na sala (antes só o botão)
+    r.querySelector('.n-code')?.addEventListener('keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key !== 'Enter') return;
+      ke.preventDefault();
+      (r.querySelector('[data-a="njoin"]') as HTMLButtonElement | null)?.click();
+    });
     r.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       const k = t.dataset.s as keyof Settings | undefined;

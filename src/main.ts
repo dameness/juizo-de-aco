@@ -6,7 +6,7 @@ import { Gfx, type Backend } from './render/gfx.ts';
 import { Environment } from './render/environment.ts';
 import { WorldView } from './render/worldview.ts';
 import { OrbitCam } from './render/orbit.ts';
-import { ThirdPersonCam } from './render/tpcam.ts';
+import { ThirdPersonCam, onlineHitPunch } from './render/tpcam.ts';
 import { HorsesView } from './render/horseview.ts';
 import { KnightsView } from './render/knight/view.ts';
 import { ArrowsView } from './render/bow.ts';
@@ -55,7 +55,7 @@ import { CHAMPIONS, afterBout, championById, championDiff, currentChampion, newT
 import { TourneyBanner } from './ui/tourneyui.ts';
 import { TeamHud, TEAM_NAMES, markVisible } from './ui/teamhud.ts';
 import { NetClient } from './net/client.ts';
-import { rayPick, zoneOf, aimLabel, strikeKind, swingName, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
+import { rayPick, zoneOf, aimLabel, strikeKind, idleAimLabel, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
 import { lockPick, lockSwitch } from './ui/target.ts';
 import { wrapAngle } from './sim/math.ts';
 import { NET_PORT, type NetMode } from './net/proto.ts';
@@ -922,7 +922,11 @@ async function boot() {
   const BOW_TRACK_MAX = BOW_TAB_RANGE;
   /** liça a cavalo (treino): acertos no boneco e quantos a galope (painel de orientação) */
   let tiltHits = 0, tiltGallop = 0;
-  const slow = (sec: number, scale: number) => { if (online()) return; if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; } };
+  const slow = (sec: number, scale: number) => {
+    // online o tempo não pode parar (a sim anda no passo do servidor): o impacto vira um soco curto do FOV no lugar da pausa
+    if (online()) { punch = Math.max(punch, onlineHitPunch(sec, scale)); return; }
+    if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; }
+  };
   const camV = new THREE.Vector3();
   /** Reação aos eventos: tremor, câmera lenta curta, execução em câmera de cinema, raios, sangue, sons. */
   const react = () => {
@@ -1341,7 +1345,7 @@ async function boot() {
     if (!freeAimOn) softId = -1;
     if (freeAimOn && p!.combat.ranged) {
       // arco: a flecha sai na direção do ponto do centro da tela (a queda fica por conta de quem mira)
-      gfx.camera.getWorldDirection(aimDir);
+      aimDir.copy(tp.aimDir); // sem o giro do tremor
       const c = gfx.camera.position;
       // raio da câmera pelo centro da tela contra os ossos, cavalos e o mundo (o mesmo que a flecha acerta);
       // a flecha sai do arco em direção a esse ponto, a qualquer distância (perto a câmera sobre o ombro diverge muito)
@@ -1370,7 +1374,7 @@ async function boot() {
         aimBodies.push({ x: pe.x, z: pe.z, pelvisY: pe.y, headY: he.y });
         aimIds.push(o.id);
       }
-      gfx.camera.getWorldDirection(aimDir);
+      aimDir.copy(tp.aimDir); // sem o giro do tremor
       const c = gfx.camera.position;
       let hit = aimBodies.length ? rayPick(c.x, c.y, c.z, aimDir.x, aimDir.y, aimDir.z, aimBodies) : null;
       // atrás de parede, prop ou morro não conta como na mira
@@ -1398,7 +1402,7 @@ async function boot() {
         softId = -1;
         input.aim = { yaw: face, pitch: input.pitch, zone: null, face };
         const pt = input.pitch;
-        xhair = { label: swingName(pt, kind), on: false, reach: false };
+        xhair = { label: idleAimLabel(pt, kind, aimBodies.length, scene === 'sandbox'), on: false, reach: false };
       }
     }
 
