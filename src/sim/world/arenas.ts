@@ -79,6 +79,8 @@ export function courtyardWorld(): WorldDef {
   ];
   return {
     name: 'courtyard', statics: S, spawns: [{ pos: v3(0, 0, -3.2), yaw: 0 }, { pos: v3(0, 0, 3.2), yaw: Math.PI }],
+    // escalar não leva para fora das muralhas (a ruína baixa da brecha tem 2 m)
+    climbArea: { x0: -W + 0.85, x1: W - 0.85, z0: -D + 0.85, z1: D - 0.85 },
     lights, radius: 9.5, acoustic: 'courtyard', ambience: 'night-rain',
   };
 }
@@ -106,7 +108,7 @@ export function tiltyardWorld(): WorldDef {
     lights.push({ pos: v3(x, 1.15, z), color: 0xff7a2a, intensity: 60, range: 26, kind: 'brazier' });
   }
   return {
-    name: 'tiltyard', statics: S,
+    name: 'tiltyard', statics: S, climbArea: { x0: -HX + 0.3, x1: HX - 0.3, z0: -HZ + 0.3, z1: HZ - 0.3 },
     spawns: [{ pos: v3(-44, 0, 0), yaw: Math.PI / 2 }, { pos: v3(44, 0, 0), yaw: -Math.PI / 2 }],
     lights, radius: 85, acoustic: 'open', ambience: 'dusk',
   };

@@ -272,6 +272,9 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 .br-pick { position: absolute; left: 24px; bottom: 196px; display: flex; flex-direction: column; gap: 2px; font-size: 15.5px; color: #e6d6a8; }
 .br-prompt { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; font-size: 18px; white-space: nowrap; }
 .br-prompt.dim { opacity: 0.5; }
+#hud .climb-prompt { position: absolute; top: calc(60% + 36px); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; font-size: 17px; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 2px #000; }
+#hud .climb-prompt.dim { opacity: 0.5; }
+body.paused #hud .climb-prompt { visibility: hidden; }
 
 
 .br-belt { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }

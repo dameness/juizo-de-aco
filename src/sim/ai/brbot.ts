@@ -642,7 +642,11 @@ export class BrBot {
     if (this.tick % 45 === 0) {
       const moved = DM.hypot(k.pos.x - this.lastPos.x, k.pos.z - this.lastPos.z);
       this.lastPos.x = k.pos.x; this.lastPos.z = k.pos.z;
-      if (moved < 0.7 && k.state === 'stand') {
+      // preso contra um obstáculo baixo no caminho (mureta, cerca, carroça) e com fôlego: escala por cima
+      if (moved < 0.7 && k.state === 'stand' && k.climbHint > 0 && k.stamina > 45 && DM.hypot(tx - k.pos.x, tz - k.pos.z) > 3) {
+        out.buttons |= BTN.ROLL;
+        out.moveX = 0;
+      } else if (moved < 0.7 && k.state === 'stand') {
         this.stuck++;
         // mantém o lado por duas tentativas (contorna o obstáculo em vez de oscilar) e insiste mais a cada falha
         if (this.stuck % 2 === 1) this.side = this.side === 1 ? -1 : 1;
