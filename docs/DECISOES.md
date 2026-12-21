@@ -620,14 +620,13 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Duelos de bots** (Cavaleiro, 10 cada): escudo grande × Duelista 5:5, broquel × Duelista 4:5, escudo grande × Bruto 4:6,
   broquel × Malha 6:4.
 - Prints: `npm run shots -- escudo` (inclui `escudo-costas`). Online: mesma sim, entrada igual (sem campo novo no fio).
-<<<<<<< HEAD
 
 ## Carregamento (21/12/2026)
 - **Tela de carregamento em DOM, com etapas reais.** O progresso é a soma dos pesos das etapas já feitas mais a fração da atual (shaders = compilados/total); os pesos seguem o tempo medido. Nada de barra falsa: a etapa "placa de vídeo" não tem fração e fica parada com o brilho correndo (animação por transform, que continua mesmo com o JS ocupado).
 - **Soltar o jogo só com a GPU ociosa.** O driver compila no primeiro desenho; esperar `gpuIdle()` troca "jogo travado nos primeiros segundos" por "mais um pedaço da barra". No SwiftShader o tempo total de entrada fica parecido ou até maior (o `compileAsync` cede a um rAF lento); o ganho é a página nunca congelada à vista. No PC o rAF é de ~16 ms e o `compileAsync` paraleliza onde há KHR_parallel_shader_compile: conferir lá.
 - **Jolt em pacote dinâmico, o resto não.** O WASM é ~56% do código; o resto dos modos junto não chega a 100 KB, então não se dividiu por modo (mexeria no `main.ts`, que outras frentes editam, sem ganho).
 - **Regra do projeto mantida:** `src/sim` continua sem three/DOM; o único toque nele é o `import()` do Jolt em `physics/jolt.ts` (resultado idêntico no Node e nos testes).
-=======
+
 ## Ritmo do BR (playtest de jogador novo)
 - **Problema medido** (6 seeds, 16 bots só de bots, `node scripts/ritmo-br.ts`): fim em 2,8–5,0 min, 8 vivos em 1,3–2,4 min, primeira morte em 34–61 s. A zona começava a andar aos 75 s e o jogador novo nascia de gibão a 40 m do primeiro saque.
 - **Alvo (decisão do dono): partida de 8 a 12 min com 16 cavaleiros.** Calendário da zona em `ZONE_STAGES`: primeira espera 150 s (2,5 min parado), depois 80/65/55/45/30 s; avanços 60/45/40/35/30/30 s; fecha em 11,1 min. `zs` (zoneScale) continua multiplicando tudo.
@@ -635,4 +634,3 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Bots menos agressivos cedo** (`brbot.ts`): `heat` = quanto da zona já correu (0 até 40%, cheio em 80%). Caçar só com `heat > 0` e alcance × `heat`; só briga a mais de 3,2 m (salvo provocação ou os 10% mais briguentos) até `heat > 0,75`; evita recipiente que outro bot alcança antes (cada um saqueia o seu lado). No fim (≤3 vivos ou etapa ≥ 4) caça sem limite de alcance, como antes.
 - Sobra: os mais fortes (Brasa do feiticeiro, 54 m) ainda decidem finais depressa; a primeira morte de duas seeds fica perto de 1 min (duelo de adaga no mesmo acampamento).
 
->>>>>>> origin/main
