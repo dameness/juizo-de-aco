@@ -5,10 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Juízo de Aço</title>
     <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/cinzel-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- Tela de carregamento: aparece antes do pacote de JS chegar e é a mesma que src/ui/loading.ts passa a comandar.
+         Estilo aqui dentro de propósito (o style.css só chega junto do JS). A barra anima por transform/opacity:
+         continua se mexendo mesmo com o JS ocupado num trecho longo. -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0b0c; }
+      #boot { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; pointer-events: auto;
+        background: radial-gradient(ellipse at 50% 42%, #1a1311 0%, #0b0b0c 62%); color: #ddd6ca; transition: opacity 0.25s; }
+      #boot.ld-out { opacity: 0; pointer-events: none; }
+      #boot.hidden { display: none !important; }
+      #boot .ld-box { width: min(440px, 80vw); text-align: center; }
+      #boot .ld-title { margin: 0 0 28px; font: 700 clamp(40px, 7vw, 72px)/0.95 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif; letter-spacing: 0.04em;
+        text-transform: uppercase; color: #e8dfcd; text-shadow: 0 2px 0 #000, 0 0 36px rgba(150, 12, 10, 0.5); }
+      #boot .ld-label { min-height: 1.4em; font: italic 20px 'EB Garamond', Garamond, Georgia, serif; color: #b8ab98; }
+      #boot .ld-track { position: relative; height: 5px; margin: 14px 0 8px; background: rgba(184, 149, 90, 0.16); overflow: hidden; }
+      #boot .ld-bar { position: absolute; inset: 0; background: linear-gradient(90deg, #7a0d0d, #b8955a); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.2s ease-out; }
+      /* brilho que corre sobre a barra: prova de vida quando o JS está ocupado e a barra não anda */
+      #boot .ld-track::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 28%; background: linear-gradient(90deg, transparent, rgba(255, 240, 210, 0.35), transparent);
+        animation: ld-run 1.3s linear infinite; }
+      #boot .ld-pct { font: 13px ui-monospace, 'DejaVu Sans Mono', monospace; color: #6f675d; min-height: 1.2em; }
+      @keyframes ld-run { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+      @media (prefers-reduced-motion: reduce) { #boot .ld-track::after { animation: none; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="ui"></div>
+    <div id="boot"><div class="ld-box"><h1 class="ld-title">Juízo<br>de Aço</h1><div class="ld-label" role="status" aria-live="polite">Carregando o jogo…</div><div class="ld-track"><i class="ld-bar"></i></div><div class="ld-pct"></div></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

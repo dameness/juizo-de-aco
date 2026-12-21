@@ -1,5 +1,4 @@
 // Carregamento do Jolt (WASM embutido: funciona igual no browser e no Node) e o mundo físico da sim.
-import initJolt from 'jolt-physics/wasm-compat';
 import type JoltNS from 'jolt-physics/wasm-compat';
 import { DT, GRAVITY, PHYSICS_SUBSTEPS } from '../constants.ts';
 import type { Q4, V3 } from '../math.ts';
@@ -12,7 +11,9 @@ let loading: Promise<Jolt> | null = null;
 
 export async function loadJolt(): Promise<Jolt> {
   if (J) return J;
-  if (!loading) loading = initJolt().then((m) => { J = m as Jolt; return J; });
+  // import dinâmico: o WASM embutido (~56% do código do jogo) vira um pacote à parte, baixado e compilado enquanto a página
+  // já mostra a tela de carregamento e inicia o renderer (main.ts chama loadJolt() cedo); no Node o efeito é o mesmo de antes
+  if (!loading) loading = import('jolt-physics/wasm-compat').then((mod) => mod.default()).then((m) => { J = m as Jolt; return J; });
   return loading;
 }
 export function jolt(): Jolt {
