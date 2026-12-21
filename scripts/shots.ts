@@ -150,9 +150,14 @@ export const SCENES: Record<string, string> = {
   'escalar-patio': 'scene=sandbox&shot=escalar&loadout=fullplate&at=0.6&oy=-1.3',
   'escalar-cerca': 'scene=sandbox&shot=escalar&map=valley&alvo=fence&loadout=mail&at=0.45&od=3.6',
   // F5: o vale
-  vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25',
+  vale: 'scene=vale&shot=vale&ox=105&oz=-14&oh=0&oy=-0.6&op=0.16&od=165&wx=0.25&fixo',
   'vila-chamas': 'scene=vale&shot=vale&ox=145&oz=-22&oh=1&oy=2.2&op=0.16&od=30&wx=0.55',
-  floresta: 'scene=vale&shot=vale&ox=-160&oz=20&oh=1.5&oy=1&op=0.08&od=10&wx=0.2',
+  floresta: 'scene=vale&shot=vale&ox=-160&oz=20&oh=1.5&oy=1&op=0.08&od=10&wx=0.2&fixo',
+  // árvores de perto (abeto, pinheiro, morta) e a floresta de longe (malha simples)
+  'arvore-abeto': 'scene=vale&shot=vale&ox=-151.1&oz=18&oh=5.5&oy=0.4&op=0.05&od=15&wx=0.2&fixo',
+  'arvore-pinheiro': 'scene=vale&shot=vale&ox=-204.3&oz=76.1&oh=6&oy=2.75&op=0.05&od=15&wx=0.2&fixo',
+  'arvore-morta': 'scene=vale&shot=vale&ox=-167.7&oz=22.6&oh=4&oy=2.2&op=0.08&od=10&wx=0.2&fixo',
+  'floresta-longe': 'scene=vale&shot=vale&ox=-160&oz=20&oh=8&oy=-0.9&op=0.1&od=140&wx=0.2&fixo',
   // de longe: a igreja inteira (ou nada) e as cercas dos campos sólidas, sem tracejado (corte por distância)
   'longe-igreja': 'scene=vale&shot=vale&ox=149&oz=-14&oh=8&oy=2.1&op=0.03&od=200&wx=0.2',
   'longe-cercas': 'scene=vale&shot=vale&ox=92&oz=-150&oh=1.5&oy=3.4&op=0.06&od=110&wx=0.2',

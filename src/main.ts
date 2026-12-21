@@ -155,7 +155,7 @@ class Views {
     await tick(0.55);
     if (w.trees?.length) {
       this.trees = new Trees(gfx.scene, w.trees);
-      this.trees.nearDist = 30 + 70 * pr.lodBias;
+      this.trees.nearDist = 20 + 50 * pr.lodBias;
       this.trees.drawDist = pr.drawDistance;
     }
     if (w.water?.length) this.water = new WaterView(gfx.scene, w.water);
@@ -186,7 +186,7 @@ class Views {
     const pr = gfx.preset;
     this.wv.drawDistance = pr.drawDistance;
     if (this.terrain) this.terrain.lodBias = pr.lodBias;
-    if (this.trees) { this.trees.nearDist = 30 + 70 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
+    if (this.trees) { this.trees.nearDist = 20 + 50 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
     this.horses.detailDist = 45 * pr.lodBias;
     this.horses.drawDist = pr.drawDistance;
     // luzes pontuais: a da muralha de fogo sai no Mínimo, o clarão das faíscas no Baixo e no Mínimo (apagadas, pesariam

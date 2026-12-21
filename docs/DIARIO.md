@@ -753,3 +753,14 @@ Playtest de jogador novo: o jogo congelava por segundos ao entrar em qualquer mo
 - Verificar no PC (GPU integrada): tempo real da etapa "Compilando os shaders" em WebGL2 e em WebGPU (`?backend=webgpu`), se o jogo é solto sem engasgo, e se a tela some só quando o jogo responde.
 ## Ritmo do BR
 - Zona de 7,2 → 11,1 min (primeira espera 75 → 150 s); esconderijo (acampamento) a ≤13 m de cada nascimento; acampamento com mais armadura; bots saqueiam e evitam brigar até a zona apertar (`heat` em `brbot.ts`). `scripts/ritmo-br.ts` mede duração, 1ª morte e "restam 8" por seed; `tests/ritmo-br.test.ts`. Detalhes e tabela em docs/DECISOES.md.
+
+## Árvores realistas (21/12/2026)
+- Cones serrilhados → árvores com galhos e agulhas: casca procedural com relevo (placas e sulcos), raízes, galhos que
+  caem e sobem (abeto), tufos de agulhas compridas (pinheiro), galhos partidos e carvão (morta). Atlas de agulhas com
+  recorte, cartões hexagonais, normais da copa, folhagem em Lambert. Detalhes, números e custo em DECISOES "Árvores
+  realistas".
+- Bug achado no caminho: no `positionNode` de malha instanciada o `positionLocal` já está no mundo; o balanço usava a
+  altura no mundo (árvores no alto balançavam mais no pé). Agora `positionGeometry`.
+- Verificar no PC: ms/quadro na floresta (Baixo e Médio, WebGL2 e WebGPU), se as agulhas cintilam de longe e se a
+  troca perto/longe (50 m no Baixo) aparece andando.
+

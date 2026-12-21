@@ -152,9 +152,9 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   máximo 3 chunks construídos por quadro (streaming sem engasgo). LOD fino que ficou longe é descartado depois de ~20 s.
 - **Splat por altura**: lama, grama morta, pedra e cinza misturadas pela altura da textura (não por alfa linear), com
   variação macro de cor para o chão não repetir. Chuva escurece e abre poças nas partes baixas da textura.
-- **Árvores procedurais** (pinheiro, abeto, morta), sem `ez-tree`: copa em camadas serrilhadas e caídas, escuras.
-  Duas malhas por espécie (perto com sombra, longe sem sombra e com 3 camadas). Corte por frustum e distância na CPU
-  a cada quadro (InstancedMesh com contagem variável).
+- **Árvores procedurais** (pinheiro, abeto, morta), sem `ez-tree`. Desde 21/12/2026 com galhos e cartões de agulhas
+  (ver "Árvores realistas"); antes eram cones serrilhados. Duas malhas por espécie (perto com sombra, longe sem sombra).
+  Corte por frustum e distância na CPU a cada quadro (InstancedMesh com contagem variável).
 - **Grama morta só perto da câmera**: tufos posicionados na GPU numa caixa que acompanha a câmera, altura lida de uma
   textura do heightmap, densidade pelo splat (some na pedra, na lama e na cinza). Normal fixa para cima: tufos não
   ficam pretos de costas.
@@ -633,4 +633,36 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Esconderijo de nascimento:** cada um dos 16 pontos de nascimento ganha um acampamento garantido a 7–13 m (`valley.ts`, sorteio próprio `krng`: o resto do vale não muda). Peso de armadura no acampamento subiu (~39% dos itens, ~70% de achar ao menos uma peça por abertura); o resto de `data/loot.json` ficou.
 - **Bots menos agressivos cedo** (`brbot.ts`): `heat` = quanto da zona já correu (0 até 40%, cheio em 80%). Caçar só com `heat > 0` e alcance × `heat`; só briga a mais de 3,2 m (salvo provocação ou os 10% mais briguentos) até `heat > 0,75`; evita recipiente que outro bot alcança antes (cada um saqueia o seu lado). No fim (≤3 vivos ou etapa ≥ 4) caça sem limite de alcance, como antes.
 - Sobra: os mais fortes (Brasa do feiticeiro, 54 m) ainda decidem finais depressa; a primeira morte de duas seeds fica perto de 1 min (duelo de adaga no mesmo acampamento).
+
+## Árvores realistas (21/12/2026)
+- **Pedido do dono:** árvores mais realistas. Continuam procedurais (sem pacote e sem modelo baixado), geradas no
+  carregamento em `src/render/vegetation.ts`; as texturas novas saem do `scripts/gen-textures.ts` (tex-v7).
+- **Casca** (`bark_*`, 512²): placas compridas e irregulares (Voronoi esticado na vertical, bordas onduladas) com sulcos
+  fundos avermelhados, fibras e líquen; albedo, normal e ORM. Tronco com 8 lados, raízes em lóbulos no pé e leve curva;
+  no pinheiro a casca fica alaranjada no alto e há tocos de galhos secos no tronco nu.
+- **Agulhas** (`conifer_atlas`, 1024², recorte por alfa): em cima um ramo de abeto visto de cima (raminhos laterais,
+  agulhas curtas, brotos claros nas pontas), embaixo dois tufos de pinheiro (agulhas compridas em pincel).
+- **Abeto:** verticilos a cada ~0,6 m com 4–5 galhos que caem e voltam a subir na ponta; cada galho é um cartão
+  hexagonal (o contorno do ramo no atlas, sem pagar os cantos transparentes) que segue a curva do galho, com as abas
+  caídas; os galhos compridos ganham dois ramos laterais; miolo escuro opaco de cor lisa (não se vê o céu através da
+  copa; com a textura de casca parecia um barril listrado de perto), fino e mais alto na malha de perto.
+  **Pinheiro:** tronco nu até ~5 m, copa redonda de galhos que sobem com tufos (dois quads cruzados) ao longo e na
+  ponta. **Morta:** tronco torto com o topo partido, galhos que se ramificam duas vezes (alguns quebrados), carvão no pé.
+- **Luz:** a folhagem usa normais "da copa" (para fora e para cima, misturadas com a do cartão) e não vira no verso:
+  a copa tem volume e os planos não aparecem. Interior e base dos galhos mais escuros (cor por vértice), tom sorteado
+  por ramo. Folhagem em Lambert: mais barata por pixel e sem o reflexo do céu que no Standard parecia geada; como o
+  Lambert não recebe a luz do céu do ambiente, o albedo das agulhas vai ×2,3 (senão a copa ficava preta).
+- **Recorte:** alfa compensado pelo mip (limitado a 4 níveis; sem isso as agulhas somem de longe) e cartão de perfil
+  esmaece (sem isso os ramos vistos de lado viravam riscos). Fora da muralha as agulhas caem e o resto carboniza.
+- **Variação:** cada árvore com altura ±12% e inclinação de até ~1,7°, além do giro e da escala de antes.
+- **Vento:** a altura e o tremor vêm de `positionGeometry` (no `positionNode` o `positionLocal` já tem a instância
+  aplicada: o tremor pela distância ao eixo virava ±3 m no vale e as copas pareciam cortinas).
+- **Custo:** triângulos por árvore (perto/longe): abeto 2069/376, pinheiro 1062/164, morta 756/84 (antes ~210/140).
+  Detalhe até `20 + 50·lodBias` m (Baixo 50 m; era 72). SwiftShader, Baixo: floresta densa 392 → 446 ms/quadro,
+  floresta de longe 308 → 310; bench do vale igual (p50 83,3 → 83,3 ms, p95 150 → 150). Conferir no PC (GPU real).
+- **Câmera do ombro:** o teste de "dentro da copa" usa o raio da copa nova (`canopyRadius`).
+- Prints: `arvore-abeto`, `arvore-pinheiro`, `arvore-morta`, `floresta-longe`. Os do vale (`vale`, `floresta`,
+  `arvore-*`) levam `fixo`: no SwiftShader o vigia de desempenho baixava o preset no meio e o print saía com a tela
+  de carregamento (acontecia também com o código antigo). Não vale para todo `shot`: `br-muralha` com gráficos fixos
+  sai branco no SwiftShader (com o código antigo também), e sem `fixo` sai a tela de carregamento; ficou como estava.
 

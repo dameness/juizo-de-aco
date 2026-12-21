@@ -1,6 +1,7 @@
 // Câmera em terceira pessoa sobre o ombro direito, com trava de alvo e colisão contra o cenário.
 import * as THREE from 'three/webgpu';
 import type { TreeDef } from '../sim/world/types.ts';
+import { canopyRadius } from './vegetation.ts';
 
 /** trava colada: de CLOSE_FAR (m, sem efeito) a CLOSE_NEAR (efeito cheio); o olhar não desce mais que CLOSE_PITCH (rad) */
 const CLOSE_FAR = 2.4, CLOSE_NEAR = 1.1, CLOSE_PITCH = 0.38;
@@ -205,10 +206,8 @@ export class ThirdPersonCam {
   /** true se (x, y, z) está dentro da copa de algum pinheiro de `near` (cone: base larga embaixo, ponta no alto). */
   private inCanopy(near: readonly TreeDef[], x: number, y: number, z: number): boolean {
     for (const t of near) {
-      const hy = (y - t.y) / t.s;
-      const H = t.kind === 0 ? 11 : 13.5, y0 = t.kind === 0 ? 1.9 : 0.9, R0 = t.kind === 0 ? 2.75 : 2.35;
-      if (hy < y0 || hy > H) continue;
-      const r = (R0 + (0.3 - R0) * (hy - y0) / (H - y0)) * t.s * 0.95;
+      const r = canopyRadius(t.kind, (y - t.y) / t.s) * t.s * 0.95;
+      if (r <= 0) continue;
       const dx = x - t.x, dz = z - t.z;
       if (dx * dx + dz * dz < r * r) return true;
     }

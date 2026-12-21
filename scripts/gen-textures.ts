@@ -7,7 +7,7 @@ import { fbm2, hashFloat, noise2, ridged2, worley2 } from '../src/sim/noise.ts';
 
 const OUT = 'public/assets/gen';
 const force = process.argv.includes('--force');
-const VERSION = 'tex-v4';
+const VERSION = 'tex-v7';
 
 type Field = Float32Array;
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -406,6 +406,228 @@ function grassCard(N: number) {
   });
 }
 
+// ---------------- árvores ----------------
+/** Ruído de valor tileável com períodos separados em x e y (px, py inteiros). */
+function pnoise(x: number, y: number, px: number, py: number, seed: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const h = (i: number, j: number) => hashFloat(((i % px) + px) % px, ((j % py) + py) % py, seed);
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  return mix(mix(h(ix, iy), h(ix + 1, iy), sx), mix(h(ix, iy + 1), h(ix + 1, iy + 1), sx), sy) * 2 - 1;
+}
+function pfbm(x: number, y: number, px: number, py: number, oct: number, seed: number): number {
+  let s = 0, a = 0.5, n = 0;
+  for (let o = 0; o < oct; o++) { s += pnoise(x, y, px, py, seed + o * 17) * a; n += a; x *= 2; y *= 2; px *= 2; py *= 2; a *= 0.5; }
+  return s / n;
+}
+
+/** Worley tileável com células esticadas na vertical (distância em y encolhida por sy), em unidades de uv. */
+function worleyTall(u: number, v: number, nx: number, ny: number, sy: number, seed: number) {
+  const gx = u * nx, gy = v * ny, ix = Math.floor(gx), iy = Math.floor(gy);
+  let f1 = 9, f2 = 9, id = 0;
+  for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+    const cx = ix + di, cy = iy + dj;
+    const wx = ((cx % nx) + nx) % nx, wy = ((cy % ny) + ny) % ny;
+    const px = cx + hashFloat(wx, wy, seed), py = cy + hashFloat(wx, wy, seed + 1);
+    const d = Math.hypot((px - gx) / nx, ((py - gy) / ny) * sy);
+    if (d < f1) { f2 = f1; f1 = d; id = wy * nx + wx; } else if (d < f2) f2 = d;
+  }
+  return { f1, f2, id };
+}
+
+/**
+ * Casca de conífera: placas compridas e irregulares (Voronoi esticado na vertical, com as bordas onduladas por ruído)
+ * separadas por sulcos fundos e avermelhados, fibras verticais nas placas e manchas de líquen.
+ */
+function bark(N: number): Mat {
+  const h = newField(N), r = newField(N), g = newField(N), b = newField(N), rough = newField(N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / N, v = y / N;
+    const wu = u + pfbm(u * 3, v * 3, 3, 3, 3, 191) * 0.035;
+    const wv = v + pfbm(u * 3, v * 3, 3, 3, 2, 199) * 0.05;
+    const w = worleyTall(wu, wv, 11, 4, 0.22, 192);
+    const e = w.f2 - w.f1;
+    const plate = hashFloat(w.id, 3, 193);
+    const fur = 1 - smooth(0.002, 0.016 + plate * 0.008, e);
+    const fib = pfbm(u * 48, v * 6, 48, 6, 3, 194) * 0.5 + 0.5;
+    const sc = pfbm(u * 20, v * 14, 20, 14, 2, 195) * 0.5 + 0.5;
+    const i = y * N + x;
+    h[i] = (1 - fur) * (0.3 + smooth(0, 0.05, e) * 0.3 + plate * 0.18 + fib * 0.12 + sc * 0.07) + fur * 0.03;
+    const lich = smooth(0.58, 0.75, pfbm(u * 5, v * 5, 5, 5, 4, 196) * 0.5 + 0.5) * (1 - fur) * 0.5;
+    const kk = (0.7 + plate * 0.5) * (0.8 + fib * 0.35) * (0.9 + sc * 0.2);
+    const wall = smooth(0.002, 0.01, e); // parede do sulco: mais avermelhada
+    let cr = mix(mix(0.022, 0.08, wall), 0.1 * kk, 1 - fur), cg = mix(mix(0.015, 0.045, wall), 0.08 * kk, 1 - fur), cb = mix(mix(0.012, 0.03, wall), 0.066 * kk, 1 - fur);
+    cr = mix(cr, 0.115, lich); cg = mix(cg, 0.125, lich); cb = mix(cb, 0.095, lich);
+    r[i] = cr; g[i] = cg; b[i] = cb;
+    rough[i] = 0.86 + fur * 0.1 - lich * 0.05;
+  }
+  return { N, h, r, g, b, rough, ao: cavityAO(h, N, 4, 2.4), normalStrength: 7 };
+}
+
+/** Raster RGBA simples (cor pré-multiplicada) para desenhar agulhas e galhinhos com borda suave. */
+class Raster {
+  r: Float32Array; g: Float32Array; b: Float32Array; a: Float32Array; readonly N: number;
+  constructor(N: number) { this.N = N; this.r = new Float32Array(N * N); this.g = new Float32Array(N * N); this.b = new Float32Array(N * N); this.a = new Float32Array(N * N); }
+  /** Traço de (x0,y0) a (x1,y1), largura w0→w1 (px), cor c0→c1 (linear), recortado na região [rx0,rx1)×[ry0,ry1). */
+  seg(x0: number, y0: number, x1: number, y1: number, w0: number, w1: number, c0: number[], c1: number[], reg: number[]) {
+    const N = this.N, dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1e-6;
+    const pad = Math.max(w0, w1) * 0.5 + 1.5;
+    const xa = Math.max(reg[0], Math.floor(Math.min(x0, x1) - pad)), xb = Math.min(reg[2] - 1, Math.ceil(Math.max(x0, x1) + pad));
+    const ya = Math.max(reg[1], Math.floor(Math.min(y0, y1) - pad)), yb = Math.min(reg[3] - 1, Math.ceil(Math.max(y0, y1) + pad));
+    for (let py = ya; py <= yb; py++) for (let px = xa; px <= xb; px++) {
+      const qx = px + 0.5 - x0, qy = py + 0.5 - y0;
+      const t = clamp((qx * dx + qy * dy) / l2);
+      const d = Math.hypot(qx - dx * t, qy - dy * t);
+      const cov = clamp((w0 + (w1 - w0) * t) * 0.5 - d + 0.5);
+      if (cov <= 0) continue;
+      const i = py * N + px, k = 1 - cov;
+      this.r[i] = (c0[0] + (c1[0] - c0[0]) * t) * cov + this.r[i] * k;
+      this.g[i] = (c0[1] + (c1[1] - c0[1]) * t) * cov + this.g[i] * k;
+      this.b[i] = (c0[2] + (c1[2] - c0[2]) * t) * cov + this.b[i] * k;
+      this.a[i] = cov + this.a[i] * k;
+    }
+  }
+  /** Pixels vazios da região herdam a cor média das agulhas (sem halo escuro no mipmap). */
+  bleed(reg: number[]) {
+    const N = this.N;
+    let sr = 0, sg = 0, sb = 0, sa = 0;
+    for (let y = reg[1]; y < reg[3]; y++) for (let x = reg[0]; x < reg[2]; x++) { const i = y * N + x; sr += this.r[i]; sg += this.g[i]; sb += this.b[i]; sa += this.a[i]; }
+    const mr = sr / (sa || 1), mg = sg / (sa || 1), mb = sb / (sa || 1);
+    for (let y = reg[1]; y < reg[3]; y++) for (let x = reg[0]; x < reg[2]; x++) {
+      const i = y * N + x, a = this.a[i];
+      // despré-multiplica e mistura com a média onde a cobertura é baixa
+      const ur = a > 1e-3 ? this.r[i] / a : mr, ug = a > 1e-3 ? this.g[i] / a : mg, ub = a > 1e-3 ? this.b[i] / a : mb;
+      const k = smooth(0, 0.5, a);
+      this.r[i] = mix(mr, ur, k); this.g[i] = mix(mg, ug, k); this.b[i] = mix(mb, ub, k);
+    }
+  }
+  write(name: string) {
+    const N = this.N, d = new Uint8Array(N * N * 4);
+    for (let i = 0; i < N * N; i++) {
+      d[i * 4] = toSRGB(this.r[i]) * 255; d[i * 4 + 1] = toSRGB(this.g[i]) * 255; d[i * 4 + 2] = toSRGB(this.b[i]) * 255; d[i * 4 + 3] = clamp(this.a[i]) * 255;
+    }
+    writeFileSync(join(OUT, `${name}.png`), encodePNG(N, N, d, 4));
+  }
+}
+
+/**
+ * Atlas das coníferas (RGB sRGB, A = recorte). Metade de cima: ramo de abeto visto de cima (galho do meio da base à
+ * ponta, raminhos laterais inclinados para a frente, agulhas curtas e densas, brotos claros nas pontas). Metade de
+ * baixo: dois tufos de pinheiro (galhinho entrando por baixo, agulhas compridas em pincel).
+ */
+function coniferAtlas(N: number) {
+  const R = new Raster(N);
+  const H = N / 2;
+  let seed = 0;
+  const rnd = () => hashFloat(seed++, 7, 211);
+  const TWIG = [0.06, 0.038, 0.026], TWIG_TIP = [0.075, 0.06, 0.035];
+  // ---- abeto ----
+  {
+    const reg = [0, 0, N, H];
+    const cy = H / 2, x0 = N * 0.02, x1 = N * 0.97;
+    const along = (s: number) => [x0 + (x1 - x0) * s, cy + Math.sin(s * Math.PI) * N * 0.008];
+    // meia largura do ramo (px): o hexágono do cartão (src/render/vegetation.ts, FROND_ROWS/FROND_W: 0,45 na base,
+    // 1 em 0,35, 0,25 na ponta) menos o comprimento das agulhas, que passam da ponta dos raminhos
+    const env = (s: number) => (H / 2) * 0.88 * (s < 0.35 ? mix(0.45, 1, s / 0.35) : mix(1, 0.25, (s - 0.35) / 0.65)) - N * 0.012;
+    type Tw = { ax: number; ay: number; bx: number; by: number; w: number; s: number };
+    const twigs: Tw[] = [];
+    // galho do meio
+    for (let k = 0; k < 24; k++) {
+      const s0 = k / 24, s1 = (k + 1) / 24;
+      const [ax, ay] = along(s0), [bx, by] = along(s1);
+      twigs.push({ ax, ay, bx, by, w: mix(N * 0.009, N * 0.003, s0), s: s0 });
+    }
+    // raminhos laterais (e, nos grandes, uma segunda ordem)
+    for (let s = 0.05; s < 0.93; s += 0.036 + rnd() * 0.012) for (const side of [-1, 1]) {
+      // falha aqui e ali e raminhos de tamanhos bem diferentes: a borda do ramo fica rasgada, não um losango liso
+      if (rnd() < 0.08) continue;
+      const ss = s + (side > 0 ? 0.012 : 0);
+      const [ax, ay] = along(ss);
+      const ang = (0.72 + rnd() * 0.3) * side; // radianos a partir da direção do galho
+      const L = Math.max(N * 0.02, (env(Math.min(1, ss + 0.06)) - N * 0.004) / Math.sin(Math.abs(ang)) * (0.55 + rnd() * 0.45));
+      const bx = ax + Math.cos(ang) * L, by = ay + Math.sin(ang) * L;
+      // leve curva para a frente
+      const mx = (ax + bx) / 2 + L * 0.06, my = (ay + by) / 2;
+      twigs.push({ ax, ay, bx: mx, by: my, w: N * 0.0045, s: ss }, { ax: mx, ay: my, bx: bx + L * 0.05, by, w: N * 0.003, s: ss });
+      if (L > N * 0.09) for (let q = 0.35; q < 0.8; q += 0.22) {
+        const sx = ax + (bx - ax) * q, sy = ay + (by - ay) * q;
+        const a2 = ang - side * (0.75 + rnd() * 0.25) * (rnd() < 0.5 ? 1 : -0.6);
+        const L2 = L * (0.3 + rnd() * 0.12) * (1 - q * 0.5);
+        twigs.push({ ax: sx, ay: sy, bx: sx + Math.cos(a2) * L2, by: sy + Math.sin(a2) * L2, w: N * 0.0025, s: ss + 0.04 });
+      }
+    }
+    // agulhas: em cada raminho, dos dois lados, inclinadas para a frente; as de cima (vistas de ponta) mais curtas
+    const needles: number[][] = [];
+    for (const t of twigs) {
+      const dx = t.bx - t.ax, dy = t.by - t.ay, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+      const step = N * 0.0042;
+      for (let d = 0; d < L; d += step) {
+        const f = d / L, px = t.ax + ux * d, py = t.ay + uy * d;
+        const tip = t.s > 0.2 && f > 0.75 ? 1 : 0;
+        for (const side of [-1, 1]) {
+          const a = Math.atan2(uy, ux) + side * (0.95 + rnd() * 0.45);
+          const nl = N * (0.017 + rnd() * 0.008) * (tip ? 0.8 : 1);
+          needles.push([px, py, px + Math.cos(a) * nl, py + Math.sin(a) * nl, tip, t.s, rnd()]);
+        }
+        if (rnd() < 0.55) {
+          const a = rnd() * Math.PI * 2, nl = N * (0.006 + rnd() * 0.006);
+          needles.push([px, py, px + Math.cos(a) * nl, py + Math.sin(a) * nl, tip, t.s, rnd()]);
+        }
+      }
+    }
+    for (const t of twigs) R.seg(t.ax, t.ay, t.bx, t.by, t.w, t.w * 0.8, TWIG, TWIG_TIP, reg);
+    for (const [ax, ay, bx, by, tip, s, k] of needles) {
+      const dark = (0.62 + 0.38 * smooth(0, 0.3, s)) * (0.75 + k * 0.5);
+      const c0 = [0.016 * dark, 0.028 * dark, 0.014 * dark];
+      const c1 = tip ? [0.06 * dark, 0.085 * dark, 0.03 * dark] : [0.032 * dark, 0.054 * dark, 0.024 * dark];
+      R.seg(ax, ay, bx, by, N * 0.0036, N * 0.0024, c0, c1, reg);
+    }
+    R.bleed(reg);
+  }
+  // ---- tufos de pinheiro ----
+  for (let v = 0; v < 2; v++) {
+    const reg = [v * H, H, v * H + H, N];
+    const ox = v * H, oy = H;
+    const tw: number[][] = [];
+    // galhinho principal: entra por baixo e sobe torto; laterais em leque
+    const bx0 = ox + H * 0.5, by0 = oy + H * 0.99;
+    const mainLen = H * (0.5 + v * 0.05);
+    const a0 = -Math.PI / 2 + (rnd() - 0.5) * 0.3;
+    const mx = bx0 + Math.cos(a0) * mainLen, my = by0 + Math.sin(a0) * mainLen;
+    tw.push([bx0, by0, mx, my, H * 0.022]);
+    const nb = 4 + v;
+    for (let i = 0; i < nb; i++) {
+      const f = 0.3 + (i / nb) * 0.6;
+      const sx = bx0 + (mx - bx0) * f, sy = by0 + (my - by0) * f;
+      const side = i % 2 ? 1 : -1;
+      const a = a0 + side * (0.45 + rnd() * 0.45);
+      const L = H * (0.24 + rnd() * 0.1) * (1.1 - f * 0.4);
+      tw.push([sx, sy, sx + Math.cos(a) * L, sy + Math.sin(a) * L, H * 0.014]);
+    }
+    for (const t of tw) R.seg(t[0], t[1], t[2], t[3], t[4], t[4] * 0.7, TWIG, TWIG_TIP, reg);
+    // agulhas compridas saindo da metade de cima de cada galhinho, para a frente, e um pincel aberto na ponta
+    for (const t of tw) {
+      const dx = t[2] - t[0], dy = t[3] - t[1], L = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+      for (let d = L * 0.3; d <= L; d += H * 0.006) {
+        const f = d / L, px = t[0] + dx * f, py = t[1] + dy * f;
+        for (let k = 0; k < 2; k++) {
+          const spread = f > 0.92 ? 1.25 : 0.95;
+          const a = ang + (rnd() - 0.5) * 2 * spread;
+          const nl = H * (0.19 + rnd() * 0.1) * (0.7 + f * 0.3);
+          const dark = 0.7 + rnd() * 0.5;
+          // agulha levemente curva: dois traços
+          const ca = a + (rnd() - 0.5) * 0.25;
+          const qx = px + Math.cos(a) * nl * 0.55, qy = py + Math.sin(a) * nl * 0.55;
+          const c0 = [0.022 * dark, 0.036 * dark, 0.026 * dark], c1 = [0.04 * dark, 0.064 * dark, 0.042 * dark], c2 = [0.055 * dark, 0.08 * dark, 0.05 * dark];
+          R.seg(px, py, qx, qy, H * 0.012, H * 0.01, c0, c1, reg);
+          R.seg(qx, qy, qx + Math.cos(ca) * nl * 0.45, qy + Math.sin(ca) * nl * 0.45, H * 0.01, H * 0.005, c1, c2, reg);
+        }
+      }
+    }
+    R.bleed(reg);
+  }
+  R.write('conifer_atlas');
+}
+
 function sprites() {
   writeRGBA('spark', 64, (x, y) => {
     const dx = (x - 31.5) / 32, dy = (y - 31.5) / 32;
@@ -442,10 +664,10 @@ if (!force && existsSync(stamp)) {
     ['stone_wall', () => stoneWall(512)], ['cobble', () => cobble(512)], ['mud', () => mud(512)],
     ['grass_dead', () => grassDead(512)], ['ash', () => ash(512)], ['rock', () => rock(512)],
     ['wood', () => wood(512)], ['plaster', () => plaster(512)], ['metal', () => metal(512)],
-    ['cloth', () => cloth(256)], ['mail', () => mail(256)], ['leather', () => leather(256)],
+    ['cloth', () => cloth(256)], ['mail', () => mail(256)], ['leather', () => leather(256)], ['bark', () => bark(512)],
   ];
   for (const [n, f] of mats) { writeMat(n, f()); process.stdout.write(`${n} `); }
-  bloodAtlas(512); sprites(); grassCard(128);
+  bloodAtlas(512); sprites(); grassCard(128); coniferAtlas(1024);
   writeFileSync(stamp, new Date().toISOString());
   console.log(`\n[texturas] ok em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
