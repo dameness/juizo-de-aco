@@ -170,6 +170,7 @@ export class Hud {
       <div class="aim"><i class="aim-dot"></i><span class="aim-label"></span></div>
       <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span><div class="xh-drop hidden"></div></div>
       <div class="softmark hidden"></div>
+      <div class="leadmark hidden"><i></i></div>
       <div class="threat hidden"><i class="th-target"></i><i class="th-ring"></i><i class="th-arc"></i><b class="th-lbl"></b></div>
       <div class="parry-flash"></div>
       <div class="ringen hidden"><b class="rg-title"></b><div class="rg-opts"></div><div class="rg-bar"><i></i></div></div>
@@ -190,7 +191,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -370,6 +371,23 @@ export class Hud {
     if (x === null) { if (!l.classList.contains('hidden')) l.classList.add('hidden'); return; }
     l.classList.remove('hidden');
     l.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+  }
+
+  private leadKey = '';
+  /**
+   * Marca de antecipação (arco, besta, cajado tensionados): onde pôr a mira para o projétil encontrar quem anda.
+   * Losango pequeno e discreto; `a` (0..1) é o quanto aparece; `on`, a mira já está nela. null esconde.
+   */
+  leadAt(x: number | null, y = 0, a = 1, on = false) {
+    const l = this.els.leadmark;
+    const key = x === null ? '' : `${x.toFixed(0)}|${y.toFixed(0)}|${(a * 20).toFixed(0)}|${on ? 1 : 0}`;
+    if (key === this.leadKey) return;
+    this.leadKey = key;
+    if (x === null) { l.classList.add('hidden'); return; }
+    l.classList.remove('hidden');
+    l.classList.toggle('on', on);
+    l.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+    l.style.opacity = (Math.round(a * 20) / 20).toFixed(2);
   }
 
   private lastSt = -1;

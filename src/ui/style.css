@@ -545,6 +545,13 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 @keyframes xhHit { from { opacity: 1; transform: scale(0.75); } to { opacity: 0; transform: scale(1.15); } }
 @keyframes xhHitBig { from { opacity: 1; transform: scale(0.8); } 40% { opacity: 1; } to { opacity: 0; transform: scale(1.45); } }
 #hud .softmark { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none; }
+/* marca de antecipação: losango fino cor de osso, sem brilho; a mira em cima dela esquenta para âmbar */
+#hud .leadmark { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#hud .leadmark i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; transform: rotate(45deg); border: 1.5px solid rgba(226,214,190,0.62); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.4); transition: border-color 0.1s; }
+#hud .leadmark i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px 0 0 -1px; background: rgba(226,214,190,0.7); }
+#hud .leadmark.on i { border-color: rgba(232,178,92,0.85); }
+#hud .leadmark.on i::after { background: rgba(232,178,92,0.9); }
+body.paused #hud .leadmark { visibility: hidden; }
 #hud .softmark::before { content: ''; position: absolute; inset: 4px; border: 1.5px solid rgba(232,178,92,0.7); border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.8); }
 .aim-label:empty, #hud .xhair .xh-label:empty { display: none; }
 /* régua de queda do arco/besta: traço curto e a distância (m) onde o projétil passa abaixo do centro; o rótulo sobe */

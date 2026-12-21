@@ -13,6 +13,7 @@ import type { LobbyState } from '../net/client.ts';
 export interface Settings { volume: number; sensitivity: number; invertY: boolean; loadout: string; foe: string; difficulty: Difficulty; warn: WarnMode; /** times: por lado ('4', '6', '8') */ teamSize: string;
   /** guarda: 'auto' segue o golpe sozinha; 'dir' o jogador escolhe o lado com o mouse. keys: painel de teclas à direita ('on'/'off') */ guardMode: string; keys: string;
   /** cavalos soltos no mapa ('on'/'off') */ horses: string;
+  /** dica de mira à distância: marca de antecipação do arco, besta e cajado ('on'/'off') */ lead: string;
   /** câmera: 'livre' (sobre o ombro: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
   /** online: nome, servidor (vazio = o desta página) e modo da sala */ netName: string; server: string; netMode: string }
 const KEY = 'juizo.settings';
@@ -21,7 +22,7 @@ export function noRoomServerHere(server: string, host = typeof location === 'und
   return !server.trim() && (/\.github\.io$/i.test(host.split(':')[0]) || /:5173$/.test(host));
 }
 
-const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on' };
+const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on', lead: 'on' };
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }
@@ -254,6 +255,8 @@ export class Menu {
           <div class="cards">${card('camMode', 'livre', 'Livre (sobre o ombro)', 'o corpo segue a mira, WASD anda de lado e de costas; Alt olha em volta')}${card('camMode', 'solta', 'Solta', 'o cavaleiro vira para onde anda e encara a câmera ao golpear')}${card('camMode', 'classica', 'Clássica', 'o cavaleiro sempre encara a câmera')}</div>
           <h3>Guarda</h3>
           <div class="cards">${card('guardMode', 'auto', 'Automática', 'vai sozinha para a linha do golpe que vem')}${card('guardMode', 'dir', 'Direcional', 'travado no alvo, o mouse escolhe cima, esquerda ou direita')}</div>
+          <h3>Dica de mira à distância</h3>
+          <div class="cards">${card('lead', 'on', 'Ligada', 'arco, besta e cajado: um losango mostra onde mirar em quem anda')}${card('lead', 'off', 'Desligada', 'antecipar no olho')}</div>
           <h3>Painel de teclas</h3>
           <div class="cards">${card('keys', 'on', 'Ligado', 'à direita, o que dá para fazer agora')}${card('keys', 'off', 'Desligado', 'tela limpa')}</div>
           <h3>Cavalos</h3>

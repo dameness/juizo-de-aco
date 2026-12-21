@@ -81,6 +81,10 @@ export const SCENES: Record<string, string> = {
   'alcance-arco-voo': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=30',
   'alcance-arco-lado': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=45&lift=0.7&fly=25&cam=orbit&od=5',
   'alcance-besta': 'scene=sandbox&shot=alcance&loadout=crossbowman&foe=mail&ai=idle&dist=45',
+  // dica de antecipação: arco tensionado num alvo andando de lado a 25 m; besta num que corre; brasa
+  'mira-anda': 'scene=sandbox&shot=alcance&loadout=archer&foe=mail&ai=idle&dist=25&walk=1&pitch=0.1',
+  'mira-corre-besta': 'scene=sandbox&shot=alcance&loadout=crossbowman&foe=mail&ai=idle&dist=25&walk=2&pitch=0.1',
+  'mira-corre-brasa': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=30&walk=2&pitch=0.1',
   'alcance-brasa': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40',
   'alcance-brasa-lado': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=50&fly=40&cam=orbit&od=7',
   'alcance-brasa-fim': 'scene=sandbox&shot=alcance&loadout=sorcerer&foe=mail&ai=idle&dist=62&puff',
