@@ -14,6 +14,13 @@ export class FixedLoop {
   /** Tempo de CPU do quadro todo (sim + render JS), suavizado; e passos de sim no último quadro. */
   cpuMs = 0;
   steps = 0;
+  /**
+   * Quanto do tempo real a sim acompanha (1 = tempo real), média de ~1 s. Abaixo de ~12 fps o limite de passos por quadro
+   * descarta o resto do acumulador e a sim anda mais devagar que o relógio; o F3 mostra isso como "câmera lenta".
+   */
+  realtime = 1;
+  private wantAcc = 0;
+  private gotAcc = 0;
   private readonly stepFn: () => void;
   private readonly renderFn: (alpha: number, frameDt: number, rawMs: number) => void;
   constructor(stepFn: () => void, renderFn: (alpha: number, frameDt: number, rawMs: number) => void) {
@@ -35,7 +42,13 @@ export class FixedLoop {
         let n = 0;
         const t0 = performance.now();
         while (this.acc >= DT && n < this.maxStepsPerFrame) { this.stepFn(); this.acc -= DT; n++; }
+        const want = dt * this.timeScale;
         if (n === this.maxStepsPerFrame) this.acc = 0;
+        // a sim andou n·DT de `want` pedidos (o que sobrou no acumulador conta como andado: o quadro seguinte o usa)
+        if (this.timeScale > 0 && want > 0) {
+          this.wantAcc += want; this.gotAcc += n === this.maxStepsPerFrame ? n * DT : want;
+          if (this.wantAcc >= 1) { this.realtime = Math.min(1, this.gotAcc / this.wantAcc); this.wantAcc = 0; this.gotAcc = 0; }
+        }
         this.simMs = performance.now() - t0;
         this.steps = n;
       }

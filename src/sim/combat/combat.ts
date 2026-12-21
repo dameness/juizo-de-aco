@@ -8,7 +8,7 @@ import { DT } from '../constants.ts';
 import { BTN, stanceOf, type InputFrame } from '../input.ts';
 import { clamp, DEG, lerp, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from '../math.ts';
 import { lerpSword, swordPose, type GripMode, type SwordPose } from '../anim/animator.ts';
-import { ARROW, BOLT, QUALITIES, SPELL, WEAPONS, type WeaponTypeId } from '../data.ts';
+import { ARROW, BOLT, ELIXIR, QUALITIES, SPELL, WEAPONS, type WeaponTypeId } from '../data.ts';
 import { CUTS, cutPose, cutTwist, guardPose, mordPose, newSwordPose, pickCut, THRUST_LEN, thrustPose, thrustWindPose, type CutDir } from './moves.ts';
 import { DMG } from './damage.ts';
 import { B } from '../skeleton.ts';
@@ -19,7 +19,7 @@ import { EXEC, armpitSide, chooseKind, execKill, execPose, execStandoff, execTar
 import { DM } from '../dmath.ts';
 import { BLADE_START } from '../knight/ragdoll.ts';
 
-export type ActKind = 'none' | 'cut' | 'thrust' | 'mord' | 'kick' | 'recoil' | 'parried' | 'exec' | 'bandage' | 'loot' | 'grab' | 'hold' | 'held' | 'draw' | 'reload' | 'wave';
+export type ActKind = 'none' | 'cut' | 'thrust' | 'mord' | 'kick' | 'recoil' | 'parried' | 'exec' | 'bandage' | 'loot' | 'grab' | 'hold' | 'held' | 'draw' | 'reload' | 'wave' | 'drink';
 export type Phase = 'wind' | 'strike' | 'recover';
 
 /** Repouso: ponta para a frente e para baixo, fora da linha central (só a guarda ativa cobre o corpo). */
@@ -140,7 +140,7 @@ function bowAimPose(o: SwordPose, pitch: number, twist = 0, xbow = false, staff 
 }
 /** Mira vertical do arco (rad) a partir do InputFrame: com o arco, o pitch já vem em radianos. */
 export const bowPitch = (input: InputFrame) => clamp(input.pitch, -1.1, 1.2);
-const ACT_IDX: Record<ActKind, number> = { none: 0, cut: 1, thrust: 2, mord: 3, kick: 4, recoil: 5, parried: 6, exec: 7, bandage: 8, loot: 9, grab: 10, hold: 11, held: 12, draw: 13, reload: 14, wave: 15 };
+const ACT_IDX: Record<ActKind, number> = { none: 0, cut: 1, thrust: 2, mord: 3, kick: 4, recoil: 5, parried: 6, exec: 7, bandage: 8, loot: 9, grab: 10, hold: 11, held: 12, draw: 13, reload: 14, wave: 15, drink: 16 };
 const CUT_IDX: Record<CutDir, number> = { hr: 0, hl: 1, mr: 2, ml: 3, lr: 4, ll: 5, v: 6 };
 
 export class Combat {
@@ -292,6 +292,7 @@ export class Combat {
     if (this.act === 'hold' || this.act === 'held') this.releaseHold();
     if (this.act === 'exec') this.finishExec();
     if (this.act === 'bandage') this.k.host.emit({ type: 'bandage', knight: this.k.id, done: false });
+    if (this.act === 'drink') this.k.host.emit({ type: 'drink', knight: this.k.id, phase: 'cut' });
     if (this.act === 'reload') { this.k.host.emit({ type: 'reload', knight: this.k.id, done: false }); this.crouch = 0; }
     if (this.act === 'wave') this.crouch = 0;
     if (this.act === 'loot') { this.end(); this.crouch = 0; this.k.host.cancelLoot?.(this.k); }
@@ -434,6 +435,12 @@ export class Combat {
       this.start('bandage', 'recover', BANDAGE.dur);
       k.host.emit({ type: 'bandage', knight: k.id, done: false });
     }
+    // elixir: bebe em ELIXIR.drinkSec, andando devagar; não com o vigor do outro ainda ativo nem com tudo cheio
+    if (pressed & BTN.DRINK && this.act === 'none' && k.mount < 0 && k.eq.elixirs > 0) {
+      if (k.vigor > 0) k.host.emit({ type: 'drink', knight: k.id, phase: 'vigor' });
+      else if (k.stamina >= ELIXIR.minStamina && k.hp >= ELIXIR.minHp) k.host.emit({ type: 'drink', knight: k.id, phase: 'full' });
+      else { this.start('drink', 'recover', ELIXIR.drinkSec); k.host.emit({ type: 'drink', knight: k.id, phase: 'start' }); }
+    }
     // troca de empunhadura (parado)
     if (pressed & BTN.GRIP && this.act === 'none' && wt && w!.type !== 'dagger' && !wt.head) {
       this.grip = this.grip === 'normal' ? (wt.hands > 1 ? 'half' : 'mordschlag') : this.grip === 'half' ? 'mordschlag' : 'normal';
@@ -473,12 +480,12 @@ export class Combat {
     }
     // chute: nunca na sela (Q na fila e E no mesmo instante montava chutando)
     if (this.buf & BTN.KICK && k.mount >= 0) this.buf &= ~BTN.KICK;
-    if (this.buf & BTN.KICK && (this.act === 'none' || (this.phase === 'recover' && (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord' || this.act === 'kick' || this.act === 'bandage' || this.act === 'loot')))) {
+    if (this.buf & BTN.KICK && (this.act === 'none' || (this.phase === 'recover' && (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord' || this.act === 'kick' || this.act === 'bandage' || this.act === 'drink' || this.act === 'loot')))) {
       this.buf = 0; this.bufT = 0;
       if (this.cost(16)) {
         // chute saindo do saque ou da bandagem: larga o que fazia direito (senão o saque ficava pendurado, nunca mais
         // se saqueava, e o corpo ficava agachado)
-        if (this.act === 'loot' || this.act === 'bandage') this.interrupt();
+        if (this.act === 'loot' || this.act === 'bandage' || this.act === 'drink') this.interrupt();
         this.start('kick', 'strike', 0.66 + k.weight * 0.08); this.kickHit = false; this.kick = 0;
       }
     }
@@ -522,6 +529,7 @@ export class Combat {
     this.grabOpened = this.act !== 'none';
     if (this.act === 'exec') this.finishExec();
     if (this.act === 'bandage') k.host.emit({ type: 'bandage', knight: k.id, done: false });
+    if (this.act === 'drink') k.host.emit({ type: 'drink', knight: k.id, phase: 'cut' });
     if (this.act === 'loot') k.host.cancelLoot?.(k);
     if (this.act === 'reload') k.host.emit({ type: 'reload', knight: k.id, done: false });
     if (this.act === 'grab') this.grabAmt = 0;
@@ -1030,6 +1038,26 @@ export class Combat {
           this.end();
         }
         break;
+      case 'drink': {
+        // a arma baixa como na bandagem; a mão esquerda leva o frasco à boca e a cabeça vai um pouco para trás
+        lerpSword(tgt, this.from, BANDAGE_POSE, smoothstep(0, 0.25, u));
+        if (u > 0.8) lerpSword(tgt, BANDAGE_POSE, this.baseGuard(input), smoothstep(0.8, 1, u));
+        const sip = smoothstep(0.3, 0.45, u) * (1 - smoothstep(0.72, 0.85, u));
+        grab = smoothstep(0.05, 0.3, u) * (1 - smoothstep(0.8, 0.95, u));
+        vSet(this.grabL, 0.13, 1.5 + 0.08 * sip, 0.3 - 0.04 * sip);
+        pitch = -9 * sip;
+        chase = 12;
+        if (u >= 1) {
+          k.eq.elixirs--;
+          k.stamina = Math.max(k.stamina, ELIXIR.stamina); k.staminaDelay = 0;
+          k.balance = Math.min(100, k.balance + ELIXIR.balance);
+          k.vigor = ELIXIR.vigorSec;
+          k.healLeft += ELIXIR.heal;
+          k.host.emit({ type: 'drink', knight: k.id, phase: 'done' });
+          this.end();
+        }
+        break;
+      }
       case 'exec': {
         const e = this.exec!;
         execTarget(e, this.execPoint);

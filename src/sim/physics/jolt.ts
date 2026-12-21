@@ -30,6 +30,9 @@ export const L_LIMB = 5; // pernas de cavaleiro em pé: animadas, não tocam o e
 const NUM_LAYERS = 6;
 
 export interface RayHit { fraction: number; bodyId: number; point: V3 }
+/** Raio reutilizável (sem alocar por consulta): origem, direção (com o comprimento) e o resultado. */
+export interface RayQ { ox: number; oy: number; oz: number; dx: number; dy: number; dz: number; f: number; body: number }
+export const newRayQ = (): RayQ => ({ ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0, f: -1, body: -1 });
 
 /** Mundo físico. Um por partida. Envolve o JoltInterface e oferece utilitários sem alocar no heap WASM a cada chamada. */
 export class PhysicsWorld {
@@ -50,6 +53,14 @@ export class PhysicsWorld {
   readonly shapeFilter: JoltNS.ShapeFilter;
   /** Mapa id do corpo -> dono (para identificar acertos de raycast). */
   readonly owners = new Map<number, { kind: string; id: number; part: number }>();
+  /** Caixas estáticas do mapa: id do corpo -> índice em world.statics (escalar só vale nelas: terreno e troncos não). */
+  readonly staticBoxes = new Map<number, number>();
+  // consulta de cápsula contra o estático (cabe aqui?)
+  private fitSettings: JoltNS.CollideShapeSettings;
+  private fitCollector: JoltNS.CollideShapeAnyHitCollisionCollector;
+  private fitMat: JoltNS.RMat44;
+  private fitScale: JoltNS.Vec3;
+  private fitBase: JoltNS.RVec3;
 
   constructor() {
     const Jm = jolt();
@@ -111,6 +122,11 @@ export class PhysicsWorld {
     this.objFilterChar = new Jm.DefaultObjectLayerFilter(olp, L_CHAR);
     this.bodyFilter = new Jm.BodyFilter();
     this.shapeFilter = new Jm.ShapeFilter();
+    this.fitSettings = new Jm.CollideShapeSettings();
+    this.fitCollector = new Jm.CollideShapeAnyHitCollisionCollector();
+    this.fitMat = new Jm.RMat44();
+    this.fitScale = new Jm.Vec3(1, 1, 1);
+    this.fitBase = new Jm.RVec3(0, 0, 0);
   }
 
   step(dt = DT) {
@@ -197,6 +213,27 @@ export class PhysicsWorld {
     return f;
   }
 
+  /** Raio contra o estático com o resultado no próprio objeto (f = fração ou -1, body = id do corpo). */
+  castStatic(r: RayQ): boolean {
+    this.ray.mOrigin.Set(r.ox, r.oy, r.oz);
+    this.ray.mDirection.Set(r.dx, r.dy, r.dz);
+    this.rayCollector.Reset();
+    this.system.GetNarrowPhaseQuery().CastRay(this.ray, this.raySettings, this.rayCollector, this.bpFilterStatic, this.objFilterStatic, this.bodyFilter, this.shapeFilter);
+    if (!this.rayCollector.HadHit()) { r.f = -1; r.body = -1; return false; }
+    r.f = this.rayCollector.mHit.mFraction;
+    r.body = this.rayCollector.mHit.mBodyID.GetIndexAndSequenceNumber();
+    return true;
+  }
+
+  /** A forma (centro de massa em p, sem giro) cabe ali sem tocar o estático? */
+  fitsStatic(shape: JoltNS.Shape, p: V3): boolean {
+    const com = shape.GetCenterOfMass();
+    const m = this.fitMat.sTranslation(this.rvec(p.x + com.GetX(), p.y + com.GetY(), p.z + com.GetZ()));
+    this.fitCollector.Reset();
+    this.system.GetNarrowPhaseQuery().CollideShape(shape, this.fitScale, m, this.fitSettings, this.fitBase, this.fitCollector, this.bpFilterStatic, this.objFilterStatic, this.bodyFilter, this.shapeFilter);
+    return !this.fitCollector.HadHit();
+  }
+
   /** Altura do chão sob (x,z), procurando de cima para baixo. */
   groundHeight(x: number, z: number, fromY = 200, fallback = 0): number {
     const f = this.rayStatic({ x, y: fromY, z }, { x: 0, y: -(fromY + 50), z: 0 });
@@ -208,7 +245,7 @@ export class PhysicsWorld {
     // o que esta partida criou com `new` (o heap WASM tem tamanho fixo e é o mesmo de uma partida para a outra:
     // sem isto cada partida deixava ~0,7 MB e uma sessão longa acabava em "Aborted(OOM)")
     for (const o of [this.tv, this.tv2, this.tr, this.tq, this.ray, this.raySettings, this.rayCollector, this.bpFilterStatic, this.objFilterStatic,
-      this.bpFilterChar, this.objFilterChar, this.bodyFilter, this.shapeFilter]) Jm.destroy(o);
+      this.bpFilterChar, this.objFilterChar, this.bodyFilter, this.shapeFilter, this.fitSettings, this.fitCollector, this.fitMat, this.fitScale, this.fitBase]) Jm.destroy(o);
     for (const sh of this.cylCache.values()) sh.Release();
     this.cylCache.clear();
     this.groupFilter.Release();

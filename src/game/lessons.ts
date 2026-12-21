@@ -27,6 +27,8 @@ export interface LessonDef {
   /** teclas que a lição usa (HUD) */
   keys: string;
   need: number;
+  /** mostra a distância até o boneco no painel (lição de alcance curto) */
+  showDist?: boolean;
   /** lição em passos: objetivo e teclas de cada passo (índice = quantos já contaram) */
   goals?: string[];
   stepKeys?: string[];
@@ -154,7 +156,7 @@ export const LESSONS: LessonDef[] = [
     tip: (e, c) => e.type === 'clash' && e.blocker === c.foe.id ? 'A guarda dele pega o golpe. Chute primeiro (Q).' : null,
   },
   {
-    id: 'mordschlag', title: 'Mordschlag', goal: 'Segure F duas vezes (meio segundo cada) e a espada vira pela lâmina. Acerte 2 golpes de guarda e pomo na cabeça.', keys: 'segure F, segure F de novo, depois esquerdo mirando alto', need: 2,
+    id: 'mordschlag', title: 'Mordschlag', goal: 'Segure F duas vezes (meio segundo cada) e a espada vira pela lâmina. Chegue a uns 1,5 m dele (é arma curta: a 2,5 m não alcança) e acerte 2 golpes de guarda e pomo na cabeça.', keys: 'segure F, segure F de novo, chegue perto, esquerdo mirando alto', showDist: true, need: 2,
     loadout: 'duelist', foe: 'fullplate', dist: 2.0, drive: stander(false),
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region === 'head' && c.me.combat.grip === 'mordschlag',
     tip: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region !== 'head' ? 'Pegou, mas não na cabeça. Mire mais alto.'
@@ -238,6 +240,8 @@ export class LessonRun {
     c.mem.wind = wind ? 1 : 0;
     for (const e of events) {
       c.step = this.count;
+      // o aviso antigo não fica na tela depois de um acerto novo: qualquer lance de combate novo o apaga (a dica nova, se houver, entra abaixo)
+      if (this.tip && (e.type === 'hit' || e.type === 'parry' || e.type === 'clash' || e.type === 'kick' || e.type === 'grapple' || e.type === 'grab' || e.type === 'execution' || e.type === 'bandage')) this.tip = null;
       if (!this.done && this.def.counts(e, c)) { this.score(); continue; }
       const tip = !this.done && this.def.tip ? this.def.tip(e, c) : null;
       if (tip) { this.tip = tip; this.tipAt = c.t; }

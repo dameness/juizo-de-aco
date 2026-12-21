@@ -385,6 +385,8 @@ export class HitSystem {
     const bl = this.blades[a.id];
     const c = a.combat;
     if (!bl.ok || !c.striking || bl.maxSpd < 4 || c.hitVictims.has(HORSE_ID0 + h.id)) return;
+    // o cavalo de um aliado não é alvo (como a flecha, que passa por ele)
+    if (h.rider >= 0 && this.host.knights[h.rider]?.isAlly(a)) return;
     const dx = h.pos.x - a.pos.x, dz = h.pos.z - a.pos.z;
     if (dx * dx + dz * dz > 4.5 * 4.5) return;
     const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
@@ -515,11 +517,13 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   v.hurtT = v.host.time;
   v.hp -= res.damage;
   v.wounds[REGIONS.indexOf(region)] += res.damage;
-  // golpe que fere interrompe a bandagem
+  // golpe que fere interrompe a bandagem e o elixir
   const va = v.combat.act;
   // golpe que encosta no armado do agarrão o corta (mesmo resvalando na placa)
-  if ((res.damage > 2 && (va === 'bandage' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
+  if ((res.damage > 2 && (va === 'bandage' || va === 'drink' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
   v.bleed = Math.min(DMG.bleed.max * 2, v.bleed + res.bleed);
+  // escalando, qualquer golpe que pega derruba (pendurado não se defende)
+  if (v.state === 'climb' && !v.dead) v.fall(0.3);
   // empurrão físico no osso
   if (v.rag && res.impulse > 0) {
     _imp.x = dir.x * res.impulse; _imp.y = dir.y * res.impulse * 0.5; _imp.z = dir.z * res.impulse;
@@ -552,7 +556,7 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   if (!ranged && (res.deflected || (kind === 'thrust' && res.layer === 'plate' && !res.gap && res.damage < 4))) ac.recoil(DMG.deflect.recoil);
   if (!ranged) ac.hitstop = Math.max(ac.hitstop, res.sever ? 0.14 : clamp(0.035 + res.damage * 0.0025, 0.035, 0.12));
   // desarme, decepar, morte
-  if (res.disarm && !res.sever) v.dropWeapon(dir);
+  if (res.disarm && !res.sever) v.dropWeapon(dir, a.id);
   if (v.training) v.hp = Math.max(1, v.hp);
   else {
     if (res.sever && !v.dead) v.sever(bone, a.id, dir, pos, speed);

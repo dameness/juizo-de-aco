@@ -4,6 +4,8 @@ import { Sim } from '../sim/sim.ts';
 import { BTN, neutralInput, type InputFrame } from '../sim/input.ts';
 import { courtyardWorld, sandboxWorld, tiltyardWorld } from '../sim/world/arenas.ts';
 import { RiderBot } from '../sim/ai/rider.ts';
+import { TeamRider, nearestEnemyDist, type Field } from '../sim/ai/cavalry.ts';
+import { B } from '../sim/skeleton.ts';
 import { valleyWorld } from '../sim/world/valley.ts';
 import { LOADOUTS } from '../sim/data.ts';
 import { DIFFICULTIES, DuelBot, type Difficulty } from '../sim/ai/duelist.ts';
@@ -97,9 +99,22 @@ export function saddleLoadout(lo: string): string {
   return !w || w === 'dagger' || w === 'bow' || w === 'crossbow' || w === 'staff' ? 'duelist' : lo;
 }
 
+/** Distância de início do duelo (m) para quem luta de longe (arco, besta, cajado): 13 m; as outras classes ficam no ponto do mapa.
+ *  Antes o arqueiro nascia a 4–6 m e morria antes do segundo tiro. */
+export const RANGED_DUEL_DIST = 13;
+export function isRangedLoadout(lo: string): boolean {
+  const w = LOADOUTS[lo]?.weapon;
+  return w === 'bow' || w === 'crossbow' || w === 'staff';
+}
+
 export const DIFFICULTY_ORDER: Difficulty[] = ['escudeiro', 'cavaleiro', 'campeao', 'carrasco'];
 
 const BOT_NAMES = ['Sir Aldric', 'Dom Ermengol', 'Sir Godric', 'Dom Vasco', 'Sir Ulfric', 'Dom Rodrigo', 'Sir Bertrand', 'Dom Fernão'];
+/** Batalha em times: a esplanada ao sul do castelo (centro e meias-medidas, m); a cavalaria não sai dela. */
+export const TEAM_FIELD: Field = { cx: VALLEY.castle.x, cz: VALLEY.castle.z - 42, hx: 40, hz: 24 };
+/** Times: o cavalo mais perto de cada humano fica esperando por ele até este tempo (s); depois um bot pode pegar. */
+const HORSE_HOLD = 12;
+
 /** Nomes do battle royale (15 bots + você). */
 const BR_NAMES = [...BOT_NAMES, 'Sir Osric', 'Dom Gonçalo', 'Sir Hugo', 'Dom Afonso', 'Sir Wulfstan', 'Dom Mendo', 'Sir Tancredo', 'Dom Sancho', 'Sir Roland'];
 
@@ -120,6 +135,10 @@ export class Match {
   readonly pending: SimEvent[] = [];
   /** bots montados (duelo a cavalo), por id */
   private readonly riders: (RiderBot | null)[] = [];
+  /** times: cavalaria (bot que pegou um cavalo), por id */
+  private readonly cav: (TeamRider | null)[] = [];
+  /** times: cavalo guardado para um humano até este tempo da sim (s) */
+  private readonly horseHold: number[] = [];
   readonly stats: KnightStats[] = [];
   result: MatchResult | null = null;
   /** treino guiado em curso */
@@ -211,7 +230,7 @@ export class Match {
       }
       if (sim.lod) sim.lod.focus = this.player ? [this.player.id] : [];
     } else if (cfg.mode === 'lesson') {
-      // treino guiado: os dois no meio do pátio, a `dist` m; ninguém morre de golpe (só a execução mata)
+      // treino guiado: os dois no meio do pátio, a `dist` m; golpe não mata (vida mínima 1) e o sangramento é limitado a 2,5 (nunca "sangrando muito"); só a execução mata
       const def = lessonById(cfg.lesson ?? '') ?? lessonById('guarda')!;
       const h = def.dist / 2;
       const me = sim.addKnight({ x: 0, y: 0, z: -h }, 0, lo(def.loadout), 'Você');
@@ -263,10 +282,20 @@ export class Match {
       // treino na liça: o boneco à sua frente, perto o bastante para se ver da sela (no outro lado da liça, a 88 m,
       // sumia na névoa), com a sua classe se ela luta a cavalo
       const tilt = cfg.mode === 'sandbox' && !!cfg.mounted && !near;
-      const p0 = sp[0].pos, f0 = { x: DM.sin(sp[0].yaw), z: DM.cos(sp[0].yaw) };
+      let p0 = sp[0].pos;
+      let p1 = sp[1].pos;
+      // classe de distância (a sua ou a do adversário): afasta os dois ao longo do eixo do duelo, simétricos em torno do meio
+      const champ0 = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
+      if (cfg.mode === 'duel' && !near && !tilt && (isRangedLoadout(lo(cfg.loadout)) || isRangedLoadout(lo(champ0?.loadout ?? cfg.foe)))) {
+        const dx = p1.x - p0.x, dz = p1.z - p0.z, len = DM.hypot(dx, dz) || 1, h = RANGED_DUEL_DIST / 2;
+        const mx = (p0.x + p1.x) / 2, mz = (p0.z + p1.z) / 2, my = (p0.y + p1.y) / 2;
+        p0 = { x: mx - (dx / len) * h, y: my, z: mz - (dz / len) * h };
+        p1 = { x: mx + (dx / len) * h, y: my, z: mz + (dz / len) * h };
+      }
+      const f0 = { x: DM.sin(sp[0].yaw), z: DM.cos(sp[0].yaw) };
       this.player = sim.addKnight(near ? { x: nc.x, y: oy, z: nc.z - 0.8 } : p0, near ? 0 : sp[0].yaw, lo(tilt ? saddleLoadout(cfg.loadout) : cfg.loadout), 'Você');
       const champ = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
-      const fp = near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : tilt ? { x: p0.x + f0.x * TILT_DUMMY_DIST, y: p0.y, z: p0.z + f0.z * TILT_DUMMY_DIST } : sp[1].pos;
+      const fp = near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : tilt ? { x: p0.x + f0.x * TILT_DUMMY_DIST, y: p0.y, z: p0.z + f0.z * TILT_DUMMY_DIST } : p1;
       const foe = sim.addKnight(fp, near ? Math.PI : tilt ? sp[0].yaw + Math.PI : sp[1].yaw, lo(champ?.loadout ?? cfg.foe),
         champ ? championName(champ) : cfg.mode === 'duel' ? botName : 'Boneco');
       if (champ) this.bots[foe.id] = new DuelBot(foe, championDiff(champ), cfg.seed * 2 + 2, champ.style);
@@ -298,9 +327,41 @@ export class Match {
   }
 
   /** IA montada com a habilidade e o tempo de reação da dificuldade (os mesmos do bot a pé). */
-  private riderFor(k: Knight, diff: Difficulty): RiderBot {
+  private riderFor(k: Knight, diff: Difficulty, f?: Field): RiderBot {
     const d = DIFFICULTIES[diff] ?? DIFFICULTIES.cavaleiro;
-    return new RiderBot(k, this.cfg.seed * 3 + k.id, DIFF_SKILL[diff] ?? 0.6, 50, 24, d.reaction, d.pace ?? 1, d.error);
+    return f ? new RiderBot(k, this.cfg.seed * 3 + k.id, DIFF_SKILL[diff] ?? 0.6, f.hx, f.hz, d.reaction, d.pace ?? 1, d.error, f.cx, f.cz)
+      : new RiderBot(k, this.cfg.seed * 3 + k.id, DIFF_SKILL[diff] ?? 0.6, 50, 24, d.reaction, d.pace ?? 1, d.error);
+  }
+
+  /**
+   * Times: cavalo livre vai para o bot mais perto dele que não esteja lutando (nenhum inimigo perto dele nem a 6 m do
+   * cavalo). No começo são os da linha mais perto dos cavalos de trás; depois, quem perdeu o cavalo ou ficou
+   * sem luta perto de um cavalo solto. Bot que pegou um cavalo vira cavalaria (TeamRider) para o resto da partida.
+   */
+  private teamHorses() {
+    const { sim } = this;
+    if ((sim.tick + 3) % 15 !== 0) return;
+    for (const h of sim.horses) {
+      if (!h.free || (this.horseHold[h.id] ?? 0) > sim.time) continue;
+      let taken = false;
+      for (const c of this.cav) if (c && c.horseId === h.id) { taken = true; break; }
+      if (taken) continue;
+      // depois da largada: cavalo mais perto, inimigo mais longe e vida para isso (senão o último a pé montava ferido e o
+      // fim virava uma liça de minutos)
+      const open = sim.time < 4;
+      let best: Knight | null = null, bd = open ? 15 : 10;
+      for (const k of sim.knights) {
+        const c = this.cav[k.id];
+        if (!this.bots[k.id] || k.dead || k.mount >= 0 || k.state !== 'stand' || k.severed[B.HandR] || (c && (c.horseId >= 0 || c.noMountUntil > sim.time))) continue;
+        if (!open && k.hp < 40) continue;
+        const d = DM.hypot(h.pos.x - k.pos.x, h.pos.z - k.pos.z);
+        if (d >= bd || nearestEnemyDist(sim, k.team, k.pos.x, k.pos.z) < (open ? 10 : 16) || nearestEnemyDist(sim, k.team, h.pos.x, h.pos.z) < 6) continue;
+        bd = d; best = k;
+      }
+      if (!best) continue;
+      const c = (this.cav[best.id] ??= new TeamRider(best, this.riderFor(best, this.cfg.difficulty, TEAM_FIELD), TEAM_FIELD, this.cav));
+      c.claim(h);
+    }
   }
 
   /** Cavalos soltos: no BR, à beira das estradas do vale; nos outros, um ao lado do jogador (times: dois atrás de cada linha). */
@@ -326,6 +387,16 @@ export class Match {
       for (const team of [0, 1]) {
         const z = cz + (team === 0 ? -17 : 17), yaw = team === 0 ? 0 : Math.PI;
         put(C.x - 6, z, yaw); put(C.x + 6, z, yaw);
+      }
+      // o cavalo mais perto de cada humano espera por ele um pouco (senão a cavalaria do time leva os dois)
+      for (const k of sim.knights) {
+        if (this.bots[k.id] || k.team < 0) continue;
+        let bh = -1, bd = 1e9;
+        for (const h of sim.horses) {
+          const d = DM.hypot(h.pos.x - k.pos.x, h.pos.z - k.pos.z);
+          if (d < bd && !(this.horseHold[h.id] > 0)) { bd = d; bh = h.id; }
+        }
+        if (bh >= 0) this.horseHold[bh] = HORSE_HOLD;
       }
     } else if (cfg.mode === 'duel' || cfg.mode === 'sandbox' || cfg.mode === 'explore') {
       // online: perto do assento 0 (o mesmo em todo lugar; `player` muda de um cliente para o outro e o servidor não tem)
@@ -364,10 +435,18 @@ export class Match {
   step(playerFrame: InputFrame | null, override?: (m: Match) => void) {
     const { sim } = this;
     if (this.player && playerFrame) this.inputs[this.player.id] = playerFrame;
+    if (this.cfg.mode === 'team' && sim.horses.length) this.teamHorses();
     for (const k of sim.knights) {
       const brb = this.brBots[k.id];
       if (brb) { brb.think(sim, this.inputs[k.id]); continue; }
       const bot = this.bots[k.id];
+      const cav = this.cav[k.id];
+      if (cav && bot) {
+        // times: montado investe; a pé indo ao cavalo; senão luta a pé como os outros
+        if (k.mount >= 0) cav.thinkMounted(sim, sim.horses[k.mount], this.inputs[k.id]);
+        else if (!cav.thinkToHorse(sim, this.inputs[k.id])) bot.think(this.targetFor(k), this.inputs[k.id]);
+        continue;
+      }
       const rider = this.riders[k.id];
       if (rider && k.mount >= 0) {
         rider.think(sim.horses[k.mount], this.targetFor(k), this.inputs[k.id]);
@@ -520,6 +599,8 @@ export class Match {
 
   private tally(e: SimEvent) {
     const s = this.stats;
+    // times: a cavalaria que acerta da sela continua montada
+    if ((e.type === 'hit' && e.damage > 1) || e.type === 'horseHit') this.cav[e.attacker]?.landed(this.sim.time);
     if (e.type === 'hit' && e.damage > 1) {
       s[e.attacker].hits++; s[e.attacker].damage += e.damage; s[e.victim].taken += e.damage;
       if (e.gap) s[e.attacker].gaps++;

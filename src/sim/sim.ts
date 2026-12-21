@@ -92,7 +92,9 @@ export class Sim {
     this.hits = new HitSystem(this);
     this.arrows = new ArrowSystem(this);
     this.weather = new SimWeather(this.world, this.rng.fork(77));
-    for (const s of this.world.statics) if (!s.noCollide) this.phys.addStaticBox(s.pos, s.half, s.rot);
+    this.world.statics.forEach((s, i) => {
+      if (!s.noCollide) this.phys.staticBoxes.set(this.phys.addStaticBox(s.pos, s.half, s.rot).GetID().GetIndexAndSequenceNumber(), i);
+    });
     if (this.world.terrain) this.phys.addHeightfield(this.world.terrain);
     for (const t of this.world.trees ?? []) {
       const hh = Math.round((t.kind === 2 ? 3 : 2.2) * t.s * 10) / 10, r = Math.round((t.kind === 2 ? 0.22 : 0.18) * t.s * 20) / 20;
@@ -219,6 +221,21 @@ export class Sim {
     applyStrike(this, a, v, bone, region, v3(p.x, p.y, p.z), v3(dir.x, dir.y, dir.z), v3(-dir.x, 0, -dir.z), speed, 'kick', res, false, 'horse');
   }
   finishLoot(k: Knight) { this.br?.finishLoot(k); }
+
+  /**
+   * Escalar/pular para (x,z) não tira ninguém da área de jogo: dentro do retângulo do mapa (pátio, liça) ou do raio
+   * jogável, e nunca mais para dentro do fogo do battle royale do que já está.
+   */
+  climbOk(k: Knight, x: number, z: number): boolean {
+    const w = this.world, a = w.climbArea;
+    if (a) { if (x < a.x0 || x > a.x1 || z < a.z0 || z > a.z1) return false; } else if (x * x + z * z > w.radius * w.radius) return false;
+    const c = this.br?.zone.cur;
+    if (c) {
+      const d2 = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z);
+      if (d2 > c.r * c.r && d2 > (k.pos.x - c.x) * (k.pos.x - c.x) + (k.pos.z - c.z) * (k.pos.z - c.z)) return false;
+    }
+    return true;
+  }
   cancelLoot(k: Knight) { this.br?.cancelLoot(k); }
 
   removeProp(id: number) {

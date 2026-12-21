@@ -6,11 +6,12 @@ import { Gfx, type Backend } from './render/gfx.ts';
 import { Environment } from './render/environment.ts';
 import { WorldView } from './render/worldview.ts';
 import { OrbitCam } from './render/orbit.ts';
-import { ThirdPersonCam } from './render/tpcam.ts';
+import { ThirdPersonCam, onlineHitPunch } from './render/tpcam.ts';
 import { HorsesView } from './render/horseview.ts';
 import { KnightsView } from './render/knight/view.ts';
 import { ArrowsView } from './render/bow.ts';
 import { aimCast, bowAimAt, bowMuzzle, lobHeight, shotBallistics, type AimHit, type Ballistics } from './sim/combat/arrows.ts';
+import { leadAim, leadAim0, leadDepth } from './sim/combat/lead.ts';
 import { PerfTuner } from './render/perf.ts';
 import { PRESETS, savedPreset, choosePreset, startPreset, type PresetName } from './render/presets.ts';
 import { Rain } from './render/rain.ts';
@@ -35,10 +36,11 @@ import { heightAt } from './sim/world/terrain.ts';
 import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
-import { Hud } from './ui/hud.ts';
+import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
+import { CLIMB } from './sim/knight/climb.ts';
 import { B, BONE_COUNT } from './sim/skeleton.ts';
 import { ReplayBuffer, BONE_F } from './render/replay.ts';
 import type { Knight } from './sim/knight/knight.ts';
@@ -55,7 +57,7 @@ import { CHAMPIONS, afterBout, championById, championDiff, currentChampion, newT
 import { TourneyBanner } from './ui/tourneyui.ts';
 import { TeamHud, TEAM_NAMES, markVisible } from './ui/teamhud.ts';
 import { NetClient } from './net/client.ts';
-import { rayPick, zoneOf, aimLabel, strikeKind, swingName, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
+import { rayPick, zoneOf, aimLabel, strikeKind, idleAimLabel, softPick, heightOnBody, bowTrackStep, type AimBody, type BowTrack } from './ui/freecam.ts';
 import { lockPick, lockSwitch } from './ui/target.ts';
 import { wrapAngle } from './sim/math.ts';
 import { NET_PORT, type NetMode } from './net/proto.ts';
@@ -469,6 +471,7 @@ async function boot() {
     near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
     testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
     // liça: boneco de cota de malha e parado (sem guarda), para o golpe a galope entrar e contar
+    ...(shot === 'escalar' ? { map: (params.get('map') === 'valley' ? 'valley' : 'courtyard') as 'valley' | 'courtyard' } : {}),
     ...(mounted || params.has('mounted') || shot === 'cavalo' ? { map: 'tiltyard' as const, mounted: true, testProps: 0,
       ...(shot ? {} : { foe: params.get('foe') ?? 'mail', ai: (params.get('ai') ?? 'idle') as DummyMode | 'bot' }) } : {}),
   });
@@ -749,6 +752,8 @@ async function boot() {
     hud.setRestart(online() ? (net!.closed && volta ? 'Reconectar' : null) : scene === 'duel' && inTourney ? null
       : scene === 'br' ? 'Nova partida' : scene === 'team' ? 'Nova batalha' : scene === 'sandbox' ? 'Recomeçar o treino' : scene === 'lesson' ? 'Recomeçar a lição' : 'Recomeçar o duelo');
 
+    hud.setSkip(scene === 'lesson' && !!match.lesson);
+    hud.setPreset(gfx.preset.name as PresetName);
     input.enabled = false; input.clear();
   };
   const resume = () => {
@@ -785,6 +790,13 @@ async function boot() {
   hud.onRematch = rematch;
   hud.onMenu = () => void toMenu();
   hud.onResume = resume;
+  hud.onPreset = (p) => { menu.setPreset(p); menu.onPreset(p); };
+  hud.onSkip = () => {
+    const L = match.lesson; if (!L || scene !== 'lesson') return;
+    const i = LESSONS.indexOf(L.def);
+    lessonNext = true;
+    if (i >= LESSONS.length - 1) void toMenu(); else void startLesson(LESSONS[i + 1].id);
+  };
   hud.onSens = (v) => menu.setSensitivity(v);
   hud.onVolume = (v) => menu.setVolume(v);
   applySettings(menu.settings);
@@ -922,7 +934,11 @@ async function boot() {
   const BOW_TRACK_MAX = BOW_TAB_RANGE;
   /** liça a cavalo (treino): acertos no boneco e quantos a galope (painel de orientação) */
   let tiltHits = 0, tiltGallop = 0;
-  const slow = (sec: number, scale: number) => { if (online()) return; if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; } };
+  const slow = (sec: number, scale: number) => {
+    // online o tempo não pode parar (a sim anda no passo do servidor): o impacto vira um soco curto do FOV no lugar da pausa
+    if (online()) { punch = Math.max(punch, onlineHitPunch(sec, scale)); return; }
+    if (scale <= slowScale || slowT <= 0) { slowT = Math.max(slowT, sec); slowScale = scale; }
+  };
   const camV = new THREE.Vector3();
   /** Reação aos eventos: tremor, câmera lenta curta, execução em câmera de cinema, raios, sangue, sons. */
   const react = () => {
@@ -1093,6 +1109,8 @@ async function boot() {
     return best;
   };
   let tv: ReturnType<typeof threatView> = null;
+  /** botões do jogador no quadro anterior (borda para o aviso de fôlego) */
+  let lastBtns = 0;
   let xhair: { label: string; on: boolean; reach: boolean } | null = null;
   const aimBodies: AimBody[] = [];
   const aimIds: number[] = [];
@@ -1108,6 +1126,24 @@ async function boot() {
   const DROP_D = [50, 60, 70, 80, 100, 120];
   const ownFlying = (id: number) => { for (const a of match.sim.arrows.list) if (a.owner === id && a.state === 'fly' && a.t < 2.5) return true; return false; };
   const arrowOwner = (id: number) => { for (const a of match.sim.arrows.list) if (a.id === id) return a.owner; return -1; };
+  // dica de antecipação (arco, besta, brasa): quem, o ponto onde mirar (desvio do peito suavizado) e o quanto aparece
+  const leadA = leadAim0(), leadOff = { x: 0, y: 0, z: 0 }, leadP = { x: 0, y: 0, z: 0 };
+  let leadId = -1, leadShow = 0, leadWant = 0;
+  /** Alvo da dica: o seguido com Tab; senão o da mira (sob ela ou rente, como aimCast escolhe); senão o mesmo de antes
+   *  enquanto a mira está perto do ponto previsto (o jogador levou a mira até a marca, longe do corpo). */
+  const pickLead = (p: Knight, ah: AimHit, c: THREE.Vector3, d: THREE.Vector3): Knight | null => {
+    const ks = match.sim.knights;
+    let k: Knight | null = bowTrack >= 0 ? ks[bowTrack] : ah.knight;
+    if (!k && leadId >= 0 && ks[leadId]) {
+      const cx = leadP.x - c.x, cy = leadP.y - c.y, cz = leadP.z - c.z, al = cx * d.x + cy * d.y + cz * d.z;
+      if (al > 1 && al < ah.t + 2) {
+        const ex = cx - d.x * al, ey = cy - d.y * al, ez = cz - d.z * al;
+        if (Math.sqrt(ex * ex + ey * ey + ez * ez) < Math.max(1, al * 0.07)) k = ks[leadId];
+      }
+    }
+    if (!k || k === p || k.dead || p.isAlly(k) || k.distanceTo(p) > 75) return null;
+    return k;
+  };
   /** Tensão usada na balística da mira: a atual tensionando; antes disso, a cheia (a mira de quem vai atirar). */
   const rangedDraw = (k: Knight) => (k.combat.act === 'draw' && k.combat.phase === 'wind' ? k.combat.draw : 1);
   /** Onde o projétil (saindo com yaw/pitch) passa a 50..120 m, projetado na tela em px a partir do centro (até 4 marcas). */
@@ -1134,7 +1170,7 @@ async function boot() {
     return dropOut;
   };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     netFrameSteps = 0;
@@ -1342,25 +1378,44 @@ async function boot() {
     const freeAimOn = input.freeCam && !input.freeLook && m.lockTarget < 0 && !!p && !p.dead && !cine.active && !useOrbit() && camK === p;
     xhair = null;
     xhDrop = null; xhShake = 0;
+    leadWant = 0;
+    if (!freeAimOn || !p!.combat.ranged) leadId = -1;
     input.aim = null;
     if (!freeAimOn) softId = -1;
     if (freeAimOn && p!.combat.ranged) {
       // arco: a flecha sai na direção do ponto do centro da tela (a queda fica por conta de quem mira)
-      gfx.camera.getWorldDirection(aimDir);
+      aimDir.copy(tp.aimDir); // sem o giro do tremor
       const c = gfx.camera.position;
       // raio da câmera pelo centro da tela contra os ossos, cavalos e o mundo (o mesmo que a flecha acerta);
       // a flecha sai do arco em direção a esse ponto, a qualquer distância (perto a câmera sobre o ombro diverge muito)
       const ah = aimCast(sim, p!, c, aimDir, 140, aimHit);
-      const dist = ah.t;
+      let dist = ah.t;
+      // antecipação: onde o projétil encontra o alvo andando (a galope também: o projétil não herda o movimento de quem
+      // atira); mirando na marca, a flecha converge na profundidade dela
+      const lt = pickLead(p!, ah, c, aimDir);
+      if (lt) {
+        leadAim(p!, lt, rangedDraw(p!), leadA);
+        const ch = lt.body.pos[B.Chest];
+        const ox = leadA.x - ch.x, oy = leadA.y - ch.y, oz = leadA.z - ch.z;
+        if (lt.id !== leadId) { leadOff.x = ox; leadOff.y = oy; leadOff.z = oz; leadId = lt.id; leadShow = 0; }
+        else { const kk = 1 - Math.exp(-dt * 14); leadOff.x += (ox - leadOff.x) * kk; leadOff.y += (oy - leadOff.y) * kk; leadOff.z += (oz - leadOff.z) * kk; }
+        leadP.x = ch.x + leadOff.x; leadP.y = ch.y + leadOff.y; leadP.z = ch.z + leadOff.z;
+        dist = leadDepth(c.x, c.y, c.z, aimDir.x, aimDir.y, aimDir.z, leadP, ah.t);
+        // só tensionando, e só quando antecipar faz diferença (mais de ~30 cm fora do peito)
+        const drawing = p!.combat.act === 'draw' && p!.combat.phase === 'wind';
+        if (menu.settings.lead !== 'off' && drawing && !leadA.far) leadWant = Math.min(1, Math.max(0, (leadA.off - 0.3) / 0.35));
+      } else leadId = -1;
       // a queda é compensada até o zero da arma (a flecha passa no ponto da mira); mais longe, a régua mostra quanto cai
       bowAimAt(p!, c.x + aimDir.x * dist, c.y + aimDir.y * dist, c.z + aimDir.z * dist, bowAng, rangedDraw(p!));
       const { yaw, pitch } = bowAng;
       input.aim = { yaw, pitch, zone: null, face: yaw, bow: true };
       const on = ah.onTarget;
+      // o rótulo mede de quem atira (não da câmera, que fica ~2,5 m atrás): entre os centros se mira um cavaleiro, senão até o ponto
+      const hdist = ah.knight ? p!.distanceTo(ah.knight) : Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z);
       const dr = p!.combat.act === 'draw' && p!.combat.phase === 'wind' ? p!.combat.draw : -1;
       // cajado: a brasa se desfaz no fim do alcance; mirando alguém mais longe, a mira avisa
       const far = p!.combat.staff && on && Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z) > SPELL.ember.speed * SPELL.ember.life + 1;
-      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(dist)} m: longe demais` : `${Math.round(dist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
+      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(hdist)} m: longe demais` : `${Math.round(hdist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
       if (dr >= 0) {
         xhShake = p!.combat.aimShake();
         if (dist > 30) xhDrop = dropLadder(p!, bowAng.yaw, bowAng.pitch, rangedDraw(p!));
@@ -1375,7 +1430,7 @@ async function boot() {
         aimBodies.push({ x: pe.x, z: pe.z, pelvisY: pe.y, headY: he.y });
         aimIds.push(o.id);
       }
-      gfx.camera.getWorldDirection(aimDir);
+      aimDir.copy(tp.aimDir); // sem o giro do tremor
       const c = gfx.camera.position;
       let hit = aimBodies.length ? rayPick(c.x, c.y, c.z, aimDir.x, aimDir.y, aimDir.z, aimBodies) : null;
       // atrás de parede, prop ou morro não conta como na mira
@@ -1403,7 +1458,7 @@ async function boot() {
         softId = -1;
         input.aim = { yaw: face, pitch: input.pitch, zone: null, face };
         const pt = input.pitch;
-        xhair = { label: swingName(pt, kind), on: false, reach: false };
+        xhair = { label: idleAimLabel(pt, kind, aimBodies.length, scene === 'sandbox'), on: false, reach: false };
       }
     }
 
@@ -1423,6 +1478,10 @@ async function boot() {
       const humanFoe = !!m.cfg.seats && !!m.foe && m.seatKnights.includes(m.foe);
       const diff = m.cfg.mode !== 'duel' || humanFoe ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
       hud.update(dt, camK, scene === 'br' || scene === 'team' ? brFoe(camK) : m.foe, diff);
+      // tecla recusada por falta de fôlego: aviso e a barra pisca (antes o clique sumia sem resposta)
+      const pb = p && !p.dead ? m.inputs[p.id]?.buttons ?? 0 : 0;
+      if (p && !p.dead && staminaRefused(pb & ~lastBtns, p.stamina, p.canAct() && p.combat.act === 'none', p.mount >= 0)) hud.tired(t);
+      lastBtns = pb;
       let shown = false, lx = 0, ly = 0;
       const markId = m.lockTarget >= 0 ? m.lockTarget : bowTrack;
       if (markId >= 0 && !cine.active) {
@@ -1449,8 +1508,17 @@ async function boot() {
         if (c) { proj.copy(c).project(gfx.camera); if (proj.z < 1) { sx = (proj.x * 0.5 + 0.5) * window.innerWidth; sy = (-proj.y * 0.5 + 0.5) * window.innerHeight; } }
       }
       hud.softAt(sx, sy);
+      // marca de antecipação: aparece e some devagar (não pisca com o alvo parando e andando)
+      leadShow += ((hudOk && xhair && !xhLock ? leadWant : 0) - leadShow) * (1 - Math.exp(-dt * (leadWant > leadShow ? 7 : 12)));
+      let lmx: number | null = null, lmy = 0;
+      if (leadShow > 0.04 && leadId >= 0) {
+        proj.set(leadP.x, leadP.y, leadP.z).project(gfx.camera);
+        if (proj.z < 1) { lmx = (proj.x * 0.5 + 0.5) * window.innerWidth; lmy = (-proj.y * 0.5 + 0.5) * window.innerHeight; }
+      }
+      hud.leadAt(lmx, lmy, leadShow, lmx !== null && Math.hypot(lmx - window.innerWidth / 2, lmy - window.innerHeight / 2) < 7);
       hud.xhStamina(hudOk && xhair ? p!.stamina / 100 : null);
       tv = threatView(p);
+      if (tv && net && online()) tv.eta = threatLead(tv.eta, net.delayMs);
       hud.threat(tv, menu.settings.warn);
       const dirOn = input.picking() && !!p && !p.dead && p.state === 'stand' && !cine.active && !hud.endVisible && !brhud.resultVisible;
       hud.stance(dirOn ? input.stance : null, tv, shown ? lx : undefined, shown ? ly : undefined);
@@ -1474,6 +1542,8 @@ async function boot() {
     // painel de teclas: o que o jogador pode fazer agora
     const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled && !invPanel.visible;
     keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible && (!p || sim.interactChoice(p) !== 'horse') ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && sim.interactChoice(p) === 'horse', ride: rideHint(sim, p), inv: scene === 'br' } : null);
+    // olhando para um obstáculo baixo: o Espaço escala (a sim decide; aqui só a dica abaixo da mira)
+    hud.climbPrompt(khOn && p!.climbHint ? (p!.climbHint === 2 ? 'Pular por cima' : 'Escalar') : null, !!p && p.stamina < CLIMB.minStamina);
 
     // fim da partida
     if (m.result && endAt < 0) {
@@ -1526,7 +1596,7 @@ async function boot() {
     if (m.lesson) {
       const L = m.lesson, i = LESSONS.indexOf(L.def), last = i === LESSONS.length - 1;
       const wait = L.done ? L.t - L.doneAt : 0;
-      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1);
+      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1, p ? L.foe.distanceTo(p) : -1);
       if (L.done && scene === 'lesson' && !shot) menu.lessonDone(L.def.id);
       if (scene === 'lesson' && L.done && !lessonNext && !shot && wait > (last ? 6 : 3.5)) {
         lessonNext = true;
@@ -1572,7 +1642,7 @@ async function boot() {
     stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
       // CPU do quadro (sim + preparar o desenho) contra o tempo do quadro: se a CPU usa pouco do quadro, quem segura é a placa
-      'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
+      'câmera lenta': loop.realtime < 0.97 ? `${Math.round(loop.realtime * 100)}% da velocidade real` : 'não', 'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
       ...(p ? {
         estado: `${p.state} st ${p.stamina.toFixed(0)} eq ${p.balance.toFixed(0)} hp ${p.hp.toFixed(0)}`,
         golpe: `${p.combat.act}/${p.combat.phase} ${p.combat.grip}${p.combat.guard ? ' guarda' : ''}`,
@@ -1697,6 +1767,23 @@ async function boot() {
       }
     }
   }
+  /**
+   * Prints de luta com piloto automático: a câmera do ombro olha para o adversário mais perto, como o jogador miraria
+   * (o mouse não mexe no piloto; antes ela ficava no rumo do começo e o próprio corpo tapava o outro). O centro da
+   * tela passa pelo outro: o rumo sai da posição da câmera (ombro 0,88 m, 3,5 m atrás, a câmera de luta).
+   */
+  const shotFaceFoe = () => {
+    if (!player || params.get('cam') === 'orbit') return;
+    let f: Knight | null = null, bd = 1e9;
+    for (const k of match.sim.knights) if (k !== player && !k.dead && !player.isAlly(k)) { const d = k.distanceTo(player); if (d < bd) { bd = d; f = k; } }
+    if (!f) { input.yaw = player.yaw; return; }
+    let y = Math.atan2(f.pos.x - player.pos.x, f.pos.z - player.pos.z);
+    for (let i = 0; i < 3; i++) {
+      const cx = player.pos.x - Math.cos(y) * 0.88 - Math.sin(y) * 3.5, cz = player.pos.z + Math.sin(y) * 0.88 - Math.cos(y) * 3.5;
+      y = Math.atan2(f.pos.x - cx, f.pos.z - cz);
+    }
+    input.yaw = y; input.pitch = 0;
+  };
   if (shot === 'duelo' && player) {
     // duelo bot × bot visto do ombro do "jogador": para no primeiro golpe que entra depois de `min` s
     match.autopilot('campeao');
@@ -1719,6 +1806,7 @@ async function boot() {
       if (hit) { for (let j = 0; j < 2; j++) { match.step(null); fx.update(1 / 60); } match.pending.length = 0; break; }
     }
     fxFrozen = true;
+    shotFaceFoe();
     if (params.get('cam') === 'orbit') {
       // de perto, em volta do "jogador" (oy relativo ao rumo dele)
       const c = player.body.pos[B.Chest];
@@ -1743,6 +1831,7 @@ async function boot() {
       if (hit) break;
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if ((shot === 'aviso' || shot === 'aparo') && player) {
     // aviso do golpe (o anel fechando no meio da janela do parry) ou o instante de um aparo perfeito do "jogador"
@@ -1763,6 +1852,7 @@ async function boot() {
       if (done) { if (shot === 'aparo') for (let j = 0; j < 2; j++) { match.step(null); fx.onEvents(match.pending); fx.update(1 / 60); match.pending.length = 0; } break; }
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if ((shot === 'agarrao' || shot === 'derrubada') && player) {
     // agarrão: o "jogador" anda até o outro e agarra com C; congela segurando ou um instante depois da derrubada
@@ -1782,6 +1872,7 @@ async function boot() {
       if (after >= 0 && after-- <= 0) break;
     }
     fxFrozen = true;
+    shotFaceFoe();
   }
   if (shot === 'treino' && player && match.lesson) {
     // treino guiado: o painel da lição e o golpe do boneco chegando (anel do aviso)
@@ -1839,7 +1930,7 @@ async function boot() {
       player.teleport(c.reach.x, views.ground(c.reach.x, c.reach.z) + 0.1, c.reach.z);
       for (let i = 0; i < 30; i++) { match.step(null); match.pending.length = 0; }
       c.items = [own(makeArmor('cuirass')), own(makeWeapon('longsword', 'fine')), own(makeWeapon('axe', 'rusty')), own({ kind: 'arrows', uid: 0, n: 12 }),
-        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow'))];
+        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow')), own({ kind: 'elixir', uid: 0 })];
       c.version++;
       const fx0 = Math.sin(player.yaw), fz0 = Math.cos(player.yaw);
       const drop = (it: Item, f: number, r: number) => {
@@ -1847,7 +1938,7 @@ async function boot() {
         br.ground.push({ uid: it.uid, item: it, pos: { x, y: views.ground(x, z), z }, yaw: f * 3 + r, born: sim.time });
       };
       drop(own(makeArmor('bascinet')), 0.9, 0.4); drop(own(makeArmor('greaves')), 1.2, -0.5); drop(own({ kind: 'bolts', uid: 0, n: 8 }), 0.7, -0.2);
-      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); }
+      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); drop(own({ kind: 'elixir', uid: 0 }), 0.8, -0.55); }
       br.groundVersion++;
       player.eq.bag[0] = own(makeArmor('hauberk')); player.eq.bag[1] = own(makeWeapon('spear')); player.eq.armor.helmet = own(makeArmor('coif')); player.onArmorChanged();
       if (params.has('cheio')) {
@@ -1862,7 +1953,15 @@ async function boot() {
         player.onArmorChanged();
       }
       if (params.has('inv')) br.open(player, c.id);
-      if (params.has('chao')) {
+      player.eq.elixirs = 2;
+      if (params.has('beber')) {
+        // beber=s: o jogador bebendo o elixir, s segundos depois de apertar H (o rosto e a mão de perto)
+        player.stamina = 20;
+        const n = Math.round(60 * Number(params.get('beber') || 0.65));
+        for (let i = 0; i < n; i++) { const f = neutralInput(player.yaw); f.buttons = i < 2 ? BTN.DRINK : 0; match.step(f); match.pending.length = 0; }
+        orbit.target.set(player.pos.x, player.pos.y + 1.45, player.pos.z);
+        orbit.yaw = player.yaw + Number(params.get('oy') ?? 5.6); orbit.pitch = Number(params.get('op') ?? 0.05); orbit.dist = Number(params.get('od') ?? 1.7);
+      } else if (params.has('chao')) {
         orbit.target.set(player.pos.x + fx0 * 1.1, player.pos.y + 0.2, player.pos.z + fz0 * 1.1);
         orbit.yaw = player.yaw + Number(params.get('oy') ?? 2.4); orbit.pitch = Number(params.get('op') ?? 0.55); orbit.dist = Number(params.get('od') ?? 3.2);
       }
@@ -1904,7 +2003,10 @@ async function boot() {
     // Sem `fly`: congela tensionado (mira e régua de queda). Com `fly=m`: solta e congela com o projétil a m metros;
     // `puff`: congela logo depois de a brasa se desfazer no fim do alcance
     const foe = sim.knights[1], dist = Number(params.get('dist') ?? 45), lift = Number(params.get('lift') ?? 0);
-    foe.teleport(player.pos.x, player.pos.y, player.pos.z + dist);
+    // walk=1: o alvo anda de lado (1,75 m/s); walk=2: corre (~4 m/s); começa deslocado para estar no meio ao congelar
+    const walk = Number(params.get('walk') ?? 0);
+    foe.teleport(player.pos.x + (walk === 2 ? 5.4 : walk === 1 ? 2.2 : 0), player.pos.y, player.pos.z + dist);
+    const fin = ins[foe.id];
     const inp = ins[player.id];
     input.yaw = Math.atan2(1.3, dist); input.pitch = Number(params.get('pitch') ?? 0.115);
     const fly = params.has('fly') ? Number(params.get('fly')) : -1, puff = params.has('puff');
@@ -1915,6 +2017,8 @@ async function boot() {
       inp.yaw = bowAng.yaw; inp.pitch = bowAng.pitch;
       const full = player.combat.act === 'draw' && player.combat.draw >= 1 && player.combat.drawHold > 0.2;
       inp.buttons = (fly < 0 && !puff) || (shotAt < 0 && !full) ? BTN.ATTACK : 0;
+      if (walk === 1) { fin.yaw = Math.PI; fin.moveX = -1; fin.moveZ = 0; }
+      else if (walk === 2) { fin.yaw = -Math.PI / 2; fin.moveX = 0; fin.moveZ = 1; fin.buttons = BTN.SPRINT; }
       sim.step(ins);
       gore.onEvents(sim.events, gfx.camera.position, player.id, i / 60);
       fx.onEvents(sim.events); fx.update(1 / 60);
@@ -1928,6 +2032,8 @@ async function boot() {
       if (fly >= 0 && a && Math.hypot(a.pos.x - player.pos.x, a.pos.z - player.pos.z) >= fly) break;
       if (puff && shotAt >= 0 && burst) { for (let j = 0; j < 6; j++) { sim.step(ins); fx.update(1 / 60); fx.syncEmbers(sim, 1, 1 / 60); } sim.events = []; break; }
     }
+    // andando: a câmera (e a mira) no peito de onde o alvo parou, como quem acompanha
+    if (walk) { const fc = foe.body.pos[B.Chest]; input.yaw = Math.atan2(fc.x - player.pos.x + 1.3, fc.z - player.pos.z); }
     // cam=orbit: de lado, no projétil (ou no sopro / em quem atira)
     const a = sim.arrows.list.find((x) => x.owner === player.id && x.state === 'fly');
     const c = a ? a.pos : burstAt ?? player.body.pos[B.Chest];
@@ -1958,11 +2064,36 @@ async function boot() {
     orbit.update();
     fxFrozen = true;
   }
+  if (shot === 'escalar' && player) {
+    // escalada: o jogador de frente para o obstáculo (alvo = tag da caixa: cart, crate, fence...; n = qual delas) a
+    // `d` m da face; Espaço e o quadro `at` s depois (sem at: a dica antes de apertar). Câmera em volta (oy relativo)
+    const tag = params.get('alvo') ?? 'cart', nth = Number(params.get('n') ?? 0);
+    const st = sim.world.statics.filter((b) => b.tag === tag && !b.noCollide)[nth] ?? sim.world.statics[1];
+    const by = 2 * Math.atan2(st.rot.y, st.rot.w), side = Number(params.get('lado') ?? 1);
+    const fx = Math.sin(by) * side, fz = Math.cos(by) * side, d = st.half.z + 0.3 + Number(params.get('d') ?? 0.6);
+    const px = st.pos.x + fx * d, pz = st.pos.z + fz * d;
+    player.teleport(px, sim.phys.groundHeight(px, pz, st.pos.y + st.half.y + 2, 0) + 0.02, pz);
+    player.yaw = Math.atan2(-fx, -fz);
+    const inp = ins[player.id];
+    inp.yaw = player.yaw;
+    for (let i = 0; i < 40; i++) sim.step(ins);
+    if (params.has('at')) {
+      const n = Math.round(60 * Number(params.get('at')));
+      for (let i = 0; i < n + 2; i++) { inp.buttons = i === 1 ? BTN.ROLL : 0; sim.step(ins); }
+      inp.buttons = 0;
+    }
+    sim.events = [];
+    const c = player.body.pos[B.Pelvis];
+    orbit.target.set(c.x, c.y + Number(params.get('oh') ?? 0.1), c.z);
+    orbit.yaw = player.yaw + Number(params.get('oy') ?? 1.2); orbit.pitch = Number(params.get('op') ?? 0.12); orbit.dist = Number(params.get('od') ?? 4);
+    orbit.update();
+    hud.show(true);
+  }
   if (shot === 'castelo' || shot === 'menu') {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar';
   loop.start();
 }
 

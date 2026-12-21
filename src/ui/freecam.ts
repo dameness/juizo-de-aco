@@ -150,6 +150,14 @@ export function swingName(pitch: number, kind: StrikeKind): string {
   return kind === 'blow' ? ['pancada de cima', 'pancada alta', 'pancada no meio', 'pancada baixa'][h] : ['corte vertical', 'corte alto', 'corte no meio', 'corte baixo'][h];
 }
 
+/**
+ * Rótulo da mira sem ninguém nela: o golpe desta altura, só se há inimigo de pé por perto (`foesNear`) ou no campo
+ * livre (`freePlay`, para testar as alturas no ar). Andando pelo vale era sempre "corte no meio" no meio da tela.
+ */
+export function idleAimLabel(pitch: number, kind: StrikeKind, foesNear: number, freePlay: boolean): string {
+  return foesNear > 0 || freePlay ? swingName(pitch, kind) : '';
+}
+
 /** Rótulo da mira no inimigo: a parte do corpo e o golpe que sai nela. */
 export function aimLabel(zone: AimZone, kind: StrikeKind = 'cut'): string { return `${ZONE_PART[zone]} · ${swingName(ZONE_PITCH[zone], kind)}`; }
 

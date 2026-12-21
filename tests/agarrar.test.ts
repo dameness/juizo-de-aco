@@ -83,6 +83,9 @@ describe('agarrão', () => {
       expect(g.move).toBe('disarm');
       expect(grappleToast(g.move, g.ok ? 2 : 3, g.weapon)).toContain(noun);
       expect(grappleToast(g.move, g.ok ? 0 : 1, g.weapon)).toContain(noun);
+      // o evento de desarme diz quem desarmou: o "Desarmou!" aparece só para ele (não para quem só assiste)
+      const d = ev.find((e): e is Extract<SimEvent, { type: 'disarm' }> => e.type === 'disarm');
+      if (g.ok) expect(d?.by).toBe(p.a.id);
       p.sim.dispose();
     }
     expect(grappleToast('throw', 0)).toBe('Derrubou!');

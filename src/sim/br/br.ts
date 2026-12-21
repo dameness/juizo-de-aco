@@ -11,8 +11,8 @@ import type { Knight } from '../knight/knight.ts';
 import type { Prop, Sim } from '../sim.ts';
 import { Zone } from './zone.ts';
 import { autoDest, corpseItems, corpseItemsInto, freeBag, itemName, makeContainers, planTake, type Container } from './loot.ts';
-import { ARMOR_LOC, INV_REACH, L_ARMOR, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN,
-  R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_BUSY, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
+import { ARMOR_LOC, INV_REACH, L_ARMOR, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_ELIXIR, L_GROUND, L_SWORD0, OP_CLOSE, OP_MOVE, OP_OPEN,
+  R_ARROWS_FULL, R_BAG_FULL, R_BANDAGES_FULL, R_BOLTS_FULL, R_BUSY, R_ELIXIRS_FULL, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, isArmorLoc, isBagLoc, isOwnLoc, isSwordLoc, unpackInv } from './inv.ts';
 import { DM } from '../dmath.ts';
 import { reachClear } from '../combat/grapple.ts';
 
@@ -40,7 +40,7 @@ export interface InteractHint { kind: 'container' | 'corpse' | 'prop' | 'ground'
 
 /** Painel de saque aberto: baú/cadáver (-1 = só as proximidades) e quando abriu. */
 export interface Panel { container: number; t: number }
-/** Item largado no chão que não é arma (arma solta é objeto físico em sim.props): peça de armadura, aljava, bandagem. */
+/** Item largado no chão que não é arma (arma solta é objeto físico em sim.props): peça de armadura, aljava, bandagem, elixir. */
 export interface GroundItem { uid: number; item: Item; pos: V3; yaw: number; born: number }
 /** Item solto ao alcance (Proximidades): arma física (prop = id do objeto) ou item largado (prop = -1). */
 export interface GroundRef { uid: number; item: Item; d: number; prop: number }
@@ -162,9 +162,10 @@ export class BattleRoyale {
         const items: Item[] = [];
         const de = dk.eq;
         for (let i = 0; i < de.bandages; i++) items.push({ kind: 'bandage', uid: this.newUid() });
+        for (let i = 0; i < de.elixirs; i++) items.push({ kind: 'elixir', uid: this.newUid() });
         if (de.arrows > 0) items.push({ kind: 'arrows', uid: this.newUid(), n: de.arrows });
         if (de.bolts > 0) items.push({ kind: 'bolts', uid: this.newUid(), n: de.bolts });
-        de.bandages = 0; de.arrows = 0; de.bolts = 0;
+        de.bandages = 0; de.elixirs = 0; de.arrows = 0; de.bolts = 0;
         this.containers.push({ id: this.containers.length, kind: 'corpse', pos: vCopy(v3(), dk.body.pos[B.Pelvis]), yaw: dk.yaw, reach: { x: dk.pos.x, z: dk.pos.z }, items, opened: false, knight: dk.id, version: 0 });
         this.panels[e.knight] = null;
       }
@@ -422,7 +423,7 @@ export class BattleRoyale {
     return false;
   }
 
-  /** Item na vaga do próprio cavaleiro (armadura, arma, bolsa). Munição e bandagens não são vagas de item. */
+  /** Item na vaga do próprio cavaleiro (armadura, arma, bolsa). Munição, bandagens e elixires não são vagas de item. */
   ownAt(k: Knight, loc: number): WeaponItem | ArmorItem | null {
     const e = k.eq;
     if (isArmorLoc(loc)) return e.armor[SLOTS[loc - L_ARMOR]];
@@ -449,6 +450,7 @@ export class BattleRoyale {
     if (loc === L_ARROWS) return it.kind === 'arrows';
     if (loc === L_BOLTS) return it.kind === 'bolts';
     if (loc === L_BANDAGE) return it.kind === 'bandage';
+    if (loc === L_ELIXIR) return it.kind === 'elixir';
     return false;
   }
 
@@ -550,10 +552,10 @@ export class BattleRoyale {
     const own = isOwnLoc(src);
     // origem
     let it: Item | null;
-    if (src === L_ARROWS || src === L_BOLTS || src === L_BANDAGE) {
-      const n = src === L_ARROWS ? e.arrows : src === L_BOLTS ? e.bolts : e.bandages;
+    if (src === L_ARROWS || src === L_BOLTS || src === L_BANDAGE || src === L_ELIXIR) {
+      const n = src === L_ARROWS ? e.arrows : src === L_BOLTS ? e.bolts : src === L_BANDAGE ? e.bandages : e.elixirs;
       if (n <= 0) return no(R_GONE);
-      it = src === L_ARROWS ? { kind: 'arrows', uid: 0, n } : src === L_BOLTS ? { kind: 'bolts', uid: 0, n } : { kind: 'bandage', uid: 0 };
+      it = src === L_ARROWS ? { kind: 'arrows', uid: 0, n } : src === L_BOLTS ? { kind: 'bolts', uid: 0, n } : src === L_BANDAGE ? { kind: 'bandage', uid: 0 } : { kind: 'elixir', uid: 0 };
     } else if (own) {
       it = this.ownAt(k, src);
       if (!it || it.uid !== uid) return no(R_GONE);
@@ -573,19 +575,24 @@ export class BattleRoyale {
       if (it.kind === 'arrows') { e.arrows = 0; it.uid = this.newUid(); }
       else if (it.kind === 'bolts') { e.bolts = 0; it.uid = this.newUid(); }
       else if (it.kind === 'bandage') { e.bandages--; it.uid = this.newUid(); }
+      else if (it.kind === 'elixir') { e.elixirs--; it.uid = this.newUid(); }
       else this.setOwn(k, src, null);
       this.putWorld(k, dst, it);
       this.afterChange(k, before);
       return no(0);
     }
     if (!BattleRoyale.fits(it, dst)) return no(R_FIT);
-    // munição e bandagens: enchem o que falta (arrastar leva mesmo sem a arma; o automático pula)
-    if (it.kind === 'arrows' || it.kind === 'bolts' || it.kind === 'bandage') {
+    // munição, bandagens e elixires: enchem o que falta (arrastar leva mesmo sem a arma; o automático pula)
+    if (it.kind === 'arrows' || it.kind === 'bolts' || it.kind === 'bandage' || it.kind === 'elixir') {
       if (own) return no(R_FIT);
       if (it.kind === 'bandage') {
         if (e.bandages >= LOOT.maxBandages) return no(R_BANDAGES_FULL);
         this.takeFromWorld(k, src, it);
         e.bandages++;
+      } else if (it.kind === 'elixir') {
+        if (e.elixirs >= LOOT.maxElixirs) return no(R_ELIXIRS_FULL);
+        this.takeFromWorld(k, src, it);
+        e.elixirs++;
       } else {
         const max = it.kind === 'arrows' ? ARROW.max : BOLT.max, cur = it.kind === 'arrows' ? e.arrows : e.bolts;
         const take = Math.min(it.n, max - cur);
