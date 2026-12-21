@@ -24,6 +24,8 @@ const VEL_SPAN = 6;
 export class RiderBot {
   readonly k: Knight;
   private phase: Phase = 'charge';
+  /** investindo (não no trecho reto depois da passagem) */
+  get charging(): boolean { return this.phase === 'charge'; }
   private swingT = 0;
   /** lado do corte neste golpe (1: o alvo à esquerda; -1: à direita) */
   private swingSide = 1;
@@ -37,8 +39,9 @@ export class RiderBot {
   /** erro de tempo deste golpe (s), sorteado a cada passagem */
   private jitter = 0;
   private readonly rng: Rng;
-  /** meia-largura e meia-profundidade do campo (para não galopar para a cerca) */
+  /** meia-largura e meia-profundidade do campo (para não galopar para a cerca) e o centro dele */
   private readonly hx: number; private readonly hz: number;
+  private readonly cx: number; private readonly cz: number;
   /** 0..1: quão certeiro é o tempo do golpe */
   private readonly skill: number;
   /** atraso da percepção (passos) */
@@ -59,11 +62,11 @@ export class RiderBot {
   private slowAt = 0;
   private tick = 0;
 
-  constructor(k: Knight, seed: number, skill = 0.6, hx = 50, hz = 24, reaction = 0.28, pace = 1, error = 0.3) {
+  constructor(k: Knight, seed: number, skill = 0.6, hx = 50, hz = 24, reaction = 0.28, pace = 1, error = 0.3, cx = 0, cz = 0) {
     this.k = k;
     this.rng = new Rng((seed ^ Math.imul(k.id + 11, 0x85ebca6b)) >>> 0);
     this.skill = skill;
-    this.hx = hx; this.hz = hz;
+    this.hx = hx; this.hz = hz; this.cx = cx; this.cz = cz;
     this.delay = clamp(Math.round(reaction / DT), 0, HIST - VEL_SPAN - 1);
     this.pace = pace; this.error = error;
     this.newPass();
@@ -123,7 +126,8 @@ export class RiderBot {
     if (this.phase === 'charge' && dist > 12) { this.cdx = tx; this.cdz = tz; }
     // emperrado colado no alvo (cavalo quase parado a menos de 5 m): sai de lado e dá a volta para investir de novo
     this.slowT = dist < 5 && Math.abs(h.speed) < 1.5 ? this.slowT + 1 : 0;
-    const nearFence = Math.abs(k.pos.x) > this.hx - 7 || Math.abs(k.pos.z) > this.hz - 5;
+    const ox = k.pos.x - this.cx, oz = k.pos.z - this.cz;
+    const nearFence = Math.abs(ox) > this.hx - 7 || Math.abs(oz) > this.hz - 5;
     if (this.phase === 'charge') this.minDist = Math.min(this.minDist, dist);
     // passou (chegou perto e o alvo ficou para trás); longe com o alvo atrás é só virar, não "passou"
     if (this.phase === 'charge' && (this.slowT > 40 || (ahead < -0.2 && dist > 2.5 && this.minDist < 7) || this.phaseT > 60 * 12)) {
@@ -137,7 +141,7 @@ export class RiderBot {
     if (this.phase === 'extend') {
       // reto (para dentro do campo se a cerca está perto)
       wx = hf.x; wz = hf.z;
-      if (nearFence) { wx -= clamp(k.pos.x / this.hx, -1, 1) * 0.8; wz -= clamp(k.pos.z / this.hz, -1, 1) * 0.8; }
+      if (nearFence) { wx -= clamp(ox / this.hx, -1, 1) * 0.8; wz -= clamp(oz / this.hz, -1, 1) * 0.8; }
     } else {
       // corredor da passagem: a reta na direção da investida que passa ao lado do alvo, à esquerda de quem vem (as
       // duas IAs concordam: passam esquerda com esquerda, sem se trombar); segue a reta mirando 8 m à frente do pé
@@ -147,7 +151,7 @@ export class RiderBot {
       const sAlong = (k.pos.x - qx) * this.cdx + (k.pos.z - qz) * this.cdz;
       const look = clamp(dist * 0.6, 6, 14);
       let gx = qx + this.cdx * (sAlong + look), gz = qz + this.cdz * (sAlong + look);
-      gx = clamp(gx, -this.hx - 6, this.hx + 6); gz = clamp(gz, -this.hz - 6, this.hz + 6);
+      gx = clamp(gx, this.cx - this.hx - 6, this.cx + this.hx + 6); gz = clamp(gz, this.cz - this.hz - 6, this.cz + this.hz + 6);
       wx = gx - k.pos.x; wz = gz - k.pos.z;
     }
     const wl = DM.hypot(wx, wz) || 1e-3;

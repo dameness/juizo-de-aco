@@ -385,6 +385,8 @@ export class HitSystem {
     const bl = this.blades[a.id];
     const c = a.combat;
     if (!bl.ok || !c.striking || bl.maxSpd < 4 || c.hitVictims.has(HORSE_ID0 + h.id)) return;
+    // o cavalo de um aliado não é alvo (como a flecha, que passa por ele)
+    if (h.rider >= 0 && this.host.knights[h.rider]?.isAlly(a)) return;
     const dx = h.pos.x - a.pos.x, dz = h.pos.z - a.pos.z;
     if (dx * dx + dz * dz > 4.5 * 4.5) return;
     const fx = DM.sin(h.yaw), fz = DM.cos(h.yaw), y = h.pos.y + h.rear * 0.4;
