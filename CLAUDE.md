@@ -12,6 +12,7 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 ## Comandos
 - `npm run dev` (gera texturas e abre http://localhost:5173) · `npm test` (vitest) · `npm run typecheck`
 - `npm run shots` (prints em `shots/`, Baixo e Ultra; `CHROME=<binário>` usa outro Chromium, ex.: o do @sparticuz na nuvem) · `npm run bench` (ms/quadro em `bench/`; `-- --headed` no PC com GPU)
+- `node scripts/prof-entrada.ts [--modes=duelo,br] [--presets=minimo,baixo] [--dist=<pasta do vite build>]` (travadas do clique no menu até jogar, por modo e preset; separa as atrás da tela de carregamento das visíveis)
 - `npm run server` (online: salas + jogo compilado na porta 8787; `npm run build` antes)
 - `node scripts/video.ts <nome> "<query>" [s]` (clipe + quadros em `videos/`) · `npm run assets` · `npm run assets:fetch` · `npm run icones` (refaz o atlas de ícones do inventário em `public/icons/` depois de mudar modelo de arma/armadura)
 - Parâmetros de URL: `scene=sandbox|duel|br|bench|menu|vale`, `map=valley|courtyard`, `wx=0..1` (clima), `preset=baixo|medio|alto|ultra`, `backend=webgl2|webgpu`,

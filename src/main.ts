@@ -36,7 +36,9 @@ import { heightAt } from './sim/world/terrain.ts';
 import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
+import { loadJolt } from './sim/physics/jolt.ts';
 import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
+import { LoadingScreen, nextPaint, type LoadStep } from './ui/loading.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
@@ -66,6 +68,8 @@ declare global {
   interface Window { __juizo: { ready: boolean; frames: number; errors: string[]; info?: () => unknown; bench?: unknown; sim?: unknown; match?: Match; loop?: { simMs: number } } }
 }
 window.__juizo = { ready: false, frames: 0, errors: [] };
+// a física (WASM) baixa e compila já, junto da inicialização da placa de vídeo; quem precisar dela espera a mesma promessa
+void loadJolt().catch((e) => window.__juizo.errors.push(String(e?.stack ?? e)));
 window.addEventListener('error', (e) => window.__juizo.errors.push(String(e.message)));
 
 const params = new URLSearchParams(location.search);
@@ -112,38 +116,43 @@ function demoInput(name: string, t: number, k: Knight, f: InputFrame) {
 
 /** Vistas de uma partida (mapa, terreno, vegetação, água, cavaleiros, faíscas, sangue). */
 class Views {
-  readonly wv: WorldView;
-  readonly kv: KnightsView;
-  readonly arrows: ArrowsView;
-  readonly horses: HorsesView;
-  readonly fx: Fx;
-  readonly gore: Gore;
-  readonly terrain: TerrainView | null = null;
-  readonly trees: Trees | null = null;
-  readonly grass: Grass | null = null;
-  readonly water: WaterView | null = null;
-  readonly smoke: Smoke | null = null;
+  // montadas em build() (assíncrono: cede ao navegador entre as peças, para a tela de carregamento andar)
+  wv!: WorldView;
+  kv!: KnightsView;
+  arrows!: ArrowsView;
+  horses!: HorsesView;
+  fx!: Fx;
+  gore!: Gore;
+  terrain: TerrainView | null = null;
+  trees: Trees | null = null;
+  grass: Grass | null = null;
+  water: WaterView | null = null;
+  smoke: Smoke | null = null;
   /** battle royale: muralha de fogo, corpos em chamas, baús e armeiros */
-  readonly wall: FireWall | null = null;
-  readonly bodyFire: BodyFire | null = null;
-  readonly loot: LootView | null = null;
+  wall: FireWall | null = null;
+  bodyFire: BodyFire | null = null;
+  loot: LootView | null = null;
   /** sombra falsa sob cada um quando não há mapa de sombra (Mínimo) */
   blobs: BlobShadows | null = null;
-  readonly ground: (x: number, z: number) => number;
+  ground: (x: number, z: number) => number = () => 0;
   private heightTex: THREE.DataTexture | null = null;
-  constructor(gfx: Gfx, m: Match) {
+  /** `tick(fração)`: avisa quanto da montagem já foi e cede ao navegador (a barra desenha) */
+  async build(gfx: Gfx, m: Match, tick: (frac: number) => Promise<void> = async () => {}) {
     const w = m.sim.world, t = w.terrain, pr = gfx.preset;
     this.ground = t ? (x, z) => heightAt(t, x, z) : () => 0;
     this.wv = new WorldView(gfx.scene);
     this.wv.build(w, this.ground);
     this.wv.drawDistance = pr.drawDistance;
+    await tick(0.15);
     if (t) {
       this.terrain = new TerrainView(gfx.scene, t, { normalMaps: pr.name !== 'baixo' && pr.name !== 'minimo', cheap: pr.name === 'minimo' });
       this.terrain.lodBias = pr.lodBias;
       this.heightTex = heightTexture(t);
       const gc = Math.round(9000 * pr.vegetationDensity), gr = 14 + 22 * Math.min(1, pr.vegetationDensity);
+      await tick(0.4);
       if (gc > 0) this.grass = new Grass(gfx.scene, t, this.heightTex, this.terrain.splatTex, gc, gr);
     }
+    await tick(0.55);
     if (w.trees?.length) {
       this.trees = new Trees(gfx.scene, w.trees);
       this.trees.nearDist = 30 + 70 * pr.lodBias;
@@ -151,6 +160,7 @@ class Views {
     }
     if (w.water?.length) this.water = new WaterView(gfx.scene, w.water);
     if (w.lights.some((l) => l.kind === 'fire')) this.smoke = new Smoke(gfx.scene, w.lights, pr.particleScale);
+    await tick(0.7);
     this.kv = new KnightsView(gfx.scene);
     if (pr.shadowCascades === 0) this.blobs = new BlobShadows(gfx.scene);
     this.arrows = new ArrowsView(gfx.scene);
@@ -159,6 +169,7 @@ class Views {
     this.horses.camera = gfx.camera;
     this.horses.drawDist = pr.drawDistance;
     this.horses.detailDist = 45 * pr.lodBias;
+    await tick(0.85);
     this.fx = new Fx(gfx);
     this.gore = new Gore(gfx, w.statics);
     this.gore.groundAt = this.ground;
@@ -248,6 +259,8 @@ async function boot() {
   const input = new PlayerInput(canvas);
   const menu = new Menu(gfx.preset.name);
   const hud = new Hud();
+  const ld = new LoadingScreen();
+  (window.__juizo as any).loadLog = ld.log; // tempo de cada etapa da última carga (scripts/prof-entrada.ts)
   const keyhints = new KeyHints();
   const meInfo = { yaw: 0, state: 'stand', busy: false };
   const brhud = new BrHud();
@@ -350,6 +363,8 @@ async function boot() {
   let loading = false;
   /** desenhar o quadro de pré-aquecimento dos shaders (ver Gfx.prewarm) antes do próximo */
   let warmPending = false;
+  /** o aquecimento que vem aí é o da prévia do menu: sem tela de carregamento */
+  let warmSilent = false;
   let fxFrozen = false;
   let endAt = -1, cineEndT = -1, restartAt = -1;
   let paused = false, pausedAt = 0, everLocked = false;
@@ -376,16 +391,53 @@ async function boot() {
     if (Math.abs(sw.night - bakedNight) > 0.12) { env.bakeEnvMap(); bakedNight = sw.night; }
   };
 
+  /** Etapas do carregamento de uma partida; o peso é proporcional ao tempo medido (scripts/prof-entrada.ts), para a barra andar de modo parecido. */
+  const LOAD_STEPS: LoadStep[] = [
+    { id: 'mapa', label: 'Forjando o mapa', weight: 8 },
+    { id: 'cavaleiros', label: 'Armando os cavaleiros', weight: 2 },
+    { id: 'cenario', label: 'Erguendo o cenário', weight: 18 },
+    { id: 'luz', label: 'Acendendo as tochas', weight: 4 },
+    { id: 'vistas', label: 'Vestindo as armaduras', weight: 6 },
+    { id: 'shaders', label: 'Compilando os shaders', weight: 42 },
+    { id: 'gpu', label: 'Aquecendo a placa de vídeo', weight: 20 },
+  ];
+  /** O que o `load` deixou para o primeiro quadro (monta as vistas) e o aquecimento dos shaders que vem logo depois. */
+  const warmUp = async () => {
+    loading = true;
+    try {
+      // troca de preset (Opções ou ajuste automático): só os shaders; mostra a tela se ainda não está
+      if (!ld.active && !warmSilent) ld.begin([{ id: 'shaders', label: 'Aplicando os gráficos', weight: 2 }, { id: 'gpu', label: 'Aquecendo a placa de vídeo', weight: 1 }], 'Aplicando os gráficos');
+      await ld.enter('shaders');
+      await gfx.prewarmAsync(views.horses.hiddenRoots(), (done, total) => ld.progress(total ? done / total : 1, total ? `${done}/${total}` : ''), () => ld.enter('gpu'));
+      tuner.settle(performance.now());
+    } finally {
+      loading = false; warmSilent = false;
+      if (ld.active) await ld.done();
+      // trocaram a classe da prévia do menu durante o aquecimento: refaz agora
+      if (menuReloadPending) { menuReloadPending = false; void reloadMenuPreview(); }
+    }
+  };
+
   const load = async (cfg: MatchCfg) => {
     loading = true;
     warmPending = true;
+    // trocar a classe da prévia do menu é rápido e já tem o seu aviso; recomeçar a mesma partida (outro boneco, revanche) só mostra a tela se demorar
+    const preview = cfg.mode === 'menu' && !!match && match.cfg.mode === 'menu';
+    const again = !!match && match.cfg.mode === cfg.mode;
+    if (!preview) ld.begin(LOAD_STEPS, cfg.mode === 'menu' ? 'Abrindo o pátio' : 'Preparando a partida', again ? 450 : 0);
+    const enter = (id: string, d?: string) => (preview ? Promise.resolve() : ld.enter(id, d));
     try {
+      // a tela aparece (e desenha) antes de qualquer trabalho pesado, inclusive soltar a partida anterior
+      await enter('mapa');
       if (views) views.dispose();
       if (match) match.dispose();
       // cavalos: a opção do menu (ou ?horses=0/1); online e prints ficam sem, para não mudar a partida dos outros nem as fotos
       cfg.horses ??= params.has('horses') ? params.get('horses') !== '0' : !cfg.seats && !shot && menu.settings.horses !== 'off';
-      match = await Match.create(cfg);
-      views = new Views(gfx, match);
+      match = await Match.create(cfg, (id) => enter(id));
+      await enter('cenario');
+      views = new Views();
+      await views.build(gfx, match, (f) => { if (!preview) ld.progress(f); return preview ? Promise.resolve() : nextPaint(); });
+      await enter('luz');
       const w = match.sim.world, sw = match.sim.weather;
       if (params.has('wx') && !cfg.seats) { sw.setProgress(Number(params.get('wx'))); sw.driven = true; }
       applyWeather();
@@ -419,6 +471,12 @@ async function boot() {
       replayBuf.clear(); endReplay(); replayDue = -1;
       lessonNext = false;
       if (auto && foe) match.lockTarget = foe.id;
+      // o primeiro quadro monta as vistas dos cavaleiros e cavalos; só depois os shaders podem ser compilados (warmUp)
+      warmSilent = preview;
+      if (!preview) await enter('vistas');
+    } catch (e) {
+      if (!preview) void ld.done();
+      throw e;
     } finally { loading = false; }
   };
 
@@ -1634,7 +1692,7 @@ async function boot() {
     audio?.update(dt, { position: gfx.camera.position, forward: camFwd, up: camUp }, sim, scene === 'menu' ? null : p);
     views.wv.syncProps(sim, alpha);
     // partida nova: um quadro com tudo à mostra compila os shaders agora, não na primeira luta, fogo ou cavalo
-    if (warmPending) { warmPending = false; gfx.prewarm(views.horses.hiddenRoots()); tuner.settle(performance.now()); }
+    if (warmPending) { warmPending = false; void warmUp(); return; }
     gfx.render();
     stats.push(dt * 1000);
     // ?fixo: sem ajuste automático (nem preset nem resolução), para medir um preset sem ele mudar no meio
@@ -1650,7 +1708,7 @@ async function boot() {
       ...gfx.info(), recursos: gfx.features.join(' '), ajuste: tuner.isTuning ? 'medindo' : 'ok',
     }));
     window.__juizo.frames++;
-    if (window.__juizo.frames > 30) window.__juizo.ready = true;
+    if (window.__juizo.frames > 30 && !ld.visible) window.__juizo.ready = true;
   });
 
   // ---------------- primeira partida ----------------
@@ -2116,6 +2174,7 @@ async function boot() {
 boot().catch((e) => {
   console.error(e);
   window.__juizo.errors.push(String(e?.stack ?? e));
+  document.getElementById('boot')?.classList.add('hidden'); // a tela de carregamento taparia o erro
   document.body.insertAdjacentHTML('beforeend', `<pre style="color:#f88;padding:20px">${String(e?.stack ?? e)}</pre>`);
 });
 

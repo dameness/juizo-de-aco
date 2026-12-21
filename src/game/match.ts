@@ -161,7 +161,8 @@ export class Match {
     return mode === 'duel' || mode === 'menu' || mode === 'lesson' ? courtyardWorld() : sandboxWorld();
   }
 
-  static async create(cfg: MatchCfg): Promise<Match> {
+  /** `step`: chamado ao começar cada etapa ('cavaleiros' depois do mapa e da física); a tela de carregamento cede ao navegador aí. */
+  static async create(cfg: MatchCfg, step?: (id: 'cavaleiros') => Promise<void>): Promise<Match> {
     const world = Match.worldFor(cfg.mode, cfg.map, cfg.seed);
     const testProps = cfg.testProps ?? (cfg.mode === 'bench' ? 30 : cfg.mode === 'sandbox' && !cfg.near ? 8 : 0);
     const br = cfg.mode === 'br';
@@ -169,6 +170,7 @@ export class Match {
       seed: cfg.seed, mode: br ? 'br' : cfg.mode === 'duel' || cfg.mode === 'menu' ? 'duel' : 'sandbox', world, testProps: br ? 0 : testProps,
       br: br ? { zoneScale: cfg.zoneScale } : undefined, ragBudget: cfg.ragBudget ?? (br || cfg.mode === 'team' ? 4 : undefined),
     });
+    await step?.('cavaleiros');
     const m = new Match(cfg, sim);
     m.spawn();
     return m;

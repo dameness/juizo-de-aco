@@ -147,6 +147,8 @@ export class Gfx {
   }
 
   private lut?: THREE.Data3DTexture;
+  /** passo de cena do pipeline atual (prewarmAsync compila os materiais do jeito que ele desenha) */
+  private scenePass?: ReturnType<typeof pass>;
 
   buildPipeline() {
     const p = this.preset;
@@ -157,6 +159,7 @@ export class Gfx {
     const needNormal = p.ao !== 'none' || p.ssr;
     const needVel = p.aa === 'traa' || p.motionBlur;
     const scenePass = pass(this.scene, this.camera);
+    this.scenePass = scenePass;
     const mrtNodes: Record<string, any> = { output };
     if (needNormal) mrtNodes.normal = normalView;
     if (needVel) mrtNodes.velocity = velocity;
@@ -254,8 +257,64 @@ export class Gfx {
    * cena, como cavalos longe). Sem isso cada coisa compilava o shader na primeira vez que aparecia, no meio da luta
    * (tranco de dezenas a centenas de ms no PC fraco). Um só de cada: não sobe para a GPU geometria que nunca seria
    * vista (níveis de detalhe, peças longe). O quadro de verdade vem logo depois e cobre este.
+   *
+   * Sem parar a página: os materiais da cena vão para `compileAsync` do three (compila em
+   * paralelo onde há KHR_parallel_shader_compile / pipelines assíncronos do WebGPU, e cede ao navegador entre um item e
+   * outro), com `onProgress(feitos, total)`. Depois (`onGpu` avisa) um quadro só com o que o `compileAsync` não cobre (sombras, passes
+   * de pós-processamento, e o que o three monta no primeiro desenho), que já sai quase sem compilar.
    */
-  prewarm(extra: THREE.Object3D[] = []) {
+  async prewarmAsync(extra: THREE.Object3D[] = [], onProgress?: (done: number, total: number) => void, onGpu?: () => void | Promise<void>) {
+    const restore = this.warmScene(extra);
+    const r = this.renderer as any;
+    const t0 = performance.now();
+    this.lastWarm = { ms: 0, items: 0, progsAsync: 0, progsFrame: 0, compileMs: 0, drawMs: 0, idleMs: 0 };
+    try {
+      const p0 = this.info().progs;
+      if (this.scenePass && typeof location !== 'undefined' && new URLSearchParams(location.search).get('warm') !== 'sync') {
+        // PassNode.compileAsync não repassa o onProgress do renderer: passa pela chamada dele
+        const orig = r.compileAsync.bind(r);
+        r.compileAsync = (s: any, c: any, t: any) => orig(s, c, t, (e: ProgressEvent) => { this.lastWarm.items = e.total; onProgress?.(e.loaded, e.total); });
+        // com teto de tempo: se o driver nunca avisar que terminou, segue para o quadro de cobertura (compila ali, parado)
+        const cap = new Promise<void>((res) => setTimeout(res, 60000));
+        try { await Promise.race([(this.scenePass as any).compileAsync(this.renderer), cap]); } catch (e) { console.warn('[gfx] compileAsync falhou, compilando no primeiro quadro', e); } finally { delete r.compileAsync; }
+      }
+      const p1 = this.info().progs, tc = performance.now();
+      this.lastWarm.compileMs = tc - t0;
+      this.render();
+      const td = performance.now();
+      this.lastWarm.drawMs = td - tc;
+      this.lastWarm.progsAsync = p1 - p0; this.lastWarm.progsFrame = this.info().progs - p1;
+      await onGpu?.();
+      // o driver só compila de fato no primeiro desenho (SwiftShader/ANGLE, e vários drivers de GPU de verdade): sem esperar
+      // aqui o jogo seria solto com a GPU ainda ocupada e os primeiros quadros demorariam segundos
+      await this.gpuIdle();
+      this.lastWarm.idleMs = performance.now() - td;
+    } finally { restore(); this.lastWarm.ms = performance.now() - t0; }
+  }
+
+  /** Espera a GPU acabar o que já recebeu, sem travar a página (cerca do WebGL consultada aos poucos; fila do WebGPU). */
+  async gpuIdle(timeoutMs = 30000): Promise<void> {
+    const be = this.renderer.backend as any;
+    if (this.backend === 'webgpu') { await be.device?.queue?.onSubmittedWorkDone?.(); return; }
+    const gl = be.gl as WebGL2RenderingContext | undefined;
+    const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!gl || !sync) return;
+    gl.flush();
+    const t0 = performance.now();
+    await new Promise<void>((resolve) => {
+      const poll = () => {
+        const st = gl.clientWaitSync(sync, 0, 0);
+        if (st === gl.ALREADY_SIGNALED || st === gl.CONDITION_SATISFIED || st === gl.WAIT_FAILED || performance.now() - t0 > timeoutMs) { gl.deleteSync(sync); resolve(); }
+        else setTimeout(poll, 20);
+      };
+      poll();
+    });
+  }
+  /** Última pré-compilação: itens e programas pedidos ao compileAsync, programas que ainda sobraram para o quadro de cobertura. */
+  lastWarm = { ms: 0, items: 0, progsAsync: 0, progsFrame: 0, compileMs: 0, drawMs: 0, idleMs: 0 };
+
+  /** Deixa à mostra um objeto de cada combinação material × tipo × atributos (ver `prewarm`); devolve quem desfaz. */
+  private warmScene(extra: THREE.Object3D[]): () => void {
     const tmp = new THREE.Group();
     for (const o of extra) if (!o.parent) tmp.add(o);
     this.scene.add(tmp);
@@ -276,11 +335,11 @@ export class Gfx {
       }
       o.visible = true; o.frustumCulled = false;
     });
-    try { this.render(); } finally {
+    return () => {
       for (let i = 0; i < saved.length; i++) { saved[i].visible = (flags[i] & 1) !== 0; saved[i].frustumCulled = (flags[i] & 2) !== 0; }
       for (const o of [...tmp.children]) tmp.remove(o);
       this.scene.remove(tmp);
-    }
+    };
   }
 
   info() {
