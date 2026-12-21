@@ -28,8 +28,8 @@ function finite(k: Knight) {
   return vIsFinite(k.pos);
 }
 
-async function lanes(loadout = 'duelist', yaw = 0) {
-  const sim = await Sim.create({ seed: 3, mode: 'sandbox', world: testWorld() });
+async function lanes(loadout = 'duelist', yaw = 0, world = testWorld()) {
+  const sim = await Sim.create({ seed: 3, mode: 'sandbox', world });
   const ks = Object.values(LANES).map((x, i) => sim.addKnight(v3(x, 0, 0), yaw, loadout, `k${i}`));
   const inputs = ks.map(() => neutralInput(yaw));
   for (let i = 0; i < 40; i++) sim.step(inputs);
@@ -108,6 +108,16 @@ describe('escalar', () => {
       for (let j = 0; j < 3; j++) { expect(seen[j].has('climb')).toBe(false); expect(seen[j].has('roll')).toBe(true); }
       sim.dispose();
     }
+  });
+
+  it('não leva para fora da área de jogo (muralha do pátio, cerca da liça)', async () => {
+    const w = testWorld();
+    w.climbArea = { x0: -30, x1: 30, z0: -30, z1: 1.2 };
+    const { sim, ks, inputs } = await lanes('duelist', 0, w);
+    expect(ks.map((k) => k.climbHint)).toEqual([0, 0, 0, 0, 0]);
+    const seen = pressSpace(sim, ks, inputs, 60);
+    expect(seen.some((x) => x.has('climb'))).toBe(false);
+    sim.dispose();
   });
 
   it('golpe no meio da escalada derruba', async () => {
