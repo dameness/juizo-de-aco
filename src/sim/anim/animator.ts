@@ -1,9 +1,9 @@
 // Animador procedural: gera a pose fantasma (rotações locais) a partir do estado do cavaleiro.
 // Pernas por IK de pés (marcha), tronco por ângulos, braços por IK seguindo a espada (referencial do peito).
-import { ANKLE_HEIGHT, B, FOREARM_LEN, GRIP_LOCAL, SHIN_LEN, THIGH_LEN, UPPER_ARM_LEN } from '../skeleton.ts';
+import { ANKLE_HEIGHT, B, BONES, FOREARM_LEN, GRIP_LOCAL, SHIN_LEN, THIGH_LEN, UPPER_ARM_LEN } from '../skeleton.ts';
 import {
   DEG, clamp, lerp, q4, qConj, qCopy, qFromAxisAngle, qFromEulerYXZ, qIdentity, qMul, qNorm, qRot, qSlerp, smoothstep, v3, vAdd,
-  vAddScaled, vCopy, vCross, vDot, vLen, vNorm, vScale, vSet, type Q4, type V3,
+  vAddScaled, vCopy, vCross, vDot, vLen, vNorm, vScale, vSet, vSub, segSegDistSq, type Q4, type V3,
 } from '../math.ts';
 import { Pose, WorldPose, forwardKinematics } from './pose.ts';
 import { distributeTwist, handFromBlade, newTwoBone, solveTwoBone, toLocal } from './ik.ts';
@@ -50,6 +50,10 @@ export interface AnimInput {
   gripFlip: boolean;
   /** da empunhadura à ponta (m); 0 = sem lâmina. A ponta do fantasma nunca desce para dentro do chão */
   bladeReach: number;
+  /** da empunhadura ao fim do cabo (pomo, conto da haste) (m); 0 = arma que não contorna o corpo (arco, besta) */
+  buttReach: number;
+  /** 0..1: quanto a arma contorna as coxas (1 correndo a pé; desce a 0 nos golpes e na guarda, que têm a geometria afinada) */
+  keepOff: number;
   /** torção extra do tronco (graus) e inclinação, vindas do golpe */
   torsoYaw: number; torsoPitch: number; torsoRoll: number;
   /** quanto o peito adiantou o giro em relação à espada (graus): a espada, desenhada no peito, gira de volta */
@@ -99,7 +103,7 @@ export interface AnimInput {
 export function newAnimInput(): AnimInput {
   return {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
-    sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
+    sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, buttReach: 0, keepOff: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
     grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1, shield: 0, shieldUp: 0,
     climbEdge: v3(), climbVault: false,
@@ -282,6 +286,7 @@ function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
     qRot(_e, cr, vSet(_w, sw.e.x * mx, sw.e.y, sw.e.z));
   }
   if (a.grip !== 'mordschlag') keepTipOffGround(_p, _d, _e, a.bladeReach);
+  if (a.buttReach > 0 && a.keepOff > 0 && a.grip !== 'mordschlag' && !a.swordInYaw && !a.bowLeft && !a.gripFlip) keepWeaponOffBody(_p, _d, wp, a.buttReach, a.bladeReach, a.keepOff);
   if (a.bowLeft) {
     // arco na esquerda estendida; a direita na corda (alvo da "mão do agarrão" espelhado) ou solta
     handFromBlade(_hand, _d, _e);
@@ -389,6 +394,52 @@ function keepTipOffGround(p: V3, d: V3, e: V3, reach: number) {
   d.x *= hs; d.z *= hs; d.y = dy;
   const de = vDot(d, e);
   vNorm(e, vSet(e, e.x - d.x * de, e.y - d.y * de, e.z - d.z * de));
+}
+
+/**
+ * Coxas que a arma contorna correndo: cápsula da física mais a folga da malha desenhada (placa e malha saem 4 a 5 cm da
+ * cápsula) e a espessura do cabo. Correndo com arma de duas mãos (mãos no quadril direito) o pomo entrava até 30 cm na
+ * coxa que subia. Só as coxas, só correndo: tirar o cabo e o antebraço esquerdo de dentro da barriga na guarda baixa de
+ * duas mãos (parado) põe o antebraço na frente dela, e ele passa a aparar flechas e estocadas (testado: a couraça deixa
+ * de levar as flechas e as estocadas raspam no braço); andando, o empurrão mexia no corpo o bastante para mudar onde a
+ * flecha pega.
+ */
+const BODY_KEEP: readonly (readonly [number, number])[] = [[B.ThighR, 0.065], [B.ThighL, 0.065]];
+/** o quanto a arma pode ser afastada do corpo (m): além disso o braço não alcança */
+const KEEP_MAX = 0.25;
+const _ka = v3(), _kb = v3(), _ku = v3(), _kt = v3(), _kn = v3(), _kst = { s: 0, t: 0 };
+/**
+ * A arma (do conto à ponta) não atravessa as próprias coxas: a arma inteira se afasta (as duas mãos vão junto, a direção
+ * da lâmina não muda) no plano horizontal, do eixo da coxa para o ponto da arma mais perto dele, só o necessário.
+ * Contínua na pose (sem salto entre quadros); `amt` (0..1) liga e desliga aos poucos.
+ */
+function keepWeaponOffBody(p: V3, d: V3, wp: WorldPose, butt: number, reach: number, amt: number) {
+  let push = 0;
+  const p0x = p.x, p0z = p.z;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [bone, extra] of BODY_KEEP) {
+      const bd = BONES[bone], q = wp.rot[bone], o = wp.pos[bone];
+      vAdd(_ka, qRot(_ka, q, bd.capA), o); vAdd(_kb, qRot(_kb, q, bd.capB), o);
+      vAddScaled(_ku, p, d, -butt); vAddScaled(_kt, p, d, reach);
+      const R = bd.radius + extra;
+      if (segSegDistSq(_ku, _kt, _ka, _kb, _kst) >= R * R) continue;
+      // pontos mais próximos: na arma (_ku) e no eixo da coxa (_ka); para fora, na horizontal (um pouco para a frente
+      // quando a arma passa bem pelo eixo)
+      vAddScaled(_ku, _ku, vSub(_kn, _kt, _ku), _kst.s);
+      vAddScaled(_ka, _ka, vSub(_kn, _kb, _ka), _kst.t);
+      const vx = _ku.x - _ka.x, vy = _ku.y - _ka.y, vz = _ku.z - _ka.z;
+      let nx = vx, nz = vz + 0.02;
+      const nl = Math.sqrt(nx * nx + nz * nz);
+      nx /= nl; nz /= nl;
+      const vn = vx * nx + vz * nz;
+      let s = -vn + Math.sqrt(Math.max(0, vn * vn - (vx * vx + vy * vy + vz * vz - R * R)));
+      s = Math.min(s, KEEP_MAX - push);
+      if (s <= 0) continue;
+      p.x += nx * s; p.z += nz * s;
+      push += s;
+    }
+  }
+  if (amt < 1) { p.x = p0x + (p.x - p0x) * amt; p.z = p0z + (p.z - p0z) * amt; }
 }
 
 const GRAB_REST = v3(0.24, 0.98, 0.16);

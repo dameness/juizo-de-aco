@@ -10,7 +10,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
 import type { Horse } from '../sim/horse.ts';
-import { HORSE, HORSE_STRIDE } from '../sim/horse.ts';
+import { HORSE, HORSE_STRIDE, neckPose, newNeckPose } from '../sim/horse.ts';
 import { DT } from '../sim/constants.ts';
 import { surfaceMaterial } from './materials.ts';
 
@@ -183,6 +183,8 @@ const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _nm = new THREE.Matrix
 
 export class HorsesView {
   readonly group = new THREE.Group();
+  /** pose do pescoço e da cabeça (neckPose da sim), reaproveitada a cada cavalo */
+  private readonly np = newNeckPose();
   /** posição da câmera (para o nível de detalhe) e a distância até onde as mechas finas aparecem (m) */
   cam: THREE.Vector3 | null = null;
   detailDist = 45;
@@ -674,18 +676,18 @@ export class HorsesView {
 
       // pescoço e cabeça: aceno no passo (duas vezes por passada), firme no trote, vai e vem no galope; estica com a
       // velocidade, levanta na freada, baixa para pastar parado, joga para trás empinando; vira para dentro da curva
-      const graze = !moving && h.state === 'stand' ? Math.max(0, Math.sin(t * 0.25 + h.id * 1.7) - 0.55) * 1.6 : 0;
+      // (a conta é a da sim, neckPose, com o relógio da sim: as peças sólidas do cavalo seguem a mesma pose)
       const hurt = Math.max(0, 1 - (h.time - h.hurtT) * 3);
       const nod = wWalk * Math.sin(ph * TAU * 2 + 0.6) * 0.07 * ampK + wTrot * Math.sin(ph * TAU * 2) * 0.02
         + gal * Math.sin(ph * TAU - 0.4) * 0.14;
       const surge = lp(h.prevSurge, h.surge);
-      e.neck.rotation.x = graze * 0.75 + gal * 0.32 + wTrot * 0.08 + nod - rear * 0.5 - hurt * 0.45 + fallT * 0.6 - surge * 0.25;
-      e.neck2.rotation.x = graze * 0.4 + gal * 0.12 + nod * 0.6 - rear * 0.2 - surge * 0.15;
-      e.head.rotation.x = graze * 0.35 - gal * 0.25 + rear * 0.35 - hurt * 0.3 - nod * 0.5 + surge * 0.1;
-      const look = h.yawRate * 0.22 + (moving ? 0 : Math.sin(t * 0.37 + h.id * 2.3) * 0.25 * (1 - graze));
-      e.neck.rotation.y = look * 0.5;
-      e.head.rotation.y = look * 0.6;
-      e.head.rotation.z = -look * 0.3;
+      const np = neckPose(h, sp, ph, rear, surge, fallT, h.time - (1 - alpha) * DT, this.np);
+      e.neck.rotation.x = np.neckX;
+      e.neck2.rotation.x = np.neck2X;
+      e.head.rotation.x = np.headX;
+      e.neck.rotation.y = np.neckY;
+      e.head.rotation.y = np.headY;
+      e.head.rotation.z = np.headZ;
       // orelhas: viram de vez em quando; deitadas no galope, com dor e empinado
       for (let i = 0; i < 2; i++) {
         const tw = Math.max(0, Math.sin(t * 0.9 + h.id * 3.1 + i * 2.2) - 0.7) * 2.5;

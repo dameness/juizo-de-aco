@@ -1708,7 +1708,8 @@ async function boot() {
       ...gfx.info(), recursos: gfx.features.join(' '), ajuste: tuner.isTuning ? 'medindo' : 'ok',
     }));
     window.__juizo.frames++;
-    if (window.__juizo.frames > 30 && !ld.visible) window.__juizo.ready = true;
+    // pronto só com a tela de carregamento já sumida (no esmaecer de 260 ms o print ainda pegava a tela por cima)
+    if (window.__juizo.frames > 30 && ld.gone) window.__juizo.ready = true;
   });
 
   // ---------------- primeira partida ----------------

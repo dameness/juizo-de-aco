@@ -591,8 +591,8 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   ~3–8× mais barato; sons inaudíveis não criam nós de áudio (74% a menos num BR). scripts/bench-sim.ts e scripts/prof-br.ts.
 - Geral: lição da bandagem com janela de 2–5 s; som de manivela e de bandagem; save de torneio além do último campeão;
   liça reinicia montada; memória de gráficos liberada entre partidas.
-- Pendentes: estocada de espada longa/montante a ~1,4 m raspa no antebraço (pose da guarda); cavalo ainda atravessa cabeça de
-  outro cavalo; reentrar numa partida online em andamento; besta recarrega a galope; sim ~2,2 ms/passo (60% na física).
+- Pendentes: estocada de espada longa/montante a ~1,4 m raspa no antebraço (pose da guarda); ~~cavalo ainda atravessa cabeça de
+  outro cavalo~~ (resolvido em "Física de encostar"); reentrar numa partida online em andamento; besta recarrega a galope; sim ~2,2 ms/passo (60% na física).
 
 ## Pendências, PRs do Vitor e crítico de fora
 - Estocada de espada longa a ~1,4 m: o armado subia a ponta do lado direito, onde fica a mão esquerda solta de quem luta com
@@ -753,3 +753,24 @@ Playtest de jogador novo: o jogo congelava por segundos ao entrar em qualquer mo
 - Verificar no PC (GPU integrada): tempo real da etapa "Compilando os shaders" em WebGL2 e em WebGPU (`?backend=webgpu`), se o jogo é solto sem engasgo, e se a tela some só quando o jogo responde.
 ## Ritmo do BR
 - Zona de 7,2 → 11,1 min (primeira espera 75 → 150 s); esconderijo (acampamento) a ≤13 m de cada nascimento; acampamento com mais armadura; bots saqueiam e evitam brigar até a zona apertar (`heat` em `brbot.ts`). `scripts/ritmo-br.ts` mede duração, 1ª morte e "restam 8" por seed; `tests/ritmo-br.test.ts`. Detalhes e tabela em docs/DECISOES.md.
+
+## Física de encostar: ladeiras, cavalo sólido e arma nas vestes (21/12)
+Pedido do dono: objetos "mais duros" (atravessar o cavalo, arma passando pela roupa) e o bug das descidas.
+- **Ladeiras** (`src/sim/physics/ground.ts`): parado, cavaleiro e cavalo escorregavam (o cavalo pousava com a velocidade
+  de queda e a levava rampa abaixo); subindo, a velocidade horizontal era projetada na rampa e a perda se acumulava
+  (correndo a 20°: ~1,3 m/s). Agora a velocidade no chão segue a rampa (`alongGround`), a queda zera ao pousar e a subida
+  perde de propósito só `1 − k·tan θ` (k 0,3 a pé, 0,25 cavalo). Parado 10 s: 0,00 m de 0° a 38°; correndo sobe
+  4,30 → 4,05 m/s a 30°; trote 4,60 → 4,53. `scripts/medir-ladeira.ts`, `tests/ladeira.test.ts`.
+- **Cavalo sólido** (`horse.ts` `HORSE_PARTS`): tronco, pescoço, alto do pescoço e cabeça viram cápsulas cinemáticas que
+  seguem a pose do desenho (`neckPose` em tempo de sim, o mesmo que o `horseview.ts` usa). Camada `L_HORSE` bate no
+  corpo, nos membros e nos destroços; a cápsula de andar do cavaleiro bate no cavalo por `L_CHAR_HORSE`. Quem monta fica
+  no mesmo grupo (não bate no próprio cavalo; 1,2 s de graça ao descer). Sem ninguém a 9 m as peças estacionam. Cavalo ×
+  cavalo usa a folga 3D das peças (a cabeça não entra no outro) e o atropelo mede pela peça mais perto. `tests/cavalo-solido.test.ts`.
+- **Arma nas vestes:** medido contra a malha desenhada (`tests/vestes-medir.test.ts`, `MEDIR=1`; silhuetas em
+  `tests/vestes-svg.test.ts`, `SVG=1`): correndo com arma de duas mãos o pomo/cabo passava ~30 cm pela coxa direita em
+  74–100% dos quadros. Agora a arma contorna as coxas ao correr sem golpe nem guarda há 0,3 s (`keepWeaponOffBody` no
+  animator): 5–12% (montante, lança, machado, espada longa). `tests/arma-coxa.test.ts`.
+- **Sobra (ver DECISOES):** na guarda de descanso de duas mãos o cabo ainda cruza a barriga/saia; golpes afundam 5–10 cm
+  na armadura desenhada (a cápsula física é mais fina que a placa); saias longas são atravessadas pela lâmina.
+- Prints: `waitReady` espera a tela de carregamento sumir e mais 20 quadros (pegava o fade). `scripts/foto.ts` tira
+  prints avulsos por query.
