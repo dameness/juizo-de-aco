@@ -89,7 +89,7 @@ describe('battle royale', () => {
   it('o fogo mata quem fica fora do anel', async () => {
     const m = await Match.create(brCfg(7, { count: 2, zoneScale: 0.05 }));
     const sim = m.sim, br = sim.br!, p = m.player!;
-    expect(ZONE_TOTAL).toBeLessThan(15 * 60);
+    expect(ZONE_TOTAL).toBeLessThan(12 * 60); // calendário de 8–12 min (tests/ritmo-br.test.ts)
     // fica parado na borda do vale até o anel passar
     let burned = false;
     for (let i = 0; i < 60 * 60 && !p.dead; i++) { m.step(neutralInput()); if (p.burning > 0) burned = true; }
