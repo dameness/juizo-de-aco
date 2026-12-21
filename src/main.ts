@@ -35,7 +35,7 @@ import { heightAt } from './sim/world/terrain.ts';
 import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
-import { Hud } from './ui/hud.ts';
+import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
@@ -1097,6 +1097,8 @@ async function boot() {
     return best;
   };
   let tv: ReturnType<typeof threatView> = null;
+  /** botões do jogador no quadro anterior (borda para o aviso de fôlego) */
+  let lastBtns = 0;
   let xhair: { label: string; on: boolean; reach: boolean } | null = null;
   const aimBodies: AimBody[] = [];
   const aimIds: number[] = [];
@@ -1422,6 +1424,10 @@ async function boot() {
       const humanFoe = !!m.cfg.seats && !!m.foe && m.seatKnights.includes(m.foe);
       const diff = m.cfg.mode !== 'duel' || humanFoe ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
       hud.update(dt, camK, scene === 'br' || scene === 'team' ? brFoe(camK) : m.foe, diff);
+      // tecla recusada por falta de fôlego: aviso e a barra pisca (antes o clique sumia sem resposta)
+      const pb = p && !p.dead ? m.inputs[p.id]?.buttons ?? 0 : 0;
+      if (p && !p.dead && staminaRefused(pb & ~lastBtns, p.stamina, p.canAct() && p.combat.act === 'none', p.mount >= 0)) hud.tired(t);
+      lastBtns = pb;
       let shown = false, lx = 0, ly = 0;
       const markId = m.lockTarget >= 0 ? m.lockTarget : bowTrack;
       if (markId >= 0 && !cine.active) {
@@ -1450,6 +1456,7 @@ async function boot() {
       hud.softAt(sx, sy);
       hud.xhStamina(hudOk && xhair ? p!.stamina / 100 : null);
       tv = threatView(p);
+      if (tv && net && online()) tv.eta = threatLead(tv.eta, net.delayMs);
       hud.threat(tv, menu.settings.warn);
       const dirOn = input.picking() && !!p && !p.dead && p.state === 'stand' && !cine.active && !hud.endVisible && !brhud.resultVisible;
       hud.stance(dirOn ? input.stance : null, tv, shown ? lx : undefined, shown ? ly : undefined);

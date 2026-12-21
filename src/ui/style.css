@@ -170,6 +170,9 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#a8191b, #690a0a); transition: width 0.12s; }
 .bar.st i { background: linear-gradient(#c2bbab, #7b756a); }
 .bar.st.low i { background: linear-gradient(#c98a2a, #74480e); }
+/* clique recusado por falta de fôlego: a barra pisca em vermelho */
+.bar.st.refused { animation: tiredflash 0.5s ease-out 2; }
+@keyframes tiredflash { 0% { box-shadow: 0 0 0 2px rgba(220,60,40,0.95), 0 1px 5px rgba(0,0,0,0.7); } 100% { box-shadow: 0 1px 5px rgba(0,0,0,0.7); } }
 .bar b { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; font: 400 10.5px/1 var(--font); text-transform: uppercase;
   color: rgba(220,212,196,0.75); text-shadow: 0 1px 2px #000; letter-spacing: 0.14em; white-space: nowrap; }
 .bar.hst { width: 82%; }
@@ -728,4 +731,11 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
   #invpanel .slot .it:not(.stack .it) { --ic: 42px; padding: 3px 4px 6px; }
   #invpanel .slot .it-n { font-size: 13px; }
   #invpanel .stack .it-ic.small { width: 28px; height: 28px; }
+}
+
+/* tela grande (1080p para cima): o HUD fixo nos cantos cresce 25% (em 1920×1080 a vida, o cinto e os avisos ficavam
+   miúdos). Só o que é ancorado num canto ou no meio de cima/baixo; a mira, o anel do aparo, as marcas e o minimapa
+   (clicável) seguem coordenadas da tela e ficam como estão. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .hud-me, .hud-foe, .br-top, .br-feed, .br-zone, .br-belt, #lesson { zoom: 1.25; }
 }

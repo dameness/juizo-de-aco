@@ -32,6 +32,7 @@ export function grappleToast(move: GrappleMove, i: number, weapon?: string): str
 }
 import { deathText, type KnightStats, type MatchResult } from '../game/match.ts';
 import { DMG } from '../sim/combat/damage.ts';
+import { BTN } from '../sim/input.ts';
 
 /** Golpe vindo na direção do jogador, como o HUD o mostra (posição de tela do atacante, linha e tempo até chegar). */
 /** Colunas da grade de números da tela de fim: 3 ou 4, a que fecha as linhas ou ao menos não deixa um número sozinho
@@ -47,6 +48,26 @@ export const fillRange = (i: HTMLInputElement) => i.style.setProperty('--p', `${
 
 export interface ThreatView { x: number; y: number; h: 'high' | 'mid' | 'low'; side: number; thrust: boolean; eta: number; grab?: boolean }
 export type WarnMode = 'full' | 'dir' | 'off';
+
+/**
+ * A tecla que a sim recusa por falta de fôlego (golpe, estocada e chute abaixo de 4; rolar até 12), com o cavaleiro
+ * livre para agir: antes nada acontecia e parecia que o botão tinha falhado. `edge` = botões que acabaram de descer.
+ */
+export function staminaRefused(edge: number, stamina: number, idle: boolean, mounted: boolean): boolean {
+  if (!idle) return false;
+  if (edge & (BTN.ATTACK | BTN.THRUST | BTN.KICK) && stamina < 4) return true;
+  return !mounted && (edge & BTN.ROLL) !== 0 && stamina <= 12;
+}
+
+/**
+ * Online o clique chega à sim com o atraso da rede (`delayMs`: ida e volta + fila): o anel mostrava o tempo da tela e
+ * quem apertava no "AGORA" aparava tarde ou levava o golpe. O tempo até o contato que o anel mostra desconta esse
+ * atraso (até 0,25 s); offline o atraso é 0.
+ */
+export function threatLead(eta: number, delayMs: number): number {
+  const lead = delayMs > 0 ? Math.min(0.25, delayMs / 1000) : 0;
+  return Math.max(0, eta - lead);
+}
 
 /** Formas da silhueta (vista de frente; a direita do cavaleiro fica à esquerda de quem olha). viewBox 0 0 100 212. */
 const SHAPES: Record<Region, string> = {
@@ -459,6 +480,16 @@ export class Hud {
     const f = this.els['parry-flash'];
     f.classList.remove('on', 'perfect'); void f.offsetWidth;
     f.classList.add('on'); if (perfect) f.classList.add('perfect');
+  }
+
+  /** Fôlego recusou a ação: aviso curto e a barra pisca (no máximo uma vez a cada 1,2 s). */
+  private tiredT = 0;
+  tired(now: number) {
+    if (now - this.tiredT < 1.2) return;
+    this.tiredT = now;
+    this.toast('Sem fôlego', 0.8);
+    const b = this.els.st;
+    b.classList.remove('refused'); void b.offsetWidth; b.classList.add('refused');
   }
 
   toast(text: string, sec = 1.1) {

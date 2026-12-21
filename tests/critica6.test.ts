@@ -60,3 +60,50 @@ describe('rótulo da mira sem ninguém nela', () => {
     expect(idleAimLabel(0.4, 'cut', 0, true)).toBe('corte alto');
   });
 });
+
+describe('anel do aparo online', () => {
+  it('desconta o atraso da rede: o "AGORA" acende quando o clique ainda chega a tempo', async () => {
+    const { threatLead } = await import('../src/ui/hud.ts');
+    expect(threatLead(0.3, 0)).toBe(0.3); // offline nada muda
+    expect(threatLead(0.3, -1)).toBe(0.3); // sem medida ainda
+    expect(threatLead(0.2, 80)).toBeCloseTo(0.12, 6); // com 80 ms, 0,2 s na tela já é o perfeito na sim
+    expect(threatLead(0.05, 80)).toBe(0);
+    expect(threatLead(1, 2000)).toBeCloseTo(0.75, 6); // teto de 0,25 s
+  });
+});
+
+describe('fôlego que recusa a tecla', () => {
+  it('avisa quando o golpe, a estocada, o chute ou o rolamento não saem por falta de fôlego', async () => {
+    const { staminaRefused } = await import('../src/ui/hud.ts');
+    const { BTN } = await import('../src/sim/input.ts');
+    expect(staminaRefused(BTN.ATTACK, 3, true, false)).toBe(true);
+    expect(staminaRefused(BTN.ATTACK, 5, true, false)).toBe(false);
+    expect(staminaRefused(BTN.KICK, 2, true, false)).toBe(true);
+    expect(staminaRefused(BTN.ROLL, 10, true, false)).toBe(true); // rolar pede mais de 12
+    expect(staminaRefused(BTN.ROLL, 10, true, true)).toBe(false); // montado o Espaço empina
+    expect(staminaRefused(BTN.ROLL, 13, true, false)).toBe(false);
+    expect(staminaRefused(BTN.ATTACK, 1, false, false)).toBe(false); // no meio de outra ação fica na fila
+    expect(staminaRefused(BTN.GUARD, 0, true, false)).toBe(false);
+  });
+
+  it('bate com a sim: a 3 de fôlego o golpe não sai; a 13 o rolamento sai', async () => {
+    const { Match } = await import('../src/game/match.ts');
+    const { neutralInput } = await import('../src/sim/input.ts');
+    const { BTN } = await import('../src/sim/input.ts');
+    const m = await Match.create({ mode: 'sandbox', loadout: 'duelist', foe: 'gambeson', ai: 'idle', seed: 3 } as any);
+    try {
+      const p = m.player!;
+      for (let i = 0; i < 30; i++) m.step(neutralInput(p.yaw));
+      p.stamina = 3; p.staminaDelay = 5;
+      const f = neutralInput(p.yaw); f.buttons = BTN.ATTACK;
+      m.step(f); m.step(f);
+      expect(p.combat.act).toBe('none');
+      const g = neutralInput(p.yaw);
+      for (let i = 0; i < 3; i++) m.step(g);
+      p.stamina = 13;
+      g.buttons = BTN.ROLL; g.moveZ = 1;
+      m.step(g);
+      expect(p.state).toBe('roll');
+    } finally { m.sim.dispose(); }
+  });
+});
