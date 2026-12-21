@@ -555,3 +555,11 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   do quadril: a canela entrava até 10 cm no flanco (o pé ficava por baixo da barriga). Pé 14 cm mais alto e 5 cm mais
   para fora, joelho aberto (polo da IK para o lado); estribos do horseview seguem o pé. Canela 3–7 cm fora do flanco no
   passo, trote e galope (`tests/estribo.test.ts`, mede contra a casca do tronco via `barrelHalfWidth`).
+
+## Ritmo do BR (playtest de jogador novo)
+- **Problema medido** (6 seeds, 16 bots só de bots, `node scripts/ritmo-br.ts`): fim em 2,8–5,0 min, 8 vivos em 1,3–2,4 min, primeira morte em 34–61 s. A zona começava a andar aos 75 s e o jogador novo nascia de gibão a 40 m do primeiro saque.
+- **Alvo (decisão do dono): partida de 8 a 12 min com 16 cavaleiros.** Calendário da zona em `ZONE_STAGES`: primeira espera 150 s (2,5 min parado), depois 80/65/55/45/30 s; avanços 60/45/40/35/30/30 s; fecha em 11,1 min. `zs` (zoneScale) continua multiplicando tudo.
+- **Esconderijo de nascimento:** cada um dos 16 pontos de nascimento ganha um acampamento garantido a 7–13 m (`valley.ts`, sorteio próprio `krng`: o resto do vale não muda). Peso de armadura no acampamento subiu (~39% dos itens, ~70% de achar ao menos uma peça por abertura); o resto de `data/loot.json` ficou.
+- **Bots menos agressivos cedo** (`brbot.ts`): `heat` = quanto da zona já correu (0 até 40%, cheio em 80%). Caçar só com `heat > 0` e alcance × `heat`; só briga a mais de 3,2 m (salvo provocação ou os 10% mais briguentos) até `heat > 0,75`; evita recipiente que outro bot alcança antes (cada um saqueia o seu lado). No fim (≤3 vivos ou etapa ≥ 4) caça sem limite de alcance, como antes.
+- Sobra: os mais fortes (Brasa do feiticeiro, 54 m) ainda decidem finais depressa; a primeira morte de duas seeds fica perto de 1 min (duelo de adaga no mesmo acampamento).
+

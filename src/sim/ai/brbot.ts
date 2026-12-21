@@ -21,6 +21,11 @@ import type { Enclosure } from '../world/types.ts';
 import type { Item } from '../knight/equipment.ts';
 import { DM } from '../dmath.ts';
 
+/** Fração do calendário da zona em que os bots começam a caçar (0,4 ≈ 4,4 min) e em quanto ela leva para chegar ao máximo. */
+const HUNT_FROM = 0.4, HUNT_RAMP = 0.4;
+/** Só os bots mais briguentos (agressividade acima disto) puxam briga cedo, a poucos metros */
+const EAGER_AGGR = 0.9;
+
 export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage' | 'mount';
 
 const obstacleCache = new WeakMap<object, Obstacles>();
@@ -409,7 +414,12 @@ export class BrBot {
     // lutar: inimigo colado, alguém me atacando, ou alvo executável perto
     // arqueiro com flechas luta de longe (com linha livre)
     const ranged = rangedPick(k.eq) >= 0;
-    const fightR = k.mount >= 0 ? 28 : ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
+    // agressividade pelo relógio da partida: nos primeiros minutos o bot saqueia e anda (não sai atrás de ninguém e só
+    // briga por provocação ou quase encostado, salvo os mais briguentos); o apetite de caça cresce quando a zona começa
+    // a fechar e no fim não há limite de alcance (docs/DECISOES.md, "Ritmo do BR")
+    const heat = clamp((z.progress - HUNT_FROM) / HUNT_RAMP, 0, 1);
+    const eager = heat > 0.75 || this.aggression > EAGER_AGGR;
+    const fightR = !eager ? 3.2 : k.mount >= 0 ? 28 : ranged && foe && fd < 22 && !wallBetween(sim, k, foe.pos.x, foe.pos.z, fd) ? 22 : 5.5;
     if (foe && (fd < fightR || (foe && executable(foe) && fd < 9)) && !(inside < -4 && fd > 2.5)) { this.targetId = foe.id; set('fight'); return; }
     if (attacker && !attacker.dead && k.distanceTo(attacker) < 9) { this.targetId = attacker.id; set('fight'); return; }
     if (threat && td < 9) { this.targetId = threat.id; set('fight'); return; }
@@ -432,13 +442,13 @@ export class BrBot {
       set('hunt'); return;
     }
     // caçar: bem armado e inteiro, ou no fim (poucos vivos, fogo fechando); prefere quem já está brigando
-    const late = br.aliveCount <= 4 || z.stage >= 3;
-    if (foe && ((hpF > 0.55 && (tier >= 2 || gear >= 1.6)) || (late && hpF > 0.3) || (br.aliveCount <= 2))) {
+    const late = br.aliveCount <= 3 || z.stage >= 4;
+    if (foe && ((heat > 0 && hpF > 0.55 && (tier >= 2 || gear >= 1.6)) || (late && hpF > 0.3) || (br.aliveCount <= 2))) {
       let best: Knight | null = null, bs = -1e9;
       for (const o of sim.knights) {
         if (o === k || o.dead) continue;
         const d = k.distanceTo(o);
-        if (d > (late ? 400 : 35 + 45 * this.aggression)) continue;
+        if (d > (late ? 400 : (35 + 45 * this.aggression) * heat)) continue;
         let busy = false;
         for (const p of sim.knights) if (p !== o && p !== k && !p.dead && o.distanceTo(p) < 4) busy = true;
         const s = -d + (busy ? 25 : 0) + (o.hp < 50 ? 10 : 0) - o.eq.armorLevel() * 4;
@@ -511,7 +521,16 @@ export class BrBot {
     if (inNext < 4 && (z.phase !== 'wait' || -inNext > z.remaining * 1.3)) return;
     const d = DM.hypot(x - k.pos.x, zz - k.pos.z);
     if (d > 260) return;
-    const u = value * DM.exp(-d / 85);
+    let u = value * DM.exp(-d / 85);
+    // cedo na partida evita o recipiente que outro já está mais perto de alcançar (cada um saqueia o seu lado do vale;
+    // era onde os primeiros duelos aconteciam, dois bots no mesmo acampamento)
+    if (kind === 'container' && z.progress < HUNT_FROM + HUNT_RAMP) {
+      for (const o of sim.knights) {
+        if (o === k || o.dead) continue;
+        const od = DM.hypot(x - o.pos.x, zz - o.pos.z);
+        if (od < 30 && od < d) { u *= 0.15; break; }
+      }
+    }
     if (u > _lb.u) { _lb.u = u; _lb.found = true; _lb.kind = kind; _lb.id = id; _lb.x = x; _lb.z = zz; }
   }
 

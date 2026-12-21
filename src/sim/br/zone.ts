@@ -8,14 +8,16 @@ import { DM } from '../dmath.ts';
 
 export interface ZoneStage { wait: number; shrink: number; r: number; dps: number }
 
-/** Etapas: espera, avanço, raio final da etapa e dano por segundo fora do anel durante a etapa. */
+/** Etapas: espera, avanço, raio final da etapa e dano por segundo fora do anel.
+ *  Calendário para uma partida de 8 a 12 min com 16 cavaleiros (antes 7,2 min e a primeira morte em ~40 s): a primeira
+ *  espera é longa (2,5 min parado: dá tempo de saquear e se mexer), e as seguintes encurtam aos poucos. */
 export const ZONE_STAGES: ZoneStage[] = [
-  { wait: 75, shrink: 40, r: 210, dps: 1.2 },
-  { wait: 50, shrink: 32, r: 135, dps: 1.8 },
-  { wait: 42, shrink: 28, r: 80, dps: 2.8 },
-  { wait: 38, shrink: 24, r: 40, dps: 4.2 },
-  { wait: 34, shrink: 20, r: 16, dps: 6.5 },
-  { wait: 25, shrink: 25, r: 0, dps: 10 },
+  { wait: 150, shrink: 60, r: 210, dps: 1.2 },
+  { wait: 80, shrink: 45, r: 135, dps: 1.8 },
+  { wait: 65, shrink: 40, r: 80, dps: 2.8 },
+  { wait: 55, shrink: 35, r: 40, dps: 4.2 },
+  { wait: 45, shrink: 30, r: 16, dps: 6.5 },
+  { wait: 30, shrink: 30, r: 0, dps: 10 },
 ];
 /** Começa cobrindo o vale inteiro (raio jogável 300 + folga para quem nasce na encosta). */
 export const ZONE_START_R = 370;
