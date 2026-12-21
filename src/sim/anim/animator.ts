@@ -611,6 +611,8 @@ function climbPose(a: AnimInput, pose: Pose) {
 }
 
 const CLIMB_REST = v3(0.3, 0.9, 0.12);
+/** mão da arma na borda: lâmina para cima, para fora e um pouco para trás; nós dos dedos para a frente (sobre a borda) */
+const CLIMB_BLADE_D = vNorm(v3(), v3(-0.6, 0.75, -0.25)), CLIMB_BLADE_E = v3(0.2, 0.2, 0.95);
 /** Mãos na borda (IK dos dois braços) enquanto puxa; soltam no fim. A arma vai junto na mão direita. */
 function climbArms(a: AnimInput, pose: Pose, wp: WorldPose) {
   const t = a.t, e = a.climbEdge;
@@ -620,7 +622,9 @@ function climbArms(a: AnimInput, pose: Pose, wp: WorldPose) {
     const s = side === 'R' ? -1 : 1;
     // borda: um palmo para cada lado do centro, a mão em cima (a pegada fica uns 4 cm acima da superfície)
     vSet(_hip, lerp(s * CLIMB_REST.x, s * 0.2, hold), lerp(CLIMB_REST.y, e.y + 0.05, hold), lerp(CLIMB_REST.z, e.z + 0.06, hold));
-    handFromBlade(side === 'R' ? _hand : _handL, side === 'R' ? GRAB_DR : GRAB_D, GRAB_E);
+    // com arma: a lâmina sai do punho para cima e para fora (deitada ao longo da borda ela raspava no topo)
+    if (side === 'R' && a.sword && !a.bowLeft) handFromBlade(_hand, CLIMB_BLADE_D, CLIMB_BLADE_E);
+    else handFromBlade(side === 'R' ? _hand : _handL, side === 'R' ? GRAB_DR : GRAB_D, GRAB_E);
     solveArm(a, pose, wp, side, _hip, side === 'R' ? _hand : _handL);
   }
 }
