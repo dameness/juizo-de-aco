@@ -1910,7 +1910,7 @@ async function boot() {
       player.teleport(c.reach.x, views.ground(c.reach.x, c.reach.z) + 0.1, c.reach.z);
       for (let i = 0; i < 30; i++) { match.step(null); match.pending.length = 0; }
       c.items = [own(makeArmor('cuirass')), own(makeWeapon('longsword', 'fine')), own(makeWeapon('axe', 'rusty')), own({ kind: 'arrows', uid: 0, n: 12 }),
-        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow'))];
+        own({ kind: 'bandage', uid: 0 }), own(makeArmor('mailmitts')), own(makeWeapon('crossbow')), own({ kind: 'elixir', uid: 0 })];
       c.version++;
       const fx0 = Math.sin(player.yaw), fz0 = Math.cos(player.yaw);
       const drop = (it: Item, f: number, r: number) => {
@@ -1918,7 +1918,7 @@ async function boot() {
         br.ground.push({ uid: it.uid, item: it, pos: { x, y: views.ground(x, z), z }, yaw: f * 3 + r, born: sim.time });
       };
       drop(own(makeArmor('bascinet')), 0.9, 0.4); drop(own(makeArmor('greaves')), 1.2, -0.5); drop(own({ kind: 'bolts', uid: 0, n: 8 }), 0.7, -0.2);
-      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); }
+      if (params.has('chao')) { drop(own(makeArmor('gothic')), 1.6, 0.3); drop(own(makeArmor('gauntlets')), 0.6, 0.8); drop(own(makeArmor('vambraces')), 1.9, -0.9); drop(own({ kind: 'arrows', uid: 0, n: 10 }), 0.5, 0.25); drop(own({ kind: 'bandage', uid: 0 }), 1.0, 0.0); drop(own({ kind: 'elixir', uid: 0 }), 0.8, -0.55); }
       br.groundVersion++;
       player.eq.bag[0] = own(makeArmor('hauberk')); player.eq.bag[1] = own(makeWeapon('spear')); player.eq.armor.helmet = own(makeArmor('coif')); player.onArmorChanged();
       if (params.has('cheio')) {
@@ -1933,7 +1933,15 @@ async function boot() {
         player.onArmorChanged();
       }
       if (params.has('inv')) br.open(player, c.id);
-      if (params.has('chao')) {
+      player.eq.elixirs = 2;
+      if (params.has('beber')) {
+        // beber=s: o jogador bebendo o elixir, s segundos depois de apertar H (o rosto e a mão de perto)
+        player.stamina = 20;
+        const n = Math.round(60 * Number(params.get('beber') || 0.65));
+        for (let i = 0; i < n; i++) { const f = neutralInput(player.yaw); f.buttons = i < 2 ? BTN.DRINK : 0; match.step(f); match.pending.length = 0; }
+        orbit.target.set(player.pos.x, player.pos.y + 1.45, player.pos.z);
+        orbit.yaw = player.yaw + Number(params.get('oy') ?? 5.6); orbit.pitch = Number(params.get('op') ?? 0.05); orbit.dist = Number(params.get('od') ?? 1.7);
+      } else if (params.has('chao')) {
         orbit.target.set(player.pos.x + fx0 * 1.1, player.pos.y + 0.2, player.pos.z + fz0 * 1.1);
         orbit.yaw = player.yaw + Number(params.get('oy') ?? 2.4); orbit.pitch = Number(params.get('op') ?? 0.55); orbit.dist = Number(params.get('od') ?? 3.2);
       }

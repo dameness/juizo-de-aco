@@ -11,7 +11,7 @@ import { Pose, WorldPose, forwardKinematics } from '../anim/pose.ts';
 import { animate, leftArmToHilt, newAnimInput, newGripHold, swordPose, type AnimInput, type BodyState, type SwordPose } from '../anim/animator.ts';
 import { Ragdoll } from './ragdoll.ts';
 import { Equipment, type WeaponItem } from './equipment.ts';
-import { LOOT, SPELL, WEAPONS } from '../data.ts';
+import { ELIXIR, LOOT, SPELL, WEAPONS } from '../data.ts';
 import { Combat, DASH, STEP_IN } from '../combat/combat.ts';
 import { GRAP } from '../combat/grapple.ts';
 import type { Rng } from '../rng.ts';
@@ -106,6 +106,10 @@ export class Knight {
   burned = 0;
   stamina = 100;
   staminaDelay = 0;
+  /** vigor do elixir: segundos em que o fôlego volta mais rápido (ELIXIR.regenMul) */
+  vigor = 0;
+  /** vida que o elixir ainda vai devolver (aos poucos, ELIXIR.heal em ELIXIR.healSec) */
+  healLeft = 0;
   balance = 100;
   stun = 0;
   ring = 0;
@@ -297,7 +301,7 @@ export class Knight {
     const n = Equipment.fromLoadout(loadout), e = this.eq;
     for (const sl of Object.keys(e.armor) as (keyof typeof e.armor)[]) e.armor[sl] = n.armor[sl];
     e.swords[0] = n.swords[0]; e.swords[1] = n.swords[1]; e.dagger = n.dagger;
-    e.active = n.active; e.bandages = n.bandages; e.arrows = n.arrows; e.bolts = n.bolts; e.essence = n.essence;
+    e.active = n.active; e.bandages = n.bandages; e.elixirs = n.elixirs; e.arrows = n.arrows; e.bolts = n.bolts; e.essence = n.essence;
     this.onArmorChanged();
     // o ragdoll já foi refeito pela armadura, com a arma nova
     this.onWeaponChanged(false);
@@ -349,10 +353,10 @@ export class Knight {
   // ---------------- passo ----------------
   /** Antes do passo físico. */
   preStep(input: InputFrame) {
-    // montado: sem rolar, chutar, agarrar ou enfaixar (o Espaço é do cavalo)
+    // montado: sem rolar, chutar, agarrar, enfaixar ou beber (o Espaço é do cavalo)
     if (this.mount >= 0) {
       Object.assign(this.mountIn, input);
-      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.BANDAGE);
+      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.BANDAGE | BTN.DRINK);
       input = this.mountIn;
     }
     this.input = input;
@@ -366,7 +370,7 @@ export class Knight {
     // combate limita giro e passo
     const c = this.combat;
     this.turnRateMul = c.act === 'kick' ? 0.3 : c.striking ? 0.25 : c.attacking ? 0.6 : c.act === 'parried' ? 0.3 : c.act === 'grab' || c.act === 'hold' ? 0.5 : 1;
-    this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'parried' || c.act === 'recoil' ? 0.6
+    this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'drink' ? 0.45 : c.act === 'parried' || c.act === 'recoil' ? 0.6
       : c.act === 'grab' ? 0.6 : c.act === 'hold' ? 0.3 : c.guard ? 0.7 : 1;
     if (this.mount >= 0) this.mountedMove(input);
     else this.moveCapsule(input);
@@ -422,7 +426,14 @@ export class Knight {
     if (this.training) { this.bleed = Math.max(0, this.bleed - DT * 0.2); this.hp = Math.min(100, Math.max(1, this.hp + 6 * DT)); }
     // stamina
     this.staminaDelay = Math.max(0, this.staminaDelay - DT);
-    if (this.staminaDelay <= 0) this.stamina = Math.min(100, this.stamina + (STAMINA.regen - this.weight * 6) * DT);
+    if (this.staminaDelay <= 0) this.stamina = Math.min(100, this.stamina + (STAMINA.regen - this.weight * 6) * (this.vigor > 0 ? ELIXIR.regenMul : 1) * DT);
+    // elixir: vigor e a vida que volta aos poucos
+    if (this.vigor > 0) this.vigor = Math.max(0, this.vigor - DT);
+    if (this.healLeft > 0) {
+      const d = Math.min(this.healLeft, ELIXIR.heal / ELIXIR.healSec * DT);
+      this.healLeft -= d;
+      this.hp = Math.min(100, this.hp + d);
+    }
     // essência do feiticeiro (volta sozinha depois de um instante sem conjurar)
     const eq = this.eq;
     eq.essenceDelay = Math.max(0, eq.essenceDelay - DT);

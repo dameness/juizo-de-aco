@@ -41,6 +41,8 @@ export type SimEvent =
   | { type: 'invFail'; knight: number; reason: number; src: number; dst: number; uid: number }
   | { type: 'loot'; knight: number; kind: string; dur: number }
   | { type: 'bandage'; knight: number; done: boolean }
+  /** elixir: começou a beber, bebeu, foi interrompido (o frasco não se gasta) ou não pôde (vigor ainda ativo, fôlego e vida cheios) */
+  | { type: 'drink'; knight: number; phase: 'start' | 'done' | 'cut' | 'vigor' | 'full' }
   | { type: 'reload'; knight: number; done: boolean }
   /** feiticeiro: começou a conjurar (brasa ou repulsão) */
   | { type: 'cast'; knight: number; spell: 'ember' | 'wave' }

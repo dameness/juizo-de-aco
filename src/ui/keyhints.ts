@@ -3,7 +3,7 @@ import type { Knight } from '../sim/knight/knight.ts';
 import { findExecVictim } from '../sim/combat/execution.ts';
 import type { InteractHint } from '../sim/br/br.ts';
 import type { ThreatView } from './hud.ts';
-import { SPELL, WEAPONS } from '../sim/data.ts';
+import { ELIXIR, SPELL, WEAPONS } from '../sim/data.ts';
 
 /** Alcance do Tab com arco, besta ou cajado (m). */
 export const BOW_TAB_RANGE = 60;
@@ -56,9 +56,9 @@ export function keyRows(c: HintCtx): Row[] {
     return rows;
   }
   if (cb.act === 'exec') return rows;
-  if (cb.act === 'loot' || cb.act === 'bandage') {
-    g = cb.act === 'loot' ? 'Revistando' : 'Enfaixando';
-    const stop = cb.act === 'loot' ? 'parar de revistar' : 'parar de enfaixar';
+  if (cb.act === 'loot' || cb.act === 'bandage' || cb.act === 'drink') {
+    g = cb.act === 'loot' ? 'Revistando' : cb.act === 'drink' ? 'Bebendo' : 'Enfaixando';
+    const stop = cb.act === 'loot' ? 'parar de revistar' : cb.act === 'drink' ? 'parar de beber' : 'parar de enfaixar';
     add('Q', `chutar (${stop})`, me.stamina >= 4); add('Espaço', `rolar (${stop})`, me.stamina > 12);
     return rows;
   }
@@ -93,6 +93,14 @@ export function keyRows(c: HintCtx): Row[] {
   };
   // de perto, com arma de tiro na mão: chute e agarrão valem igual
   const closeRows = () => { add('Q', 'chute', near, !!c.foe && fd < 2.2); add('C', 'agarrar', fd < 1.8); };
+  // elixir (só aparece com frasco na bolsa ou o vigor ainda correndo)
+  const nx = me.eq.elixirs;
+  const hRow = () => {
+    if (me.vigor > 0) add('H', `revigorado (${Math.ceil(me.vigor)} s)${nx > 0 ? `, ${nx} elixi${nx > 1 ? 'res' : 'r'}` : ''}`, false);
+    else if (nx <= 0) return;
+    else if (me.stamina >= ELIXIR.minStamina && me.hp >= ELIXIR.minHp) add('H', `elixir (${nx}): fôlego e vida cheios`, false);
+    else add('H', `beber o elixir: fôlego e vigor (${nx})`, free, (me.stamina < 30 || me.hp < 50) && !near);
+  };
   const bRow = () => add('B', n > 0 ? (bleeding ? `enfaixar: estanca o sangue (${n})` : `bandagem (${n}): use sangrando`) : 'sem bandagens', n > 0 && bleeding && free, me.bleed > 1 && !near);
 
   if (me.mount >= 0 && c.ride) {
@@ -135,7 +143,7 @@ export function keyRows(c: HintCtx): Row[] {
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
-    eRow(); bRow();
+    eRow(); bRow(); hRow();
     return rows;
   }
 
@@ -153,7 +161,7 @@ export function keyRows(c: HintCtx): Row[] {
     add('Shift', 'correr'); add('Espaço', 'rolar'); add('Tab', bowTab, true, !!c.bowTrack);
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
-    eRow(); bRow();
+    eRow(); bRow(); hRow();
     return rows;
   }
 
@@ -171,7 +179,7 @@ export function keyRows(c: HintCtx): Row[] {
     if (c.bowTrack) add('Mouse', 'mira em volta do alvo (queda, adiantar)');
     if (c.freeCam) add('Alt', 'olhar em volta');
     g = 'Itens';
-    eRow(); bRow();
+    eRow(); bRow(); hRow();
     return rows;
   }
 
@@ -207,7 +215,7 @@ export function keyRows(c: HintCtx): Row[] {
   if (c.locked && !c.guardDir) add('Mouse', '↑ ↓ altura · puxão ← → troca');
   if (c.freeCam && !c.locked) { add('Alt', 'olhar em volta'); add('V', 'trocar ombro'); }
   g = 'Itens';
-  eRow(); bRow();
+  eRow(); bRow(); hRow();
   return rows;
 }
 

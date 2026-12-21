@@ -170,6 +170,9 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#a8191b, #690a0a); transition: width 0.12s; }
 .bar.st i { background: linear-gradient(#c2bbab, #7b756a); }
 .bar.st.low i { background: linear-gradient(#c98a2a, #74480e); }
+/* vigor do elixir: o fôlego em verde-ervas enquanto volta mais rápido */
+.bar.st.vigor i { background: linear-gradient(#a9c27a, #4f6a2e); }
+.bar.st.vigor { border-color: rgba(170,200,120,0.45); }
 /* clique recusado por falta de fôlego: a barra pisca em vermelho */
 .bar.st.refused { animation: tiredflash 0.5s ease-out 2; }
 @keyframes tiredflash { 0% { box-shadow: 0 0 0 2px rgba(220,60,40,0.95), 0 1px 5px rgba(0,0,0,0.7); } 100% { box-shadow: 0 1px 5px rgba(0,0,0,0.7); } }

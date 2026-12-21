@@ -517,10 +517,10 @@ export function applyStrike(host: HitHost, a: Knight, v: Knight, bone: number, r
   v.hurtT = v.host.time;
   v.hp -= res.damage;
   v.wounds[REGIONS.indexOf(region)] += res.damage;
-  // golpe que fere interrompe a bandagem
+  // golpe que fere interrompe a bandagem e o elixir
   const va = v.combat.act;
   // golpe que encosta no armado do agarrão o corta (mesmo resvalando na placa)
-  if ((res.damage > 2 && (va === 'bandage' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
+  if ((res.damage > 2 && (va === 'bandage' || va === 'drink' || va === 'loot' || va === 'reload' || va === 'grab' || va === 'hold' || va === 'held')) || (va === 'grab' && v.combat.phase === 'wind')) v.combat.interrupt();
   v.bleed = Math.min(DMG.bleed.max * 2, v.bleed + res.bleed);
   // empurrão físico no osso
   if (v.rag && res.impulse > 0) {

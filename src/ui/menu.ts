@@ -51,6 +51,7 @@ const CONTROLS: [string, string][] = [
   ['I', 'battle royale: inventário (o que você veste, a bolsa e o que está no chão ao alcance). No painel: arraste entre as colunas; duplo clique ou botão direito pega, veste ou guarda na bolsa; arraste para a esquerda para largar. E, I, Tab ou Esc fecham'],
   ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
   ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'],
+  ['H', 'battle royale: beber o elixir de ervas (1,3 s andando devagar): fôlego cheio, um pouco de vida aos poucos e 20 s de vigor (o fôlego volta mais rápido). Um golpe interrompe sem gastar o frasco'],
   ['Alt (segurar)', 'olhar em volta sem virar o corpo'],
   ['V', 'trocar o ombro da câmera'],
   ['Roda do mouse', 'aproxima e afasta a câmera'],
@@ -181,7 +182,7 @@ export class Menu {
           A muralha de fogo fecha o vale até a torre. Só um sai andando.</p>
           <h3>Dificuldade dos outros</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
-          <p class="hint"><kbd>E</kbd> abrir baú / revistar corpo · <kbd>I</kbd> inventário (arraste os itens) · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> trocar de arma · <kbd>G</kbd> largar · <kbd>B</kbd> enfaixar · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
+          <p class="hint"><kbd>E</kbd> abrir baú / revistar corpo · <kbd>I</kbd> inventário (arraste os itens) · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> trocar de arma · <kbd>G</kbd> largar · <kbd>B</kbd> enfaixar · <kbd>H</kbd> beber o elixir · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
           <div class="row-go stick-go"><button class="go" data-a="br">Entrar no vale</button></div>
         </section>
         <section class="panel" data-panel="team">

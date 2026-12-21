@@ -3,7 +3,7 @@
 import { DT } from '../constants.ts';
 import { BTN, type InputFrame } from '../input.ts';
 import { clamp, wrapAngle } from '../math.ts';
-import { WEAPONS } from '../data.ts';
+import { ELIXIR, WEAPONS } from '../data.ts';
 import { Rng } from '../rng.ts';
 import { DIFFICULTIES, DuelBot, rangedPick, type Difficulty } from './duelist.ts';
 import { RiderBot } from './rider.ts';
@@ -21,7 +21,7 @@ import type { Enclosure } from '../world/types.ts';
 import type { Item } from '../knight/equipment.ts';
 import { DM } from '../dmath.ts';
 
-export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage' | 'mount';
+export type BrGoal = 'wander' | 'loot' | 'zone' | 'hunt' | 'flee' | 'fight' | 'bandage' | 'drink' | 'mount';
 
 const obstacleCache = new WeakMap<object, Obstacles>();
 function obstaclesFor(sim: Sim): Obstacles {
@@ -199,8 +199,8 @@ export class BrBot {
         this.threatId = k.killer; this.threatUntil = sim.time + 7;
       }
     }
-    // bandagem em curso: espera (se apanhar, a ação é interrompida e a luta assume)
-    if (c.act === 'bandage') { out.yaw = k.yaw; return out; }
+    // bandagem ou elixir em curso: espera (se apanhar, a ação é interrompida e a luta assume)
+    if (c.act === 'bandage' || c.act === 'drink') { out.yaw = k.yaw; return out; }
     if (this.tick >= this.nextDecide) { this.decide(sim); this.nextDecide = this.tick + 18 + (k.id % 5); }
     if (k.mount >= 0) { this.thinkMounted(sim, out); this.pickWeapon(out); return out; }
     switch (this.goal) {
@@ -221,6 +221,11 @@ export class BrBot {
         out.yaw = k.yaw;
         if (k.bleed < 0.05 || k.eq.bandages <= 0) { this.nextDecide = 0; break; }
         if (!this.pressed && c.act === 'none') { out.buttons |= BTN.BANDAGE; this.pressed = true; } else this.pressed = false;
+        return out;
+      case 'drink':
+        out.yaw = k.yaw;
+        if (!wantsElixir(k) || k.mount >= 0) { this.nextDecide = 0; break; }
+        if (!this.pressed && c.act === 'none') { out.buttons |= BTN.DRINK; this.pressed = true; } else this.pressed = false;
         return out;
       case 'loot': this.doLoot(sim, out); break;
       case 'mount': {
@@ -415,6 +420,8 @@ export class BrBot {
     if (threat && td < 9) { this.targetId = threat.id; set('fight'); return; }
     // enfaixar longe de todos (e não debaixo de flechas)
     if (k.bleed > 0.6 && k.eq.bandages > 0 && fd > 13 && !threat) { set('bandage'); return; }
+    // elixir: sem fôlego ou ferido, longe de todos (bebe parado)
+    if (k.mount < 0 && wantsElixir(k) && (k.stamina < 45 || hpF < 0.65) && fd > 13 && !threat) { set('drink'); return; }
     // fogo: fora do anel ou do próximo quando ele está para fechar
     const travel = Math.max(0, -insideNext) / 2.6;
     if (inside < 6 || (insideNext < 0 && (z.phase === 'shrink' || z.remaining < travel * 1.6 + 12))) {
@@ -644,4 +651,9 @@ export class BrBot {
       } else if (moved > 2) this.stuck = Math.max(0, this.stuck - 1);
     }
   }
+}
+
+/** Tem elixir e ele serviria agora (vigor acabou, fôlego ou vida abaixo do que a sim aceita). */
+function wantsElixir(k: Knight): boolean {
+  return k.eq.elixirs > 0 && k.vigor <= 0 && (k.stamina < ELIXIR.minStamina || k.hp < ELIXIR.minHp);
 }

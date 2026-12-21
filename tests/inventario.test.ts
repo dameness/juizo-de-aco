@@ -464,11 +464,13 @@ describe('saque: armas de mão 20% mais comuns', () => {
       const baseMelee = rolls * melee / tot, baseRest = rolls * (tot - melee - (def.items.find(([s]) => s === 'nothing')?.[1] ?? 0)) / tot;
       expect(meleeExtraChance(def)).toBeCloseTo(0.2 * baseMelee, 6);
       const rng = new Rng(11), N = 20000;
-      let m = 0, o = 0;
-      for (let i = 0; i < N; i++) for (const it of rollLoot(kind, rng)) { if (it.kind === 'weapon' && !isRanged(it.type)) m++; else o++; }
+      let m = 0, o = 0, x = 0;
+      for (let i = 0; i < N; i++) for (const it of rollLoot(kind, rng)) { if (it.kind === 'weapon' && !isRanged(it.type)) m++; else if (it.kind === 'elixir') x++; else o++; }
       expect(m / N / baseMelee).toBeGreaterThan(1.15);
       expect(m / N / baseMelee).toBeLessThan(1.25);
       expect(Math.abs(o / N - baseRest) / baseRest).toBeLessThan(0.04);
+      // o elixir é um sorteio à parte: sai na chance do recipiente e não muda as contas acima
+      expect(x / N).toBeCloseTo(def.elixir ?? 0, 1);
     }
   });
 });

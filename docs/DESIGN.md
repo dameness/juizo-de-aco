@@ -148,19 +148,26 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 ## Battle royale
 - 16 cavaleiros, nascendo na borda do vale.
 - Saque: casas, carroças, armeiros e baús no castelo, e cadáveres (o corpo vira baú: armadura, armas, bolsa, munição e
-  bandagens ficam nele até alguém pegar). Sem tempo de saque: E num baú ou corpo abre o painel na hora; E num item no chão
+  bandagens e elixires ficam nele até alguém pegar). Sem tempo de saque: E num baú ou corpo abre o painel na hora; E num item no chão
   pega direto; I abre o inventário com o que está perto.
 - Espadas: adaga (inicial e usada nas execuções), espada de armas (uma mão, rápida), espada de mão e meia, espada longa,
   montante (lento, longo alcance, decapita). Qualidades: enferrujada, comum e fina (a fina corta melhor e quebra menos).
 - Inventário estilo PUBG, num painel de três colunas: à esquerda o baú/corpo aberto e o que está no chão ao alcance
-  ("Proximidades"); no meio a bolsa de 6 vagas, a munição (flechas, virotes) e as bandagens (estancam o sangramento, mas
-  demoram e deixam o cavaleiro vulnerável); à direita o equipamento: 5 peças de armadura no corpo, armas 1 e 2 e a adaga.
+  ("Proximidades"); no meio a bolsa de 6 vagas, a munição (flechas, virotes), as bandagens (estancam o sangramento, mas
+  demoram e deixam o cavaleiro vulnerável) e os elixires de ervas; à direita o equipamento: 5 peças de armadura no corpo, armas 1 e 2 e a adaga.
   - Arrastar entre as colunas move; duplo clique ou botão direito faz o movimento automático (veste ou empunha se for
     melhor, senão vai para a bolsa); arrastar para a esquerda larga no chão. Trocar põe o item velho onde o novo estava:
     pegar do chão larga o seu no chão, pegar do baú devolve o seu ao baú. Sem tempo de vestir (só o gesto, 0,5 s).
   - O que está na bolsa pesa 75% e entra no peso que afeta corrida, fôlego, rolamento e levantar.
-  - Itens largados ficam no chão, visíveis (armas, armadura com a malha da peça, feixes de flechas, virotes e bandagens),
-    e qualquer um pega.
+  - Itens largados ficam no chão, visíveis (armas, armadura com a malha da peça, feixes de flechas, virotes, bandagens e
+    frascos de elixir), e qualquer um pega.
+  - Elixir de ervas (H; até 3; frasco de barro vidrado em verde, rolha com lacre): bebe em 1,3 s andando devagar, com a
+    arma baixa e o frasco na boca. Pronto, o fôlego enche, o equilíbrio se firma e vem o vigor: 20 s com o fôlego voltando
+    1,6× mais rápido (a barra fica verde) e +12 de vida aos poucos em 6 s. Golpe que fere, chute, rolar ou queda
+    interrompem sem gastar o frasco. Não se bebe montado, com o vigor ainda ativo ou com fôlego e vida quase cheios.
+    Sai em baús (sorteio à parte, 20–30% por recipiente, fora o armeiro; não tira a vez de outro item) e nos corpos; ninguém
+    começa com ele. Bots bebem longe de todos quando estão sem fôlego ou feridos. Números em `data/damage.json` ("elixir")
+    e `data/loot.json` (maxElixirs, chance por recipiente).
   - Munição sem a arma dela (flechas sem arco, virotes sem besta) só vai arrastando: o automático, o E e os bots pulam.
   - Ação recusada avisa o motivo no painel ("Bolsa cheia", "Não cabe aí", "Longe demais", "Já não está aí", "Aljava
     cheia", "Sem arco: arraste para levar"…).

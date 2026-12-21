@@ -5,10 +5,10 @@ import { Biquad, OnePole, addMode, addNoiseBurst, fadeEdges, normalize, rng, sof
 export type SfxKind =
   | 'clash' | 'parry' | 'parryPerfect' | 'scrape' | 'dent' | 'flesh' | 'stab' | 'bone' | 'mail' | 'chop'
   | 'whoosh' | 'whooshHeavy' | 'stepMud' | 'stepStone' | 'stepWood' | 'stepWater' | 'fall' | 'kick' | 'roll' | 'clank' | 'drop'
-  | 'fire' | 'rain' | 'wind' | 'thunder' | 'crow' | 'bell' | 'creak' | 'hoof' | 'neigh' | 'snort' | 'ratchet' | 'cloth';
+  | 'fire' | 'rain' | 'wind' | 'thunder' | 'crow' | 'bell' | 'creak' | 'hoof' | 'neigh' | 'snort' | 'ratchet' | 'cloth' | 'gulp';
 export const SFX_KINDS: SfxKind[] = ['clash', 'parry', 'parryPerfect', 'scrape', 'dent', 'flesh', 'stab', 'bone', 'mail', 'chop', 'whoosh', 'whooshHeavy',
   'stepMud', 'stepStone', 'stepWood', 'stepWater', 'fall', 'kick', 'roll', 'clank', 'drop', 'fire', 'rain', 'wind', 'thunder', 'crow', 'bell', 'creak', 'hoof', 'neigh', 'snort',
-  'ratchet', 'cloth'];
+  'ratchet', 'cloth', 'gulp'];
 /** Sons em laço (ambiente). */
 export const LOOPS: SfxKind[] = ['fire', 'rain', 'wind', 'ratchet', 'cloth'];
 
@@ -407,6 +407,29 @@ export function synthSfx(kind: SfxKind, seed: number): Float32Array {
         o[i] += lp.run(bp.run(R() * 2 - 1)) * g * (0.7 + 0.3 * Math.sin(t * 2 * Math.PI * 1.7));
       }
       o = loopify(o, sr);
+      break;
+    }
+    case 'gulp': {
+      // elixir (dura o gole, 1,35 s): a rolha sai com um estalo oco, depois três goles (a garganta engole com um baque
+      // grave e o líquido borbulha no gargalo, subindo de tom)
+      o = buf(1.35);
+      const pop = Math.floor(r2(R, 0.07, 0.1) * sr);
+      addNoiseBurst(o, sr, pop, 0.01, r2(R, 1500, 2000), 1.4, 0.45, R, 0.0003);
+      addMode(o, sr, pop, r2(R, 640, 820), 0.4, 0.05, R() * 6.28);
+      for (const t0 of [0.5, 0.74, 0.98]) {
+        const at = Math.floor((t0 + r2(R, -0.025, 0.025)) * sr);
+        thump(o, sr, at, r2(R, 80, 105), 0.55, 0.1);
+        // bolha: senoide curta subindo (o ar entrando no frasco)
+        const f0 = r2(R, 380, 520), f1 = f0 * r2(R, 1.8, 2.4), dur = r2(R, 0.05, 0.08);
+        const st = at + Math.floor(r2(R, 0.03, 0.06) * sr), n = Math.min(o.length - st, Math.ceil(dur * sr));
+        let ph = 0;
+        for (let i = 0; i < n; i++) {
+          const u = i / n;
+          ph += (2 * Math.PI * (f0 + (f1 - f0) * u * u)) / sr;
+          o[st + i] += Math.sin(ph) * 0.22 * Math.sin(Math.PI * u);
+        }
+        addNoiseBurst(o, sr, at, 0.06, r2(R, 500, 700), 1.2, 0.12, R, 0.004);
+      }
       break;
     }
     case 'bell': {

@@ -3,7 +3,7 @@
 import { HORSE } from '../sim/horse.ts';
 import { keyHtml } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
-import { PIECES, SLOTS, SPELL } from '../sim/data.ts';
+import { ELIXIR, PIECES, SLOTS, SPELL } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import type { GrappleMove, SimEvent } from '../sim/events.ts';
@@ -249,6 +249,7 @@ export class Hud {
       setW(this.els.hpFill, me.hp);
       setW(this.els.stFill, me.stamina);
       this.els.st.classList.toggle('low', me.stamina < 22 || me.combat.guardBreak > 0);
+      this.els.st.classList.toggle('vigor', me.vigor > 0 && !me.dead);
       this.els.hp.classList.toggle('low', me.hp < 35 && !me.dead);
       // fôlego do cavalo, embaixo do do cavaleiro, só montado
       const horse = me.mount >= 0 ? me.host.horses?.[me.mount] : undefined;
@@ -273,7 +274,9 @@ export class Hud {
       const b = me.dead ? 0 : me.bleed; // morto: o corpo ainda "sangra" na sim, mas o aviso não serve mais
       setText(this.els.bleed, b > 0.05 ? (b > 3 ? 'sangrando muito' : b > 1 ? 'sangrando' : 'sangramento leve') : '');
       this.els.bleed.classList.toggle('pulse', b > 1);
-      setText(this.els.band, me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens');
+      const nx = me.eq.elixirs;
+      setText(this.els.band, (me.eq.bandages > 0 ? `${me.eq.bandages} bandage${me.eq.bandages > 1 ? 'ns' : 'm'} (B${b > 0.05 ? ' enfaixa' : ' se sangrar'})` : 'sem bandagens')
+        + (nx > 0 ? ` · ${nx} elixi${nx > 1 ? 'res' : 'r'} (H)` : ''));
       const w = me.eq.weapon;
       const grip = me.combat.grip === 'half' ? ' · meia-espada' : me.combat.grip === 'mordschlag' ? ' · mordschlag' : '';
       // a pegada mudou com a mesma arma na mão: aviso no meio da tela
@@ -563,6 +566,12 @@ export class Hud {
       else if (e.type === 'disarm' && e.by === player) this.toast('Desarmou!');
       else if (e.type === 'bandage' && e.knight === player && e.done) this.toast('Ferida enfaixada');
       else if (e.type === 'bandage' && e.knight === player && !e.done) this.toast('Enfaixando…', 2.4);
+      else if (e.type === 'drink' && e.knight === player) {
+        if (e.phase === 'start') this.toast('Bebendo…', ELIXIR.drinkSec);
+        else if (e.phase === 'done') this.toast('Revigorado');
+        else if (e.phase === 'vigor') this.toast('Ainda revigorado', 1.2);
+        else if (e.phase === 'full') this.toast('Fôlego e vida cheios', 1.2);
+      }
     }
   }
 

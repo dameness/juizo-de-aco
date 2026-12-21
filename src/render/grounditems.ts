@@ -1,12 +1,12 @@
 // Itens largados no chão do battle royale (as armas soltas são objetos físicos e já aparecem pelo WorldView):
 // peça de armadura deitada (a malha da própria peça, tirada do modelo do cavaleiro), aljava, feixe de virotes, rolo de
-// bandagem. Só lê `br.ground`.
+// bandagem, frasco de elixir. Só lê `br.ground`.
 import * as THREE from 'three/webgpu';
 import type { BattleRoyale, GroundItem } from '../sim/br/br.ts';
 import { Equipment, makeArmor, type Item } from '../sim/knight/equipment.ts';
 import { PIECES } from '../sim/data.ts';
 import { B, REST_POS } from '../sim/skeleton.ts';
-import { ModelBuilder, box, cylinder, type Geo, type MatId } from './knight/geo.ts';
+import { ModelBuilder, box, cylinder, lathe, type Geo, type MatId } from './knight/geo.ts';
 import { buildKnightModel, lookFor } from './knight/model.ts';
 import { knightMaterials } from './knight/view.ts';
 
@@ -73,9 +73,10 @@ export function wornPieceGeometries(piece: string): [MatId, THREE.BufferGeometry
   return out;
 }
 
-/** Feixe simples (aljava, virotes, bandagem) feito com as peças do modelo (cor por vértice, mesmos materiais). */
+/** Feixe simples (aljava, virotes, bandagem, elixir) feito com as peças do modelo (cor por vértice, mesmos materiais). */
 const bundleCache = new Map<string, [MatId, THREE.BufferGeometry][]>();
-export function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, THREE.BufferGeometry][] {
+export type BundleKind = 'arrows' | 'bolts' | 'bandage' | 'elixir';
+export function bundleGeometries(kind: BundleKind): [MatId, THREE.BufferGeometry][] {
   const hit = bundleCache.get(kind);
   if (hit) return hit;
   const parts: [MatId, Geo, number][] = [];
@@ -97,6 +98,16 @@ export function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, 
       parts.push(['plate', cylinder(0.01, 0.002, 0.04, 5, [0.2, y, z], [0, 0, -R]), 0x9aa0a8]);
     }
     parts.push(['leather', cylinder(0.04, 0.04, 0.03, 8, [0.03, 0.035, 0], [0, 0, R]), 0x2a1a10]);
+  } else if (kind === 'elixir') {
+    // frasco de barro barrigudo, vidrado em verde-escuro, rolha com lacre e cordão no gargalo (de pé, fundo em y = 0)
+    // barriga redonda (meia volta de um círculo achatado) até o ombro, gargalo e boca com beiço
+    const belly: [number, number][] = [[0, 0], [0.03, 0.001]];
+    for (let i = 1; i <= 9; i++) { const a = -Math.PI / 2 + (i / 9) * Math.PI * 0.82; belly.push([0.052 * Math.cos(a) + 0.0005, 0.044 + 0.044 * Math.sin(a)]); }
+    parts.push(['skin', lathe([...belly, [0.022, 0.09], [0.016, 0.098], [0.015, 0.118], [0.0195, 0.121], [0.019, 0.127], [0.016, 0.129], [0, 0.129]], { segs: 22 }), 0x24391f]);
+    parts.push(['leather', lathe([[0.012, 0.126], [0.0125, 0.142], [0.011, 0.146], [0, 0.146]], { segs: 10 }), 0x8a6a44]);
+    parts.push(['skin', lathe([[0.0145, 0.138], [0.016, 0.145], [0.012, 0.15], [0, 0.151]], { segs: 10 }), 0x6a1812]);
+    parts.push(['cloth', cylinder(0.0175, 0.0175, 0.008, 12, [0, 0.104, 0]), 0x9a8460]);
+    parts.push(['cloth', box(0.004, 0.035, 0.003, [0.018, 0.09, 0.006], [0, 0, 18]), 0x9a8460]);
   } else {
     // rolo de linho
     parts.push(['cloth', cylinder(0.045, 0.045, 0.11, 12, [0, 0.045, 0], [R, 0, 0]), 0xe2dccc]);
@@ -114,6 +125,18 @@ export function bundleGeometries(kind: 'arrows' | 'bolts' | 'bandage'): [MatId, 
   }
   bundleCache.set(kind, out);
   return out;
+}
+
+/** O frasco na mão de quem bebe (referencial da mão: o gargalo para +Z, como a lâmina; a mão na barriga do frasco).
+ *  Geometrias novas (o chamador libera). */
+export function heldElixirGeometries(): [MatId, THREE.BufferGeometry][] {
+  return bundleGeometries('elixir').map(([m, g]) => {
+    const h = g.clone();
+    h.rotateX(Math.PI / 2);
+    h.translate(0, 0, -0.045);
+    h.computeBoundingSphere();
+    return [m, h] as [MatId, THREE.BufferGeometry];
+  });
 }
 
 function objectFor(it: Item): THREE.Group {
