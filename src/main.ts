@@ -749,6 +749,8 @@ async function boot() {
     hud.setRestart(online() ? (net!.closed && volta ? 'Reconectar' : null) : scene === 'duel' && inTourney ? null
       : scene === 'br' ? 'Nova partida' : scene === 'team' ? 'Nova batalha' : scene === 'sandbox' ? 'Recomeçar o treino' : scene === 'lesson' ? 'Recomeçar a lição' : 'Recomeçar o duelo');
 
+    hud.setSkip(scene === 'lesson' && !!match.lesson);
+    hud.setPreset(gfx.preset.name as PresetName);
     input.enabled = false; input.clear();
   };
   const resume = () => {
@@ -785,6 +787,13 @@ async function boot() {
   hud.onRematch = rematch;
   hud.onMenu = () => void toMenu();
   hud.onResume = resume;
+  hud.onPreset = (p) => { menu.setPreset(p); menu.onPreset(p); };
+  hud.onSkip = () => {
+    const L = match.lesson; if (!L || scene !== 'lesson') return;
+    const i = LESSONS.indexOf(L.def);
+    lessonNext = true;
+    if (i >= LESSONS.length - 1) void toMenu(); else void startLesson(LESSONS[i + 1].id);
+  };
   hud.onSens = (v) => menu.setSensitivity(v);
   hud.onVolume = (v) => menu.setVolume(v);
   applySettings(menu.settings);

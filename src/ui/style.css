@@ -72,6 +72,13 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
 .cards { display: flex; flex-wrap: wrap; gap: 7px; }
 /* grade fixa (as 11 classes, os tamanhos), a última fica do tamanho das outras em vez de esticar a linha toda */
 .cards.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+/* presets: sempre 5 colunas (Mínimo … Ultra numa linha só) */
+.cards.five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cards.five .card { min-width: 0; padding: 9px 6px; text-align: center; }
+.pause .pause-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 22px; width: 340px; }
+.pause .pause-presets button { padding: 7px 4px; font-size: 14px; min-width: 0; }
+.pause .pause-presets button.on { border-color: rgba(232,190,120,0.9); color: #ffe9a8; }
+.pause .pause-lbl { margin-top: 18px; font-size: 14px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .cards.grid.compact { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .card { position: relative; flex: 1 1 136px; min-width: 120px; text-align: left; padding: 9px 12px 9px 13px; cursor: pointer; color: var(--ink);
   background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.012)); border: 1px solid rgba(200,185,160,0.13);
