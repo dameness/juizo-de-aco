@@ -9,6 +9,8 @@ import type { QualityId, WeaponTypeId } from '../sim/data.ts';
 import { buildSwordObject, knightMaterials } from './knight/view.ts';
 import { bundleGeometries, wornPieceGeometries } from './grounditems.ts';
 import { StaffObject } from './staff.ts';
+import { ShieldObject, shieldFacing } from './shield.ts';
+import { SHIELD_LOOKS, type ShieldTypeId } from '../sim/data.ts';
 
 /** Lado da foto final (px) e quanto maior ela é desenhada antes de reduzir (antisserrilhado). */
 export const CELL = 96;
@@ -69,6 +71,10 @@ export function iconList(): IconEntry[] {
       },
       pose: kind === 'bandage' ? { kind: 'worn', yaw: 0.6, pitch: 0.55, pad: 0.16 } : kind === 'elixir' ? { kind: 'worn', yaw: 0.5, pitch: 0.22, pad: 0.1, roll: -0.18 } : { kind: 'diag', roll: kind === 'arrows' ? 0.3 : 0.6, flip: kind === 'arrows' },
     });
+  }
+  // escudos: de frente em 3/4, cada aparência
+  for (const type of Object.keys(SHIELD_LOOKS) as ShieldTypeId[]) for (let look = 0; look < SHIELD_LOOKS[type].length; look++) {
+    out.push({ key: `s:${type}:${look}`, build: () => shieldFacing(new ShieldObject(type, look)), pose: { kind: 'worn', yaw: 0.45, pitch: 0.15, pad: 0.06 } });
   }
   return out;
 }

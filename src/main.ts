@@ -468,7 +468,7 @@ async function boot() {
     foe2: shot === 'gore' || demo === 'f3' ? params.get('foe2') ?? 'mail' : null,
     difficulty: (params.get('diff') as Difficulty | null) ?? 'cavaleiro',
     ai: (params.get('ai') ?? (shot === 'impact' ? 'guard' : shot || demo ? 'idle' : 'guard')) as DummyMode | 'bot',
-    near: shot === 'impact' || shot === 'exec' || demo === 'f2' || demo === 'f3',
+    near: shot === 'impact' || shot === 'exec' || shot === 'escudo' || demo === 'f2' || demo === 'f3',
     testProps: (shot && shot !== 'sandbox' && shot !== 'campo') || demo ? 0 : undefined,
     // liça: boneco de cota de malha e parado (sem guarda), para o golpe a galope entrar e contar
     ...(shot === 'escalar' ? { map: (params.get('map') === 'valley' ? 'valley' : 'courtyard') as 'valley' | 'courtyard' } : {}),
@@ -1170,7 +1170,7 @@ async function boot() {
     return dropOut;
   };
   let menuYaw = 2.4, menuSnap = true, menuD = 3.3;
-  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
+  const useOrbit = () => scene === 'bench' || scene === 'vale' || shot === 'sandbox' || shot === 'lineup' || shot === 'impact' || shot === 'gore' || shot === 'castelo' || shot === 'corre' || (shot === 'escalar' && params.get('cam') !== 'jogo') || (shot === 'cavalo' && !params.has('play')) || shot === 'escudo' || params.get('cam') === 'orbit' || (shot === 'br' && (params.get('view') === 'wall' || params.has('rack') || params.has('chao')));
 
   const loop = new FixedLoop(step, (alpha, dt, rawMs) => {
     netFrameSteps = 0;
@@ -1605,7 +1605,7 @@ async function boot() {
       }
     }
     // liça a cavalo (treino): painel com o que fazer e a marca sobre o boneco (no outro lado da liça ele some na névoa)
-    if (scene === 'sandbox' && m.cfg.mounted && p && !m.lesson) {
+    if (scene === 'sandbox' && m.cfg.mounted && p && !m.lesson && !params.has('nohud')) {
       const foe = m.foe, wt = p.eq.weapon ? WEAPONS[p.eq.weapon.type] : null, spear = wt?.head === 'spear';
       const swapped = saddleLoadout(m.cfg.loadout) !== m.cfg.loadout;
       lessonHud.guide({
@@ -2089,11 +2089,24 @@ async function boot() {
     orbit.update();
     hud.show(true);
   }
+  if ((shot === 'escudo') && player) {
+    // escudo no braço: o "jogador" parado (guard: na guarda alta), visto de perto em volta dele; o adversário à frente.
+    player.forceShieldUp = params.has('guard');
+    if (!params.has('play')) hud.show(false);
+    if (params.has('slook') && player.eq.shield) player.eq.shield.look = Number(params.get('slook'));
+    const foe = sim.knights[1];
+    if (foe && params.has('foeguard')) foe.forceShieldUp = true;
+    for (let i = 0; i < 150; i++) { ins[0].buttons = params.has('guard') ? BTN.GUARD : 0; sim.step(ins); }
+    const c = player.body.pos[B.Chest];
+    orbit.target.set(c.x, c.y + Number(params.get('oh') ?? -0.15), c.z);
+    orbit.yaw = player.yaw + Number(params.get('oy') ?? 0.8); orbit.pitch = Number(params.get('op') ?? 0.1); orbit.dist = Number(params.get('od') ?? 2.3);
+    orbit.update();
+  }
   if (shot === 'castelo' || shot === 'menu') {
     for (let i = 0; i < 60 * Number(params.get('at') ?? 4); i++) match.step(null);
     match.pending.length = 0;
   }
-  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar';
+  if (shot) loop.paused = !!params.has('freeze') || shot === 'br' || shot === 'impact' || shot === 'gore' || shot === 'exec' || shot === 'duelo' || shot === 'aviso' || shot === 'aparo' || shot === 'agarrao' || shot === 'derrubada' || shot === 'treino' || shot === 'torneio' || shot === 'times' || shot === 'cavalo' || shot === 'corre' || shot === 'alcance' || shot === 'escalar' || shot === 'escudo';
   loop.start();
 }
 

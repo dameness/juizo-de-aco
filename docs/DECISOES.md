@@ -591,3 +591,20 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Cota de malha "descalça":** as calças de malha (`chausses`) cobrem perna e pé de propósito e não há bota por cima; é o
   visual da classe, não bug. **Cavalo no pátio do duelo:** é a opção Cavalos (DECISOES "Cavalos": um solto ao lado do
   jogador no duelo, para montar); desliga em Opções. **Placa laranja ruidosa na tela de morte:** não reproduzi.
+
+## Escudos: prévia (21/12/2026, branch separada, aguardando o OK do dono)
+- **Dois escudos, duas aparências cada** (`data/shields.json`, `src/render/shield.ts`): **broquel** (aço polido ou couro
+  com cravos, 36 cm, alça no punho) e **escudo de escudeiro** (heater grande de 94 × 62 cm, curvo, brasão pintado ou
+  tábuas com faixas de ferro, preso no antebraço por duas braçadeiras). "Escudeiro" no jogo é o nível de bot mais fácil;
+  o escudo grande é um item, não uma classe nem esse nível.
+- **Só com arma de uma mão** (espada de armas, maça, adaga; a de mão e meia vira de uma mão). Duas classes de prévia:
+  `buckler` (malha + espada + broquel) e `shieldbearer` (malha + espada + escudo grande), fora do menu por enquanto.
+- **Pose** (`shieldArm` no animator): broquel como um soco à frente do peito, palma para baixo, disco de frente para o
+  inimigo; escudo grande com o antebraço atravessado na frente da barriga cobrindo o tronco. Segurar a guarda sobe os
+  dois (o broquel até o queixo, o grande até cobrir o rosto). A cavalo o escudo fica no braço esquerdo do mesmo jeito.
+- **Proposta de combate (não implementada):** o escudo bloqueia golpes que chegam dentro do arco da frente
+  (broquel 50°, grande 95°) enquanto a guarda está segura; cada bloqueio gasta fôlego (o broquel mais) e integridade
+  do escudo, que racha e cai. Broquel: leve (1,3 kg), aparo mais fácil e rápido, mas pouca cobertura (pernas e costas
+  abertas). Grande: pesado (5 kg, ~6% mais lento), para flecha e virote de frente, o chute e o agarrão o tiram da
+  frente. No BR entra no saque como item (vaga própria de escudo); a cavalo cobre o lado esquerdo.
+- Prints: `npm run shots -- escudo`; ícones entram no atlas no próximo `npm run icones`.

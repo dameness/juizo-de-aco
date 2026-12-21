@@ -13,6 +13,7 @@ import { buildKnightModel, buildSwordGeometry, lookFor } from './model.ts';
 import { BowObject } from '../bow.ts';
 import { CrossbowObject } from '../crossbow.ts';
 import { StaffObject } from '../staff.ts';
+import { ShieldObject } from '../shield.ts';
 import { SPELL } from '../../sim/data.ts';
 import { smoothstep } from '../../sim/math.ts';
 import { Trails } from '../trail.ts';
@@ -445,6 +446,23 @@ class KnightVisual {
     f.position.copy(hand.position);
     f.quaternion.copy(hand.quaternion);
   }
+  /** escudo no braço esquerdo (segue a mão esquerda) */
+  shield: ShieldObject | null = null;
+  shieldKey = '';
+  /** Troca o escudo se mudou e o põe na mão esquerda (sem escudo no braço: só caído com o corpo). */
+  syncShield(k: Knight) {
+    const sh = k.eq.shield, key = sh ? `${sh.uid}:${sh.type}:${sh.look}` : '';
+    if (key !== this.shieldKey) {
+      this.shieldKey = key;
+      this.shield?.dispose(); this.shield = null;
+      if (sh) { this.shield = new ShieldObject(sh.type, sh.look); this.root.add(this.shield.group); }
+    }
+    if (!this.shield) return;
+    const hb = this.bones[B.HandL];
+    this.shield.group.visible = k.anim.shield > 0 || k.state === 'down' || k.state === 'dead';
+    this.shield.group.position.copy(hb.position);
+    this.shield.group.quaternion.copy(hb.quaternion);
+  }
   /** Mordschlag: a espada gira 180° na mão (segura pela lâmina, a 0,2 m da ponta). Igual à forma física. */
   setGrip(grip: string) {
     if (grip === this.grip || !this.swordInner) return;
@@ -516,8 +534,8 @@ class KnightVisual {
     this.disposeBody();
     // arma na mão: malhas próprias (e o material do cristal do cajado), que a troca de partida deixava para trás
     this.sword?.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
-    this.bow?.dispose(); this.xbow?.dispose(); this.staff?.dispose();
-    this.bow = this.xbow = null; this.staff = null; this.sword = this.swordInner = null;
+    this.bow?.dispose(); this.xbow?.dispose(); this.staff?.dispose(); this.shield?.dispose();
+    this.bow = this.xbow = null; this.staff = null; this.shield = null; this.sword = this.swordInner = null;
     this.flask?.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
     this.flask = null;
     this.root.removeFromParent();
@@ -554,6 +572,7 @@ export class KnightsView {
       v.swordBone = v.bow && !k.severed[B.HandL] && !k.severed[B.ForearmL] ? B.HandL : B.HandR;
       v.sync(k, alpha);
       v.updateFlask(k.combat.act === 'drink' && !k.dead && !k.severed[B.HandL] && !k.severed[B.ForearmL]);
+      v.syncShield(k);
       if (v.bow) {
         const c = k.combat;
         v.bow.update(c.draw, Math.max(0, 1 - c.shotT / 0.35) * c.shotPower, c.act === 'draw' && c.phase === 'wind' && k.eq.arrows > 0 && !k.severed[B.HandL]);

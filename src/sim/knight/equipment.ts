@@ -1,5 +1,5 @@
 // Equipamento: 5 slots de armadura, 2 espadas + adaga, bandagens, elixires. Camadas por região para o dano.
-import { ARROW, BOLT, LAYERS, SPELL, LOADOUTS, PIECES, QUALITIES, SLOTS, WEAPONS, type ArmorPiece, type GapId, type LayerId, type QualityId, type Slot, type WeaponTypeId } from '../data.ts';
+import { ARROW, BOLT, LAYERS, SPELL, LOADOUTS, PIECES, QUALITIES, SHIELDS, SLOTS, WEAPONS, type ArmorPiece, type ShieldTypeId, type GapId, type LayerId, type QualityId, type Slot, type WeaponTypeId } from '../data.ts';
 import { BONES, BONE_COUNT, REGIONS, type Region } from '../skeleton.ts';
 import { widenNumbers } from '../shapes.ts';
 
@@ -15,6 +15,12 @@ export interface ArmorItem {
   dent: Partial<Record<Region, number>>;
 }
 export type Item = WeaponItem | ArmorItem | { kind: 'bandage'; uid: number } | { kind: 'elixir'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
+
+/** Escudo no braço esquerdo. look: variação do visual (data/shields.json, looks). */
+export interface ShieldItem { kind: 'shield'; uid: number; type: ShieldTypeId; look: number; integrity: number }
+export function makeShield(type: ShieldTypeId, look = 0): ShieldItem {
+  return { kind: 'shield', uid: uidCounter++, type, look, integrity: SHIELDS[type].integrity };
+}
 
 export function makeWeapon(type: WeaponTypeId, quality: QualityId = 'common'): WeaponItem {
   // loaded sempre presente e integrity já como número real: todas as armas com a mesma forma para o JIT (ver shapes.ts)
@@ -38,6 +44,8 @@ export class Equipment {
   readonly armor: Record<Slot, ArmorItem | null> = { helmet: null, chest: null, arms: null, gauntlets: null, legs: null };
   readonly swords: (WeaponItem | null)[] = [null, null];
   dagger: WeaponItem | null = null;
+  /** escudo no braço esquerdo (null = sem escudo) */
+  shield: ShieldItem | null = null;
   /** bolsa do battle royale: armas e peças de armadura sobressalentes (não protegem; pesam em parte, LOOT.bagLoad) */
   readonly bag: (WeaponItem | ArmorItem | null)[] = [null, null, null, null, null, null];
   /** 0, 1 = espadas; 2 = adaga; -1 = desarmado */
@@ -61,6 +69,7 @@ export class Equipment {
     e.dagger = makeWeapon('dagger', 'common');
     if (lo.weapon !== 'dagger') { e.swords[0] = makeWeapon(lo.weapon, lo.quality); e.active = 0; }
     e.bandages = 2;
+    if (lo.shield) e.shield = makeShield(lo.shield, lo.shieldLook ?? 0);
     if (lo.weapon === 'bow') e.arrows = ARROW.start;
     if (lo.weapon === 'crossbow') { e.bolts = BOLT.start; e.swords[0]!.loaded = true; }
     return e;

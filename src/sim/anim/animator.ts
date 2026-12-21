@@ -89,6 +89,10 @@ export interface AnimInput {
   sway: number;
   /** escalando: a borda onde as mãos apoiam (referencial de yaw, relativo aos pés) e se passa por cima */
   climbEdge: V3; climbVault: boolean;
+  /** escudo no braço esquerdo: 0 = nenhum, 1 = broquel (no punho), 2 = escudo grande (no antebraço) */
+  shield: number;
+  /** 0..1: o escudo sobe para a guarda alta (bloqueio) */
+  shieldUp: number;
   /** cabeça/ombros cortados etc. não afetam o fantasma */
 }
 
@@ -97,7 +101,7 @@ export function newAnimInput(): AnimInput {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
     sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
-    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1,
+    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1, shield: 0, shieldUp: 0,
     climbEdge: v3(), climbVault: false,
   };
 }
@@ -266,7 +270,7 @@ function upperBody(a: AnimInput, pose: Pose) {
 /** Braços por IK a partir da pose da espada. */
 function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
   const chestP = wp.pos[B.Chest], chestR = wp.rot[B.Chest];
-  if (!a.sword) { freeArm(pose, 'R', a); if (!grabArm(a, pose, wp, null)) freeArm(pose, 'L', a); return; }
+  if (!a.sword) { freeArm(pose, 'R', a); if (!grabArm(a, pose, wp, null)) { if (a.shield) shieldArm(a, pose, wp); else freeArm(pose, 'L', a); } return; }
   const sw = swaySword(a);
   // ponto e direções no referencial de yaw
   const mx = a.bowLeft ? -1 : 1;
@@ -304,7 +308,36 @@ function armsIK(a: AnimInput, pose: Pose, wp: WorldPose) {
     qCopy(_handL, _hand);
     // cajado: o pulso esquerdo também dentro do que a junta deixa (o corpo refaz este braço assim; ver leftArmToHilt)
     solveArm(a, pose, wp, 'L', _w, _handL, undefined, a.tightWrist ? COS_WRIST_L : COS_WRIST);
-  } else freeArm(pose, 'L', a, 1);
+  } else if (a.shield && !a.freeLeftArm) shieldArm(a, pose, wp);
+  else freeArm(pose, 'L', a, 1);
+}
+
+// ---------------- escudo (braço esquerdo) ----------------
+// Referencial do peito: x esquerda, y cima, z frente. Alvo = empunhadura da mão esquerda.
+// Broquel: soco à frente, palma para baixo, a alça atravessa o punho (d) e os dedos apontam para a frente (o disco fica
+// diante do punho, de frente para o inimigo). Guarda alta: o punho sobe à altura do queixo, mais esticado.
+const BUCK_LOW = v3(0.1, -0.13, 0.44), BUCK_HIGH = v3(0.06, 0.06, 0.47);
+const BUCK_D = vNorm(v3(), v3(-1, 0.15, 0.1)), BUCK_E = vNorm(v3(), v3(-0.1, -0.15, 1));
+const BUCK_POLE = vNorm(v3(), v3(0.7, -0.8, -0.1));
+// Escudo grande: antebraço atravessado à frente da barriga (do cotovelo à esquerda para a mão à direita), a mão fecha na
+// alça vertical (d para cima); o escudo, preso no antebraço, cobre o tronco. Guarda alta: sobe até cobrir o rosto.
+const HEAT_LOW = v3(-0.06, -0.2, 0.3), HEAT_HIGH = v3(-0.07, -0.04, 0.33);
+const HEAT_D = v3(0, 1, 0), HEAT_E = vNorm(v3(), v3(-0.92, 0, 0.38));
+const HEAT_POLE = vNorm(v3(), v3(1, -0.35, 0.15));
+const _st = v3(), _sd = v3(), _se = v3(), _sp = v3(), _sq = q4();
+function shieldArm(a: AnimInput, pose: Pose, wp: WorldPose) {
+  const chestP = wp.pos[B.Chest], chestR = wp.rot[B.Chest];
+  const big = a.shield === 2, u = smoothstep(0, 1, a.shieldUp);
+  const lo = big ? HEAT_LOW : BUCK_LOW, hi = big ? HEAT_HIGH : BUCK_HIGH;
+  vSet(_st, lerp(lo.x, hi.x, u), lerp(lo.y, hi.y, u), lerp(lo.z, hi.z, u));
+  // andando, o escudo balança pouco com o passo (fica na frente do corpo)
+  _st.y += DM.cos(a.gaitPhase * 2) * 0.008 * _moving * (1 - u);
+  qRot(_st, chestR, _st); vAdd(_st, _st, chestP);
+  qRot(_sd, chestR, big ? HEAT_D : BUCK_D);
+  qRot(_se, chestR, big ? HEAT_E : BUCK_E);
+  handFromBlade(_sq, _sd, _se);
+  vCopy(_sp, big ? HEAT_POLE : BUCK_POLE);
+  solveArm(a, pose, wp, 'L', _st, _sq, _sp);
 }
 
 const _sw: SwordPose = { p: v3(), d: v3(), e: v3() };

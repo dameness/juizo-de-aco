@@ -183,6 +183,8 @@ export class Knight {
   invulnerable = false;
   /** Treino guiado: golpe e sangramento não matam nem decepam (a vida para em 1 e volta); só a execução mata. */
   training = false;
+  /** prints: escudo sempre na guarda alta */
+  forceShieldUp = false;
   /** Prévia do menu: além do treino, ninguém pode ser executado (a luta de fundo nunca termina). */
   spar = false;
   /** Força dos motores pedida por efeitos (cambaleio, atordoamento). 1 = normal */
@@ -392,6 +394,8 @@ export class Knight {
     if (!w) return false;
     const h = WEAPONS[w.type].hands;
     if (this.severed[B.HandL] || this.severed[B.ForearmL] || this.severed[B.UpperArmL]) return false;
+    // escudo no braço esquerdo: a espada de mão e meia vai numa mão só
+    if (this.eq.shield && h < 2) return false;
     return h >= 2 || (h > 1 && !this.anim.sprint);
   }
 
@@ -924,6 +928,11 @@ export class Knight {
     if (!w || this.severed[B.HandR]) a.sword = null;
     a.freeLeftArm = !!(this.severed[B.HandL] || this.severed[B.ForearmL]);
     a.bowLeft = !!w && WEAPONS[w.type].head === 'bow' && !a.freeLeftArm;
+    // escudo: só com arma de uma mão (ou nenhuma); a guarda (botão direito) sobe o escudo
+    const sh = this.eq.shield;
+    a.shield = sh && !a.freeLeftArm && !a.twoHanded && !a.bowLeft ? (sh.type === 'heater' ? 2 : 1) : 0;
+    const up = a.shield && (this.combat.guard || this.forceShieldUp) ? 1 : 0;
+    a.shieldUp += (up - a.shieldUp) * Math.min(1, DT * 10);
     // besta: a esquerda segura a coronha à frente da direita; cajado: a esquerda um palmo acima da direita (abaixo, a
     // 42 cm, ficava fora do alcance do braço com o cajado em guarda e a mão esquerda boiava na barriga)
     a.leftHandOffset = w ? (WEAPONS[w.type].head === 'crossbow' ? 0.3 : WEAPONS[w.type].head === 'staff' ? 0.15 : -Math.min(0.11, WEAPONS[w.type].gripLength * 0.45)) : -0.1;

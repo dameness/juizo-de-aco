@@ -4,6 +4,7 @@ import armorJson from '../../data/armor.json' with { type: 'json' };
 import loadoutsJson from '../../data/loadouts.json' with { type: 'json' };
 import lootJson from '../../data/loot.json' with { type: 'json' };
 import damageJson from '../../data/damage.json' with { type: 'json' };
+import shieldsJson from '../../data/shields.json' with { type: 'json' };
 import type { Region } from './skeleton.ts';
 
 export type WeaponTypeId = 'dagger' | 'arming' | 'bastard' | 'longsword' | 'montante' | 'axe' | 'mace' | 'spear' | 'bow' | 'crossbow' | 'staff';
@@ -32,7 +33,13 @@ export interface ArmorPiece {
 }
 /** point: fenda estreita (visor) onde só a ponta entra; corte bate na placa. */
 export interface GapDef { name: string; region: string; t: [number, number]; angle: [number, number]; side: string; point?: boolean }
-export interface Loadout { pieces: string[]; weapon: WeaponTypeId; quality: QualityId }
+export interface Loadout { pieces: string[]; weapon: WeaponTypeId; quality: QualityId; /** escudo no braço esquerdo (só com arma de uma mão) */ shield?: ShieldTypeId; shieldLook?: number }
+
+/** Escudos (data/shields.json): broquel na mão esquerda, escudo grande preso no antebraço. Proposta: ainda sem mecânica de bloqueio. */
+export type ShieldTypeId = 'buckler' | 'heater';
+export interface ShieldType { name: string; desc: string; mass: number; radius?: number; width?: number; height?: number; blockArc: number; blockStamina: number; integrity: number; slow: number }
+export const SHIELDS = shieldsJson.types as Record<ShieldTypeId, ShieldType>;
+export const SHIELD_LOOKS = shieldsJson.looks as Record<ShieldTypeId, string[]>;
 
 export const WEAPONS = weaponsJson.types as Record<WeaponTypeId, WeaponType>;
 export const QUALITIES = weaponsJson.qualities as Record<QualityId, Quality>;
