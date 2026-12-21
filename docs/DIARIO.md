@@ -717,3 +717,12 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   longa 12 pontos, montante 24 em 1,3 s de escalada). Agora a lâmina sai do punho para cima, para fora e um pouco para
   trás: espada longa, montante e espada de armas ficam 20–50 cm acima do topo. A lança, pesada, ainda encosta na face do
   muro no começo (a mão física atrasa).
+
+## HUD, avisos e pequenos bugs (playtest de jogador novo)
+- **Zona:** queimando, a linha de cima vira "Você está no fogo · −X/s" (X = dps da etapa × agravamento da sim, o mesmo do dano) e uma vinheta vermelha pulsa nas bordas; o cronômetro só aparece para quem está dentro.
+- **Anel de aparo:** "Dir quando fechar" → "Dir: APARAR!" (≤ 0,30 s, maior e dourado) → "Dir: AGORA · perfeito!" (≤ 0,12 s, bônus). Anel e seta iguais.
+- **Duelo de longa distância:** arco, besta e cajado (seu ou do adversário) começam a 13 m (`RANGED_DUEL_DIST`), simétricos no eixo do duelo; as outras classes seguem no ponto do mapa.
+- **Distância na mira do arco:** era a da câmera (~2,5 m atrás do ombro) até o ponto; agora é de quem atira até o cavaleiro mirado (entre centros), ou até o ponto se não há alvo.
+- **Opções:** presets em grade de 5 colunas. **Pausa:** troca de preset (mesmo caminho do menu) e "Pular lição" no treino guiado.
+- **Treino:** F3 vai para o canto inferior direito durante a lição; a dica antiga some quando chega um lance novo; no treino o sangramento é limitado a 2,5 (nunca "sangrando muito") e o texto do menu diz o que de fato acontece; a lição do Mordschlag manda chegar a ~1,5 m e mostra a distância; o painel do agarrão lista o que pesa na chance (vigor, peso, equilíbrio, pego aberto).
+- **Câmera lenta:** `FixedLoop.realtime` mede quanto do relógio a sim acompanha (limite de 5 passos mantido); o F3 mostra "câmera lenta: X% da velocidade real". O ajuste automático desce um preset em ~2 s se o quadro médio passa de ~55 ms (18 fps) na resolução mínima, antes dos 12 fps.

@@ -99,6 +99,14 @@ export function saddleLoadout(lo: string): string {
   return !w || w === 'dagger' || w === 'bow' || w === 'crossbow' || w === 'staff' ? 'duelist' : lo;
 }
 
+/** Distância de início do duelo (m) para quem luta de longe (arco, besta, cajado): 13 m; as outras classes ficam no ponto do mapa.
+ *  Antes o arqueiro nascia a 4–6 m e morria antes do segundo tiro. */
+export const RANGED_DUEL_DIST = 13;
+export function isRangedLoadout(lo: string): boolean {
+  const w = LOADOUTS[lo]?.weapon;
+  return w === 'bow' || w === 'crossbow' || w === 'staff';
+}
+
 export const DIFFICULTY_ORDER: Difficulty[] = ['escudeiro', 'cavaleiro', 'campeao', 'carrasco'];
 
 const BOT_NAMES = ['Sir Aldric', 'Dom Ermengol', 'Sir Godric', 'Dom Vasco', 'Sir Ulfric', 'Dom Rodrigo', 'Sir Bertrand', 'Dom Fernão'];
@@ -222,7 +230,7 @@ export class Match {
       }
       if (sim.lod) sim.lod.focus = this.player ? [this.player.id] : [];
     } else if (cfg.mode === 'lesson') {
-      // treino guiado: os dois no meio do pátio, a `dist` m; ninguém morre de golpe (só a execução mata)
+      // treino guiado: os dois no meio do pátio, a `dist` m; golpe não mata (vida mínima 1) e o sangramento é limitado a 2,5 (nunca "sangrando muito"); só a execução mata
       const def = lessonById(cfg.lesson ?? '') ?? lessonById('guarda')!;
       const h = def.dist / 2;
       const me = sim.addKnight({ x: 0, y: 0, z: -h }, 0, lo(def.loadout), 'Você');
@@ -274,10 +282,20 @@ export class Match {
       // treino na liça: o boneco à sua frente, perto o bastante para se ver da sela (no outro lado da liça, a 88 m,
       // sumia na névoa), com a sua classe se ela luta a cavalo
       const tilt = cfg.mode === 'sandbox' && !!cfg.mounted && !near;
-      const p0 = sp[0].pos, f0 = { x: DM.sin(sp[0].yaw), z: DM.cos(sp[0].yaw) };
+      let p0 = sp[0].pos;
+      let p1 = sp[1].pos;
+      // classe de distância (a sua ou a do adversário): afasta os dois ao longo do eixo do duelo, simétricos em torno do meio
+      const champ0 = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
+      if (cfg.mode === 'duel' && !near && !tilt && (isRangedLoadout(lo(cfg.loadout)) || isRangedLoadout(lo(champ0?.loadout ?? cfg.foe)))) {
+        const dx = p1.x - p0.x, dz = p1.z - p0.z, len = DM.hypot(dx, dz) || 1, h = RANGED_DUEL_DIST / 2;
+        const mx = (p0.x + p1.x) / 2, mz = (p0.z + p1.z) / 2, my = (p0.y + p1.y) / 2;
+        p0 = { x: mx - (dx / len) * h, y: my, z: mz - (dz / len) * h };
+        p1 = { x: mx + (dx / len) * h, y: my, z: mz + (dz / len) * h };
+      }
+      const f0 = { x: DM.sin(sp[0].yaw), z: DM.cos(sp[0].yaw) };
       this.player = sim.addKnight(near ? { x: nc.x, y: oy, z: nc.z - 0.8 } : p0, near ? 0 : sp[0].yaw, lo(tilt ? saddleLoadout(cfg.loadout) : cfg.loadout), 'Você');
       const champ = cfg.mode === 'duel' && cfg.champion ? championById(cfg.champion) : undefined;
-      const fp = near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : tilt ? { x: p0.x + f0.x * TILT_DUMMY_DIST, y: p0.y, z: p0.z + f0.z * TILT_DUMMY_DIST } : sp[1].pos;
+      const fp = near ? { x: nc.x, y: oy, z: nc.z + 0.85 } : tilt ? { x: p0.x + f0.x * TILT_DUMMY_DIST, y: p0.y, z: p0.z + f0.z * TILT_DUMMY_DIST } : p1;
       const foe = sim.addKnight(fp, near ? Math.PI : tilt ? sp[0].yaw + Math.PI : sp[1].yaw, lo(champ?.loadout ?? cfg.foe),
         champ ? championName(champ) : cfg.mode === 'duel' ? botName : 'Boneco');
       if (champ) this.bots[foe.id] = new DuelBot(foe, championDiff(champ), cfg.seed * 2 + 2, champ.style);

@@ -231,7 +231,7 @@ export class Menu {
         </section>
         <section class="panel" data-panel="training">
           <h3>Treino guiado</h3>
-          <p>Lições curtas contra um boneco que segue um roteiro. Ninguém morre de golpe; cada lição mostra o objetivo e o que deu errado.</p>
+          <p>Lições curtas contra um boneco que segue um roteiro. Os golpes não matam aqui (a vida nunca cai de 1) e o sangramento é limitado, mas dá para aprender a enfaixar; cada lição mostra o objetivo e o que deu errado.</p>
           <div class="lessons">${LESSONS.map((l, i) => `<button class="card" data-a="lesson" data-l="${l.id}"><b>${i + 1}. ${l.title}<i class="ls-ok" title="concluída">✓</i></b><span>${l.keys}</span></button>`).join('')}</div>
           <p class="hint ls-count"></p>
           <h3>Campo livre</h3>
@@ -244,7 +244,7 @@ export class Menu {
         </section>
         <section class="panel" data-panel="options">
           <h3>Gráficos</h3>
-          <div class="cards">${(Object.keys(PRESETS) as PresetName[]).map((p) => card('preset', p, PRESETS[p].label, '')).join('')}</div>
+          <div class="cards five">${(Object.keys(PRESETS) as PresetName[]).map((p) => card('preset', p, PRESETS[p].label, '')).join('')}</div>
           <p class="hint">Mínimo é o padrão e roda liso em PC fraco (sem sombras, resolução menor). Do Baixo para cima fica mais bonito e mais pesado. A escolha fica salva; se o jogo ficar abaixo de ~50 quadros mesmo com a resolução no mínimo, desce sozinho e avisa (a sua escolha salva não muda).</p>
           <h3>Som e mouse</h3>
           <label class="row">Volume <input type="range" min="0" max="1" step="0.05" data-s="volume"> <output class="vol-v"></output></label>

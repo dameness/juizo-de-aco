@@ -9,6 +9,7 @@ import type { Knight } from '../sim/knight/knight.ts';
 import type { GrappleMove, SimEvent } from '../sim/events.ts';
 import { breakAt, grappleChance, type HoldMove } from '../sim/combat/grapple.ts';
 import { clamp } from '../sim/math.ts';
+import { PRESETS, type PresetName } from '../render/presets.ts';
 
 /** Avisos do agarrão: [quem segurou e deu certo, deu errado, quem foi seguro e deu certo, deu errado]. */
 const GRAPPLE_TOAST: Record<GrappleMove, [string, string, string, string]> = {
@@ -158,6 +159,8 @@ export class Hud {
   onRematch: () => void = () => {};
   onMenu: () => void = () => {};
   onResume: () => void = () => {};
+  onPreset: (p: PresetName) => void = () => {};
+  onSkip: () => void = () => {};
   /** Sensibilidade mudada na pausa. */
   onSens: (v: number) => void = () => {};
   onVolume: (v: number) => void = () => {};
@@ -205,7 +208,9 @@ export class Hud {
       <div class="pause hidden">
         <div class="pause-box">
         <h1>Pausa</h1>
-        <div class="end-buttons col"><button data-a="resume">Continuar</button><button data-a="rematch">Recomeçar o duelo</button><button data-a="menu">Menu principal</button></div>
+        <div class="end-buttons col"><button data-a="resume">Continuar</button><button data-a="rematch">Recomeçar o duelo</button><button data-a="skip" class="hidden">Pular lição</button><button data-a="menu">Menu principal</button></div>
+        <div class="pause-lbl">Gráficos</div>
+        <div class="pause-presets">${(Object.keys(PRESETS) as PresetName[]).map((n) => `<button data-p="${n}">${PRESETS[n].label}</button>`).join('')}</div>
         <label class="pause-sens ps-sens">Sensibilidade do mouse <input type="range" min="0.3" max="2.5" step="0.05"> <output></output></label>
         <label class="pause-sens ps-vol">Volume <input type="range" min="0" max="1" step="0.05"> <output></output></label>
         <p class="hint">Clique fora do quadro para voltar a lutar.</p>
@@ -226,8 +231,11 @@ export class Hud {
     r.querySelector('.sil-wrap')!.appendChild(this.self.el);
     r.querySelector('.foe-sil')!.appendChild(this.foeSil.el);
     r.addEventListener('click', (e) => {
-      const a = (e.target as HTMLElement).closest('button')?.dataset.a;
-      if (a === 'rematch') this.onRematch();
+      const btn = (e.target as HTMLElement).closest('button');
+      const a = btn?.dataset.a;
+      if (btn?.dataset.p) { this.onPreset(btn.dataset.p as PresetName); this.setPreset(btn.dataset.p as PresetName); return; }
+      if (a === 'skip') this.onSkip();
+      else if (a === 'rematch') this.onRematch();
       else if (a === 'menu') this.onMenu();
       else if (a === 'resume' || (e.target as HTMLElement).classList.contains('pause')) this.onResume();
     });
@@ -506,7 +514,7 @@ export class Hud {
     // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
     this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
     // o anel que fecha é o aviso de aparar: diz isso com todas as letras
-    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA' : win ? 'Dir: aparar' : 'Dir quando fechar';
+    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA · perfeito!' : win ? 'Dir: APARAR!' : 'Dir quando fechar';
   }
 
   /** Clarão no centro da tela quando o jogador apara (mais forte no perfeito). */
@@ -546,6 +554,11 @@ export class Hud {
         return `<span class="${ch < 35 ? 'bad' : ch > 70 ? 'good' : ''}">${keyHtml(k)}${name} <em>${ch}%</em></span>`;
       };
       html = opt('Esq', 'derrubar', 'throw') + opt('Dir', 'desarmar', 'disarm') + opt('R', 'pomo', 'pommel') + opt('Q', 'empurrar', 'shove');
+      // o que pesa na chance (as mesmas parcelas de grappleChance): vigor, peso, equilíbrio do outro, se foi pego aberto
+      const dw = me.weight - p.weight;
+      const why = [`vigor ${Math.round(me.stamina)} × ${Math.round(p.stamina)}`, dw > 0.05 ? 'você pesa mais' : dw < -0.05 ? 'ele pesa mais' : 'peso igual',
+        p.balance < 40 ? 'ele está desequilibrado' : `equilíbrio dele ${Math.round(p.balance)}`, ...(p.combat.grabOpened ? ['pego aberto'] : [])].join(' · ');
+      html += `<small class="rg-why">${why}</small>`;
       title = 'Segurando'; key = 'h' + html; fill = 1 - c.t / c.dur; cls = 'hold';
     } else if (me && c && p && c.act === 'held') {
       title = 'Agarrado! Lute para se soltar'; key = 'v'; fill = c.struggle / breakAt(p, me); cls = 'held';
@@ -632,6 +645,11 @@ export class Hud {
     b.classList.toggle('hidden', label === null);
     if (label !== null) b.textContent = label;
   }
+
+  /** "Pular lição" da pausa: só no treino guiado. */
+  setSkip(show: boolean) { this.els.pause.querySelector('[data-a="skip"]')!.classList.toggle('hidden', !show); }
+  /** Marca o preset gráfico atual nos botões da pausa. */
+  setPreset(p: PresetName) { this.els.pause.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === p)); }
 
   setPaused(p: boolean) { this.paused = p; this.els.pause.classList.toggle('hidden', !p); document.body.classList.toggle('paused', p); }
   get isPaused() { return this.paused; }

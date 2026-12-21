@@ -16,6 +16,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; width: 100%; height: 100%; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
+/* treino: o painel da lição ocupa o canto superior esquerdo; o F3 vai para o canto oposto */
+body.in-lesson #stats { left: auto; right: 8px; top: auto; bottom: 8px; }
 #stats { position: fixed; top: 8px; left: 8px; z-index: 50; font: 12px/1.35 var(--mono); color: #cfe; background: rgba(0,0,0,0.55); padding: 6px 9px; border: 1px solid rgba(255,255,255,0.08); pointer-events: none; white-space: pre; }
 .hidden { display: none !important; }
 kbd { font: 12px var(--mono); border: 1px solid rgba(255,255,255,0.22); border-bottom-width: 2px; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,0.05); color: var(--ink); white-space: nowrap; }
@@ -72,6 +74,13 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
 .cards { display: flex; flex-wrap: wrap; gap: 7px; }
 /* grade fixa (as 11 classes, os tamanhos), a última fica do tamanho das outras em vez de esticar a linha toda */
 .cards.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+/* presets: sempre 5 colunas (Mínimo … Ultra numa linha só) */
+.cards.five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cards.five .card { min-width: 0; padding: 9px 6px; text-align: center; }
+.pause .pause-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 22px; width: 340px; }
+.pause .pause-presets button { padding: 7px 4px; font-size: 14px; min-width: 0; }
+.pause .pause-presets button.on { border-color: rgba(232,190,120,0.9); color: #ffe9a8; }
+.pause .pause-lbl { margin-top: 18px; font-size: 14px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .cards.grid.compact { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .card { position: relative; flex: 1 1 136px; min-width: 120px; text-align: left; padding: 9px 12px 9px 13px; cursor: pointer; color: var(--ink);
   background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.012)); border: 1px solid rgba(200,185,160,0.13);
@@ -260,6 +269,9 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 .br-zone-dir.warn { color: #ffb050; background: rgba(60, 25, 0, 0.6); }
 .br-zone-dir.warn i { border-bottom-color: #ffb050; }
 .br-zone-dir.burn { color: #ffd0b0; background: rgba(150, 30, 0, 0.75); font-size: 21px; font-weight: 600; animation: pulse 0.7s infinite; }
+.br-vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  background: radial-gradient(ellipse at 50% 50%, rgba(160,0,0,0) 45%, rgba(170,20,0,0.55) 100%); }
+.br-vignette.on { opacity: 1; animation: pulse 0.9s infinite; }
 .br-zone-dir.burn i { border-bottom-color: #ffd0b0; }
 /* abates no canto de cima à esquerda: à direita fica o painel de teclas */
 .br-feed { position: absolute; top: 16px; left: 22px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 15.5px; max-width: 36vw; }
@@ -319,8 +331,8 @@ body.paused #hud .climb-prompt { visibility: hidden; }
 #hud .threat.dir .th-ring, #hud .threat.dir .th-target { display: none; }
 #hud .threat .th-lbl { position: absolute; left: 0; top: 36px; transform: translateX(-50%); white-space: nowrap; font: 600 12px/1 system-ui, sans-serif;
   color: rgba(232,190,120,0.8); text-shadow: 0 1px 2px #000, 0 0 4px #000; letter-spacing: 0.04em; }
-#hud .threat.win .th-lbl { color: rgba(255,226,170,1); }
-#hud .threat.perfect .th-lbl { color: #fff; font-size: 14px; }
+#hud .threat.win .th-lbl { color: #ffe9a8; font-size: 15px; letter-spacing: 0.08em; }
+#hud .threat.perfect .th-lbl { color: #fff; font-size: 16px; letter-spacing: 0.08em; }
 #hud .threat.dir .th-lbl { display: none; }
 #hud .parry-flash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 50% 50%, rgba(255,236,200,0.22), rgba(255,236,200,0) 45%); }
 #hud .parry-flash.on { animation: parryflash 0.35s ease-out; }
@@ -336,7 +348,7 @@ body.paused #hud .climb-prompt { visibility: hidden; }
 #hud .ringen .rg-title { display: block; font-family: var(--font); font-weight: 400; font-size: 19px; letter-spacing: 0.18em; text-transform: uppercase;
   color: #d8b77a; text-shadow: 0 1px 3px #000; }
 #hud .ringen.held .rg-title { color: #e06a5a; animation: rg-pulse 0.5s ease-in-out infinite alternate; }
-#hud .ringen .rg-opts { display: flex; gap: 14px; justify-content: center; margin: 7px 0 6px; font-size: 15px; color: var(--ink); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+#hud .ringen .rg-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin: 7px 0 6px; font-size: 15px; color: var(--ink); text-shadow: 0 1px 2px #000; white-space: nowrap; }
 #hud .ringen .rg-opts kbd { margin-right: 5px; }
 #hud .ringen .rg-opts em { font-style: normal; font-family: var(--mono); font-size: 12px; color: var(--dim); }
 #hud .ringen .rg-opts .good em { color: #b9d48a; }
@@ -745,6 +757,8 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
   #invpanel .slot .it-n { font-size: 13px; }
   #invpanel .stack .it-ic.small { width: 28px; height: 28px; }
 }
+
+#hud .ringen .rg-why { display: block; flex-basis: 100%; margin-top: 4px; font-size: 12px; color: var(--dim); font-style: italic; }
 
 /* tela grande (1080p para cima): o HUD fixo nos cantos cresce 25% (em 1920×1080 a vida, o cinto e os avisos ficavam
    miúdos). Só o que é ancorado num canto ou no meio de cima/baixo; a mira, o anel do aparo, as marcas e o minimapa

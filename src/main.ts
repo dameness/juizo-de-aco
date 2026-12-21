@@ -752,6 +752,8 @@ async function boot() {
     hud.setRestart(online() ? (net!.closed && volta ? 'Reconectar' : null) : scene === 'duel' && inTourney ? null
       : scene === 'br' ? 'Nova partida' : scene === 'team' ? 'Nova batalha' : scene === 'sandbox' ? 'Recomeçar o treino' : scene === 'lesson' ? 'Recomeçar a lição' : 'Recomeçar o duelo');
 
+    hud.setSkip(scene === 'lesson' && !!match.lesson);
+    hud.setPreset(gfx.preset.name as PresetName);
     input.enabled = false; input.clear();
   };
   const resume = () => {
@@ -788,6 +790,13 @@ async function boot() {
   hud.onRematch = rematch;
   hud.onMenu = () => void toMenu();
   hud.onResume = resume;
+  hud.onPreset = (p) => { menu.setPreset(p); menu.onPreset(p); };
+  hud.onSkip = () => {
+    const L = match.lesson; if (!L || scene !== 'lesson') return;
+    const i = LESSONS.indexOf(L.def);
+    lessonNext = true;
+    if (i >= LESSONS.length - 1) void toMenu(); else void startLesson(LESSONS[i + 1].id);
+  };
   hud.onSens = (v) => menu.setSensitivity(v);
   hud.onVolume = (v) => menu.setVolume(v);
   applySettings(menu.settings);
@@ -1396,10 +1405,12 @@ async function boot() {
       const { yaw, pitch } = bowAng;
       input.aim = { yaw, pitch, zone: null, face: yaw, bow: true };
       const on = ah.onTarget;
+      // o rótulo mede de quem atira (não da câmera, que fica ~2,5 m atrás): entre os centros se mira um cavaleiro, senão até o ponto
+      const hdist = ah.knight ? p!.distanceTo(ah.knight) : Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z);
       const dr = p!.combat.act === 'draw' && p!.combat.phase === 'wind' ? p!.combat.draw : -1;
       // cajado: a brasa se desfaz no fim do alcance; mirando alguém mais longe, a mira avisa
       const far = p!.combat.staff && on && Math.hypot(c.x + aimDir.x * dist - p!.pos.x, c.z + aimDir.z * dist - p!.pos.z) > SPELL.ember.speed * SPELL.ember.life + 1;
-      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(dist)} m: longe demais` : `${Math.round(dist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
+      xhair = { label: rangedLabel(p!, dr, on ? (far ? `${Math.round(hdist)} m: longe demais` : `${Math.round(hdist)} m`) : ''), on: on && !far, reach: dr >= 0.95 && !far };
       if (dr >= 0) {
         xhShake = p!.combat.aimShake();
         if (dist > 30) xhDrop = dropLadder(p!, bowAng.yaw, bowAng.pitch, rangedDraw(p!));
@@ -1580,7 +1591,7 @@ async function boot() {
     if (m.lesson) {
       const L = m.lesson, i = LESSONS.indexOf(L.def), last = i === LESSONS.length - 1;
       const wait = L.done ? L.t - L.doneAt : 0;
-      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1);
+      lessonHud.update(L, L.done && !last ? 3.5 - wait : -1, p ? L.foe.distanceTo(p) : -1);
       if (L.done && scene === 'lesson' && !shot) menu.lessonDone(L.def.id);
       if (scene === 'lesson' && L.done && !lessonNext && !shot && wait > (last ? 6 : 3.5)) {
         lessonNext = true;
@@ -1626,7 +1637,7 @@ async function boot() {
     stats.update(dt, () => ({
       preset: gfx.preset.label, backend: gfx.backend, escala: gfx.renderScale, 'sim ms': loop.simMs,
       // CPU do quadro (sim + preparar o desenho) contra o tempo do quadro: se a CPU usa pouco do quadro, quem segura é a placa
-      'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
+      'câmera lenta': loop.realtime < 0.97 ? `${Math.round(loop.realtime * 100)}% da velocidade real` : 'não', 'cpu ms': loop.cpuMs, gargalo: stats.stats().avg > 20 ? (loop.cpuMs < stats.stats().avg * 0.6 ? 'placa de vídeo' : 'processador') : 'nenhum',
       ...(p ? {
         estado: `${p.state} st ${p.stamina.toFixed(0)} eq ${p.balance.toFixed(0)} hp ${p.hp.toFixed(0)}`,
         golpe: `${p.combat.act}/${p.combat.phase} ${p.combat.grip}${p.combat.guard ? ' guarda' : ''}`,
