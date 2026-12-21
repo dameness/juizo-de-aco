@@ -14,6 +14,8 @@ import { BowObject } from '../bow.ts';
 import { CrossbowObject } from '../crossbow.ts';
 import { StaffObject } from '../staff.ts';
 import { ShieldObject } from '../shield.ts';
+import { shieldMount } from '../../sim/knight/shield.ts';
+import type { ShieldTypeId } from '../../sim/data.ts';
 import { SPELL } from '../../sim/data.ts';
 import { smoothstep } from '../../sim/math.ts';
 import { Trails } from '../trail.ts';
@@ -229,6 +231,28 @@ function makeStump(radius: number): THREE.Group {
   return g;
 }
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3(), _qs = new THREE.Quaternion();
+
+/** Escudo nas costas: a face para trás, o topo para cima, centrado no meio das costas (referencial do peito).
+ *  Transformação do grupo do escudo (que vem no referencial da mão) para o peito. */
+const BACK = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion }>();
+function backMount(type: ShieldTypeId): { p: THREE.Vector3; q: THREE.Quaternion } {
+  let b = BACK.get(type);
+  if (!b) {
+    const m = shieldMount(type);
+    const mq = new THREE.Quaternion(m.rot.x, m.rot.y, m.rot.z, m.rot.w);
+    const face = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)));
+    // centro do escudo no referencial dele e onde ele fica nas costas
+    const center = type === 'buckler' ? new THREE.Vector3(0.02, 0, 0) : new THREE.Vector3(-0.05, 0, -0.47);
+    const at = type === 'buckler' ? new THREE.Vector3(0.08, -0.28, -0.19) : new THREE.Vector3(-0.03, -0.14, -0.23);
+    const q = face.clone().multiply(mq.clone().invert());
+    // ponto da mão -> escudo -> costas: p_c = face * (center' ) ... o centro vai para `at`
+    const o = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z).applyQuaternion(q).negate();
+    const c = center.clone().applyQuaternion(face);
+    b = { q, p: o.sub(c).add(at) };
+    BACK.set(type, b);
+  }
+  return b;
+}
 
 class KnightVisual {
   readonly root = new THREE.Group();
@@ -449,7 +473,7 @@ class KnightVisual {
   /** escudo no braço esquerdo (segue a mão esquerda) */
   shield: ShieldObject | null = null;
   shieldKey = '';
-  /** Troca o escudo se mudou e o põe na mão esquerda (sem escudo no braço: só caído com o corpo). */
+  /** Troca o escudo se mudou e o põe na mão esquerda; com arma de duas mãos, arco ou o braço cortado, nas costas. */
   syncShield(k: Knight) {
     const sh = k.eq.shield, key = sh ? `${sh.uid}:${sh.type}:${sh.look}` : '';
     if (key !== this.shieldKey) {
@@ -457,11 +481,17 @@ class KnightVisual {
       this.shield?.dispose(); this.shield = null;
       if (sh) { this.shield = new ShieldObject(sh.type, sh.look); this.root.add(this.shield.group); }
     }
-    if (!this.shield) return;
-    const hb = this.bones[B.HandL];
-    this.shield.group.visible = k.anim.shield > 0 || k.state === 'down' || k.state === 'dead';
-    this.shield.group.position.copy(hb.position);
-    this.shield.group.quaternion.copy(hb.quaternion);
+    if (!this.shield || !sh) return;
+    const g = this.shield.group;
+    if (k.shieldOnArm()) {
+      const hb = this.bones[B.HandL];
+      g.position.copy(hb.position);
+      g.quaternion.copy(hb.quaternion);
+    } else {
+      const cb = this.bones[B.Chest], m = backMount(sh.type);
+      g.quaternion.copy(cb.quaternion).multiply(m.q);
+      g.position.copy(m.p).applyQuaternion(cb.quaternion).add(cb.position);
+    }
   }
   /** Mordschlag: a espada gira 180° na mão (segura pela lâmina, a 0,2 m da ponta). Igual à forma física. */
   setGrip(grip: string) {

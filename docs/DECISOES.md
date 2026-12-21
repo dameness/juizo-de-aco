@@ -592,19 +592,31 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   visual da classe, não bug. **Cavalo no pátio do duelo:** é a opção Cavalos (DECISOES "Cavalos": um solto ao lado do
   jogador no duelo, para montar); desliga em Opções. **Placa laranja ruidosa na tela de morte:** não reproduzi.
 
-## Escudos: prévia (21/12/2026, branch separada, aguardando o OK do dono)
-- **Dois escudos, duas aparências cada** (`data/shields.json`, `src/render/shield.ts`): **broquel** (aço polido ou couro
-  com cravos, 36 cm, alça no punho) e **escudo de escudeiro** (heater grande de 94 × 62 cm, curvo, brasão pintado ou
-  tábuas com faixas de ferro, preso no antebraço por duas braçadeiras). "Escudeiro" no jogo é o nível de bot mais fácil;
-  o escudo grande é um item, não uma classe nem esse nível.
-- **Só com arma de uma mão** (espada de armas, maça, adaga; a de mão e meia vira de uma mão). Duas classes de prévia:
-  `buckler` (malha + espada + broquel) e `shieldbearer` (malha + espada + escudo grande), fora do menu por enquanto.
-- **Pose** (`shieldArm` no animator): broquel como um soco à frente do peito, palma para baixo, disco de frente para o
-  inimigo; escudo grande com o antebraço atravessado na frente da barriga cobrindo o tronco. Segurar a guarda sobe os
-  dois (o broquel até o queixo, o grande até cobrir o rosto). A cavalo o escudo fica no braço esquerdo do mesmo jeito.
-- **Proposta de combate (não implementada):** o escudo bloqueia golpes que chegam dentro do arco da frente
-  (broquel 50°, grande 95°) enquanto a guarda está segura; cada bloqueio gasta fôlego (o broquel mais) e integridade
-  do escudo, que racha e cai. Broquel: leve (1,3 kg), aparo mais fácil e rápido, mas pouca cobertura (pernas e costas
-  abertas). Grande: pesado (5 kg, ~6% mais lento), para flecha e virote de frente, o chute e o agarrão o tiram da
-  frente. No BR entra no saque como item (vaga própria de escudo); a cavalo cobre o lado esquerdo.
-- Prints: `npm run shots -- escudo`; ícones entram no atlas no próximo `npm run icones`.
+## Escudos (21/12/2026)
+- **Dois escudos, duas aparências cada** (`data/shields.json`, visual em `src/render/shield.ts`, forma em
+  `src/sim/knight/shield.ts`): **broquel** (aço polido ou couro com cravos, 36 cm, alça no punho) e **escudo de
+  escudeiro** (heater de 94 × 62 cm, curvo, brasão pintado ou tábuas com faixas de ferro, preso no antebraço).
+  "Escudeiro" no jogo é o nível de bot mais fácil; o escudo grande é um item, não uma classe.
+- **Só com arma de uma mão** (espada de armas, maça, adaga; a de mão e meia fica de uma mão). Com arma de duas mãos,
+  arco ou o braço esquerdo cortado, o escudo vai nas costas e não protege. Classes "Espada e broquel" e "Espada e
+  escudo" no menu; aparecem nas batalhas em times.
+- **Pose** (`shieldArm`): broquel como um soco à frente do peito, disco de frente para o inimigo; escudo grande com o
+  antebraço atravessado na frente da barriga. A guarda (botão direito) sobe os dois. **Coxa:** o dono viu o escudo
+  grande atravessar a coxa. Agora ele fica 6 cm mais à frente e 7 cm mais alto, inclinado 24° com a ponta para a frente,
+  e sobe até o peito ao correr. Folga medida contra coxa e canela (em pé, andando, trotando, correndo, guarda): mais de
+  3 cm além da perneira (`tests/escudo.test.ts`).
+- **Bloqueio pela forma:** o escudo é um corpo físico na mão esquerda (a lâmina bate e para nele) e o golpe cuja lâmina
+  passa pela face dele não fere: vira bloqueio (fôlego × 0,75 no broquel, × 0,55 no grande; sem guarda × 1,4 e perde
+  equilíbrio). Guarda apertada em cima da hora apara como a espada; a janela do broquel é 1,5× maior, a do grande 0,8×.
+  Não há cone fixo: de lado ou de costas o golpe não passa pelo escudo. Chute e agarrão ignoram o escudo.
+- **Desgaste:** cada bloqueio gasta velocidade × massa da arma × 0,5; flecha 4–5, virote 12–14, brasa 10 (broquel) e
+  30 (madeira). Sem integridade racha e cai (evento `shieldBreak`, som de madeira rachando).
+- **Projéteis:** flecha e virote que chegam pela face cravam no escudo (seguem a mão esquerda); no broquel de aço
+  resvalam. A brasa estoura no escudo.
+- **Peso:** o escudo conta inteiro no peso do cavaleiro (broquel 1,3 kg, grande 5 kg ≈ 4% menos de corrida); 30% dele
+  vai no corpo físico da mão (o motor do ombro não segurava a guarda com tudo na ponta do braço).
+- **Saque do BR:** vaga própria "Escudo" no equipamento (`L_SHIELD`), cabe na bolsa, cai no chão deitado, fica no corpo
+  do morto. Baús, carroças, acampamentos, armeiros e a torre têm escudos; bots pegam o melhor.
+- **Duelos de bots** (Cavaleiro, 10 cada): escudo grande × Duelista 5:5, broquel × Duelista 4:5, escudo grande × Bruto 4:6,
+  broquel × Malha 6:4.
+- Prints: `npm run shots -- escudo` (inclui `escudo-costas`). Online: mesma sim, entrada igual (sem campo novo no fio).

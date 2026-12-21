@@ -253,7 +253,8 @@ export class Fx {
         }
         this.flashAt({ x: e.pos.x, y: e.pos.y + 1, z: e.pos.z }, 8);
       } else if (e.type === 'clash') {
-        this.sparksAt(e.pos, { x: 0, y: 0.5, z: 0 }, Math.round(14 + Math.min(40, e.speed * 2.2)), 3 + e.speed * 0.3);
+        // escudo de madeira ou couro não solta faísca (só o aço, e menos)
+        if (!e.shield || e.shield === 1) this.sparksAt(e.pos, { x: 0, y: 0.5, z: 0 }, Math.round((e.shield ? 6 : 14) + Math.min(40, e.speed * (e.shield ? 1.2 : 2.2))), 3 + e.speed * 0.3);
       } else if (e.type === 'parry') {
         // aparo: chuveiro de faíscas maior e clarão mais forte (perfeito: anel de faíscas em volta do ponto)
         this.sparksAt(e.pos, { x: 0, y: 0.7, z: 0 }, e.perfect ? 70 : 34, e.perfect ? 9 : 6);

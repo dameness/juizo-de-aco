@@ -734,3 +734,10 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
 - **Opções:** presets em grade de 5 colunas. **Pausa:** troca de preset (mesmo caminho do menu) e "Pular lição" no treino guiado.
 - **Treino:** F3 vai para o canto inferior direito durante a lição; a dica antiga some quando chega um lance novo; no treino o sangramento é limitado a 2,5 (nunca "sangrando muito") e o texto do menu diz o que de fato acontece; a lição do Mordschlag manda chegar a ~1,5 m e mostra a distância; o painel do agarrão lista o que pesa na chance (vigor, peso, equilíbrio, pego aberto).
 - **Câmera lenta:** `FixedLoop.realtime` mede quanto do relógio a sim acompanha (limite de 5 passos mantido); o F3 mostra "câmera lenta: X% da velocidade real". O ajuste automático desce um preset em ~2 s se o quadro médio passa de ~55 ms (18 fps) na resolução mínima, antes dos 12 fps.
+
+## Escudos
+- Broquel e escudo de escudeiro (pedido do dono; prévias aprovadas). Regras em DECISOES "Escudos".
+- Prévia: escudo grande atravessava a coxa ao andar (até 11 cm). Corrigido com inclinação de 24°, braço mais à frente e
+  escudo no peito ao correr; o teste mede a folga com a perna. Os prints do chão do saque punham os itens na altura do
+  terreno e não do piso do castelo (os itens baixos sumiam embaixo do piso): agora usam a altura física.
+- 428 testes. `tests/escudo.test.ts`: perna, bloqueio sem dano, flecha cravada, racha e cai, arma de duas mãos, vaga no saque.

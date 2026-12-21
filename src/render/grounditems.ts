@@ -2,6 +2,8 @@
 // peça de armadura deitada (a malha da própria peça, tirada do modelo do cavaleiro), aljava, feixe de virotes, rolo de
 // bandagem, frasco de elixir. Só lê `br.ground`.
 import * as THREE from 'three/webgpu';
+import { ShieldObject, shieldFacing } from './shield.ts';
+import type { ShieldTypeId } from '../sim/data.ts';
 import type { BattleRoyale, GroundItem } from '../sim/br/br.ts';
 import { Equipment, makeArmor, type Item } from '../sim/knight/equipment.ts';
 import { PIECES } from '../sim/data.ts';
@@ -139,7 +141,24 @@ export function heldElixirGeometries(): [MatId, THREE.BufferGeometry][] {
   });
 }
 
+/** Escudo deitado no chão, de face para cima (um por tipo e aparência; os do chão são cópias que dividem as malhas). */
+const shieldProto = new Map<string, THREE.Group>();
+function shieldOnGround(type: ShieldTypeId, look: number): THREE.Group {
+  const key = `${type}:${look}`;
+  let p = shieldProto.get(key);
+  if (!p) {
+    p = new THREE.Group();
+    const f = shieldFacing(new ShieldObject(type, look));
+    f.rotation.x = -Math.PI / 2;
+    f.position.y = type === 'buckler' ? 0.05 : 0.06;
+    p.add(f);
+    shieldProto.set(key, p);
+  }
+  return p.clone();
+}
+
 function objectFor(it: Item): THREE.Group {
+  if (it.kind === 'shield') return shieldOnGround(it.type, it.look);
   const g = new THREE.Group();
   const mats = knightMaterials();
   const geos = it.kind === 'armor' ? pieceGeometries(it.piece) : it.kind === 'weapon' ? [] : bundleGeometries(it.kind);

@@ -14,7 +14,7 @@ export interface ArmorItem {
   /** Amassado visível 0..1 por região. */
   dent: Partial<Record<Region, number>>;
 }
-export type Item = WeaponItem | ArmorItem | { kind: 'bandage'; uid: number } | { kind: 'elixir'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
+export type Item = WeaponItem | ArmorItem | ShieldItem | { kind: 'bandage'; uid: number } | { kind: 'elixir'; uid: number } | { kind: 'arrows'; uid: number; n: number } | { kind: 'bolts'; uid: number; n: number };
 
 /** Escudo no braço esquerdo. look: variação do visual (data/shields.json, looks). */
 export interface ShieldItem { kind: 'shield'; uid: number; type: ShieldTypeId; look: number; integrity: number }
@@ -47,7 +47,7 @@ export class Equipment {
   /** escudo no braço esquerdo (null = sem escudo) */
   shield: ShieldItem | null = null;
   /** bolsa do battle royale: armas e peças de armadura sobressalentes (não protegem; pesam em parte, LOOT.bagLoad) */
-  readonly bag: (WeaponItem | ArmorItem | null)[] = [null, null, null, null, null, null];
+  readonly bag: (WeaponItem | ArmorItem | ShieldItem | null)[] = [null, null, null, null, null, null];
   /** 0, 1 = espadas; 2 = adaga; -1 = desarmado */
   active = 2;
   bandages = 0;
@@ -127,6 +127,7 @@ export class Equipment {
     let m = this.armorMass() + this.bagMass();
     for (const w of this.swords) if (w) m += itemMass(w);
     if (this.dagger) m += itemMass(this.dagger);
+    if (this.shield) m += itemMass(this.shield);
     return m;
   }
 
@@ -164,6 +165,7 @@ export function ammoUsable(e: Equipment, kind: 'arrows' | 'bolts'): boolean {
 export function itemMass(it: Item): number {
   if (it.kind === 'armor') return PIECES[it.piece].mass;
   if (it.kind === 'weapon') return WEAPONS[it.type].mass;
+  if (it.kind === 'shield') return SHIELDS[it.type].mass;
   return 0;
 }
 /** Tem cajado no cinto. */

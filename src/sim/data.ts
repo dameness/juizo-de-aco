@@ -35,9 +35,9 @@ export interface ArmorPiece {
 export interface GapDef { name: string; region: string; t: [number, number]; angle: [number, number]; side: string; point?: boolean }
 export interface Loadout { pieces: string[]; weapon: WeaponTypeId; quality: QualityId; /** escudo no braço esquerdo (só com arma de uma mão) */ shield?: ShieldTypeId; shieldLook?: number }
 
-/** Escudos (data/shields.json): broquel na mão esquerda, escudo grande preso no antebraço. Proposta: ainda sem mecânica de bloqueio. */
+/** Escudos (data/shields.json): broquel na mão esquerda, escudo grande preso no antebraço. */
 export type ShieldTypeId = 'buckler' | 'heater';
-export interface ShieldType { name: string; desc: string; mass: number; radius?: number; width?: number; height?: number; blockArc: number; blockStamina: number; integrity: number; slow: number }
+export interface ShieldType { name: string; desc: string; mass: number; radius?: number; width?: number; height?: number; blockStamina: number; parryMul: number; integrity: number; wear: number; arrow: number; bolt: number; ember: number }
 export const SHIELDS = shieldsJson.types as Record<ShieldTypeId, ShieldType>;
 export const SHIELD_LOOKS = shieldsJson.looks as Record<ShieldTypeId, string[]>;
 

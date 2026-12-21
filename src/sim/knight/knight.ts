@@ -10,8 +10,9 @@ import { B, BONES, BONE_COUNT, REGIONS, subtree, type Region } from '../skeleton
 import { Pose, WorldPose, forwardKinematics } from '../anim/pose.ts';
 import { animate, leftArmToHilt, newAnimInput, newGripHold, swordPose, type AnimInput, type BodyState, type SwordPose } from '../anim/animator.ts';
 import { Ragdoll } from './ragdoll.ts';
-import { Equipment, type WeaponItem } from './equipment.ts';
-import { ELIXIR, LOOT, SPELL, WEAPONS } from '../data.ts';
+import { Equipment, type ShieldItem, type WeaponItem } from './equipment.ts';
+import { ELIXIR, LOOT, SHIELDS, SPELL, WEAPONS, type ShieldTypeId } from '../data.ts';
+import { shieldSound } from './shield.ts';
 import { Combat, DASH, STEP_IN } from '../combat/combat.ts';
 import { GRAP } from '../combat/grapple.ts';
 import type { Rng } from '../rng.ts';
@@ -286,11 +287,39 @@ export class Knight {
     this.char.SetCharacterVsCharacterCollision(this.host.charVsChar);
   }
 
-  /** Armadura vestida e o que vai na bolsa (saque do BR) pesam; a bolsa conta só em parte (LOOT.bagLoad). */
+  /** Armadura vestida, escudo e o que vai na bolsa (saque do BR) pesam; a bolsa conta só em parte (LOOT.bagLoad). */
   refreshWeight() {
     this.armorMass = this.eq.armorMass();
     this.bagMass = this.eq.bagMass();
-    this.weight = knightWeight(this.armorMass, this.bagMass);
+    this.weight = knightWeight(this.armorMass + (this.eq.shield ? SHIELDS[this.eq.shield.type].mass : 0), this.bagMass);
+  }
+
+  /** Tipo do escudo que vai preso no braço esquerdo (forma física), ou null: com arma de duas mãos, arco ou o braço
+   *  esquerdo decepado ele vai nas costas. */
+  shieldOnArm(): ShieldTypeId | null {
+    const sh = this.eq.shield, w = this.eq.weapon;
+    if (!sh || this.severed[B.HandL] || this.severed[B.ForearmL] || this.severed[B.UpperArmL]) return null;
+    if (w && (WEAPONS[w.type].hands >= 2 || WEAPONS[w.type].head === 'bow')) return null;
+    return sh.type;
+  }
+
+  /** Escudo no braço, pronto para parar golpes (de pé, braço inteiro, arma de uma mão): o item, ou null. */
+  shieldUp(): ShieldItem | null {
+    const sh = this.eq.shield;
+    return sh && this.anim.shield > 0 && !this.dead && this.state === 'stand' ? sh : null;
+  }
+
+  /** Gasta o escudo; sem integridade ele racha e cai do braço. true se rachou. */
+  wearShield(amount: number, pos: V3): boolean {
+    const sh = this.eq.shield;
+    if (!sh) return false;
+    sh.integrity -= amount;
+    if (sh.integrity > 0) return false;
+    this.eq.shield = null;
+    this.anim.shield = 0;
+    this.onShieldChanged();
+    this.host.emit({ type: 'shieldBreak', knight: this.id, pos: vCopy(v3(), pos), shield: shieldSound(sh) });
+    return true;
   }
 
   private swordDef() {
@@ -310,6 +339,7 @@ export class Knight {
       groupId: this.id + 1,
       extraMass: this.eq.massPerBone(),
       sword: this.swordDef(),
+      shield: this.shieldOnArm(),
     }, this.body);
     if (withVel) this.rag.teleport(this.body, this.vel);
     if (this.throwPending) this.applyThrow();
@@ -343,12 +373,20 @@ export class Knight {
     this.gearVersion++;
   }
 
+  /** O escudo mudou (pegou, largou, rachou): peso e a forma da mão esquerda. */
+  onShieldChanged() {
+    this.refreshWeight();
+    if (this.rag && !this.dead) { this.destroyRagdoll(); this.createRagdoll(true); }
+    this.gearVersion++;
+  }
+
   /** Troca todo o equipamento pelo de outra classe (prévia do menu), sem recriar o cavaleiro. */
   reequip(loadout: string) {
     const n = Equipment.fromLoadout(loadout), e = this.eq;
     for (const sl of Object.keys(e.armor) as (keyof typeof e.armor)[]) e.armor[sl] = n.armor[sl];
     e.swords[0] = n.swords[0]; e.swords[1] = n.swords[1]; e.dagger = n.dagger;
     e.active = n.active; e.bandages = n.bandages; e.elixirs = n.elixirs; e.arrows = n.arrows; e.bolts = n.bolts; e.essence = n.essence;
+    e.shield = n.shield;
     this.onArmorChanged();
     // o ragdoll já foi refeito pela armadura, com a arma nova
     this.onWeaponChanged(false);

@@ -321,7 +321,8 @@ const BUCK_D = vNorm(v3(), v3(-1, 0.15, 0.1)), BUCK_E = vNorm(v3(), v3(-0.1, -0.
 const BUCK_POLE = vNorm(v3(), v3(0.7, -0.8, -0.1));
 // Escudo grande: antebraço atravessado à frente da barriga (do cotovelo à esquerda para a mão à direita), a mão fecha na
 // alça vertical (d para cima); o escudo, preso no antebraço, cobre o tronco. Guarda alta: sobe até cobrir o rosto.
-const HEAT_LOW = v3(-0.06, -0.2, 0.3), HEAT_HIGH = v3(-0.07, -0.04, 0.33);
+const HEAT_LOW = v3(-0.05, -0.13, 0.36), HEAT_HIGH = v3(-0.06, -0.02, 0.36);
+const HEAT_RUN = v3(-0.03, 0.06, 0.34);
 const HEAT_D = v3(0, 1, 0), HEAT_E = vNorm(v3(), v3(-0.92, 0, 0.38));
 const HEAT_POLE = vNorm(v3(), v3(1, -0.35, 0.15));
 const _st = v3(), _sd = v3(), _se = v3(), _sp = v3(), _sq = q4();
@@ -330,10 +331,13 @@ function shieldArm(a: AnimInput, pose: Pose, wp: WorldPose) {
   const big = a.shield === 2, u = smoothstep(0, 1, a.shieldUp);
   const lo = big ? HEAT_LOW : BUCK_LOW, hi = big ? HEAT_HIGH : BUCK_HIGH;
   vSet(_st, lerp(lo.x, hi.x, u), lerp(lo.y, hi.y, u), lerp(lo.z, hi.z, u));
+  // correndo, o escudo grande sobe até o peito (o joelho sobe alto e a ponta entraria na coxa)
+  if (big && _run > 0) { const r = _run * (1 - u); vSet(_st, lerp(_st.x, HEAT_RUN.x, r), lerp(_st.y, HEAT_RUN.y, r), lerp(_st.z, HEAT_RUN.z, r)); }
   // andando, o escudo balança pouco com o passo (fica na frente do corpo)
   _st.y += DM.cos(a.gaitPhase * 2) * 0.008 * _moving * (1 - u);
   qRot(_st, chestR, _st); vAdd(_st, _st, chestP);
-  qRot(_sd, chestR, big ? HEAT_D : BUCK_D);
+  if (big && _run > 0) { const r = _run * (1 - u); vNorm(_sd, vSet(_sd, 0, 1, -0.45 * r)); qRot(_sd, chestR, _sd); }
+  else qRot(_sd, chestR, big ? HEAT_D : BUCK_D);
   qRot(_se, chestR, big ? HEAT_E : BUCK_E);
   handFromBlade(_sq, _sd, _se);
   vCopy(_sp, big ? HEAT_POLE : BUCK_POLE);

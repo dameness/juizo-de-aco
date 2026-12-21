@@ -5,13 +5,13 @@
 import { itemIcon, slotGhost, stackIcon } from './itemicons.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
-import { ammoUsable, itemMass, type ArmorItem, type Item, type WeaponItem } from '../sim/knight/equipment.ts';
+import { ammoUsable, itemMass, type ArmorItem, type Item, type ShieldItem, type WeaponItem } from '../sim/knight/equipment.ts';
 import { knightWeight, runSpeed } from '../sim/knight/knight.ts';
 import type { SimEvent } from '../sim/events.ts';
-import { ARROW, BOLT, ELIXIR, LOOT, PIECES, QUALITIES, SLOTS, SLOT_NAMES, WEAPONS } from '../sim/data.ts';
-import { armorScore, integrityFrac, itemName, weaponScore, weaponSlot } from '../sim/br/loot.ts';
+import { ARROW, BOLT, ELIXIR, LOOT, PIECES, QUALITIES, SHIELDS, SLOTS, SLOT_NAMES, WEAPONS } from '../sim/data.ts';
+import { armorScore, integrityFrac, itemName, shieldScore, weaponScore, weaponSlot } from '../sim/br/loot.ts';
 import { BattleRoyale } from '../sim/br/br.ts';
-import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_ELIXIR, L_GROUND, L_SWORD0, OP_MOVE, R_ARROWS_FULL, R_BAG_FULL,
+import { ARMOR_LOC, BAG_SIZE, L_ARROWS, L_AUTO, L_BAG, L_BANDAGE, L_BOLTS, L_CONT, L_DAGGER, L_ELIXIR, L_GROUND, L_SHIELD, L_SWORD0, OP_MOVE, R_ARROWS_FULL, R_BAG_FULL,
   R_BANDAGES_FULL, R_BOLTS_FULL, R_BUSY, R_ELIXIRS_FULL, R_FAR, R_FIT, R_GONE, R_NO_BOW, R_NO_XBOW, isBagLoc, isOwnLoc } from '../sim/br/inv.ts';
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -43,6 +43,9 @@ function weaponFrac(w: WeaponItem): number {
   return Math.max(0, Math.min(1, w.integrity / (WEAPONS[w.type].durability * QUALITIES[w.quality].durability)));
 }
 
+/** Quanto o escudo ainda aguenta (0..1). */
+function shieldFrac(sh: ShieldItem): number { return Math.max(0, Math.min(1, sh.integrity / SHIELDS[sh.type].integrity)); }
+
 /** Melhor (1), pior (-1) ou igual (0) ao que você usa no lugar onde ele entraria. */
 export function compareItem(me: Knight, it: Item): number {
   const e = me.eq;
@@ -50,6 +53,7 @@ export function compareItem(me: Knight, it: Item): number {
     const d = armorScore(it) - armorScore(e.armor[PIECES[it.piece].slot]);
     return d > 8 ? 1 : d < -8 ? -1 : 0;
   }
+  if (it.kind === 'shield') { const d = shieldScore(it) - shieldScore(e.shield); return d > 15 ? 1 : d < -15 ? -1 : 0; }
   if (it.kind !== 'weapon') return 0;
   if (it.type === 'dagger') { const d = weaponScore(it) - weaponScore(e.dagger); return d > 10 ? 1 : d < -10 ? -1 : 0; }
   if (!e.swords[0] || !e.swords[1]) return 1;
@@ -239,9 +243,9 @@ export class InvPanel {
     const inC = c ? br.contents(c) : [];
     const near = br.nearGround(me);
     const e = me.eq;
-    const sigItem = (it: Item | null) => (!it ? '-' : it.kind === 'armor' ? `${it.uid}:${Math.round(integrityFrac(it) * 20)}` : it.kind === 'weapon' ? `${it.uid}:${Math.round(weaponFrac(it) * 20)}` : `${it.uid}:${it.kind === 'arrows' || it.kind === 'bolts' ? it.n : 1}`);
+    const sigItem = (it: Item | null) => (!it ? '-' : it.kind === 'armor' ? `${it.uid}:${Math.round(integrityFrac(it) * 20)}` : it.kind === 'weapon' ? `${it.uid}:${Math.round(weaponFrac(it) * 20)}` : it.kind === 'shield' ? `${it.uid}:${Math.round(shieldFrac(it) * 20)}` : `${it.uid}:${it.kind === 'arrows' || it.kind === 'bolts' ? it.n : 1}`);
     const sig = [pan.container, inC.map(sigItem).join(','), near.map((g) => sigItem(g.item)).join(','), SLOTS.map((s) => sigItem(e.armor[s])).join(','),
-      e.swords.map(sigItem).join(','), sigItem(e.dagger), e.active, e.bag.map(sigItem).join(','), e.arrows, e.bolts, e.bandages, e.elixirs,
+      e.swords.map(sigItem).join(','), sigItem(e.dagger), sigItem(e.shield), e.active, e.bag.map(sigItem).join(','), e.arrows, e.bolts, e.bandages, e.elixirs,
       this.flash ? `${this.flash.loc}:${this.flash.uid}` : ''].join('|');
     if (sig === this.sig) return;
     this.sig = sig;
@@ -271,6 +275,7 @@ export class InvPanel {
     gear += this.slot(L_SWORD0, e.swords[0], 'w0', me, e.active === 0);
     gear += this.slot(L_SWORD0 + 1, e.swords[1], 'w1', me, e.active === 1);
     gear += this.slot(L_DAGGER, e.dagger, 'dagger', me, e.active === 2);
+    gear += this.slot(L_SHIELD, e.shield, 'shield', me);
     gear += '</div>';
     this.cols.gear.innerHTML = gear;
   }
@@ -289,6 +294,9 @@ export class InvPanel {
       q = it.quality;
       sub = `${QUALITIES[it.quality].name} · ${wt.hands > 1 ? 'duas mãos' : 'uma mão'}${it.type === 'crossbow' && it.loaded ? ' · armada' : ''}`;
       bar = weaponFrac(it);
+    } else if (it.kind === 'shield') {
+      sub = it.type === 'buckler' ? 'na mão · apara fácil' : 'no antebraço · para flechas';
+      bar = shieldFrac(it);
     } else if (it.kind === 'bandage') sub = 'estanca o sangue';
     else if (it.kind === 'elixir') sub = 'fôlego e vigor';
     let warn = '';
@@ -306,8 +314,8 @@ export class InvPanel {
   }
 
   /** Vaga do equipamento ou da bolsa (alvo de soltar; com item, arrastável). */
-  private slot(loc: number, it: WeaponItem | ArmorItem | null, area: string, me: Knight, active = false): string {
-    const label = area in SLOT_TITLE ? SLOT_TITLE[area] : area === 'w0' ? 'Arma 1' : area === 'w1' ? 'Arma 2' : area === 'dagger' ? 'Adaga' : '';
+  private slot(loc: number, it: WeaponItem | ArmorItem | ShieldItem | null, area: string, me: Knight, active = false): string {
+    const label = area in SLOT_TITLE ? SLOT_TITLE[area] : area === 'w0' ? 'Arma 1' : area === 'w1' ? 'Arma 2' : area === 'dagger' ? 'Adaga' : area === 'shield' ? 'Escudo' : '';
     const fl = this.flash, hot = fl && (fl.loc === loc || (fl.bag && isBagLoc(loc)));
     return `<div class="slot${area ? ` s-${area}` : ''}${active ? ' on' : ''}${it ? '' : ' empty'}${hot ? ' flash' : ''}" data-drop="${loc}">`
       + (label ? `<em>${label}${active ? '<i>na mão</i>' : ''}</em>` : '')
@@ -380,6 +388,12 @@ function tipHtml(it: Item, src: number, me: Knight): string {
     lines.push(`Inteireza ${pct(weaponFrac(it))} · ${kg(wt.mass)}${it.type === 'crossbow' && it.loaded ? ' · armada' : ''}`);
     if (it.type === 'bow') lines.push(`Usa flechas (tem ${e.arrows})`);
     else if (it.type === 'crossbow') lines.push(`Usa virotes (tem ${e.bolts})`);
+  } else if (it.kind === 'shield') {
+    const d = SHIELDS[it.type];
+    lines.push(it.type === 'buckler' ? 'Broquel: na mão esquerda, com arma de uma mão · aparo mais fácil' : 'No antebraço esquerdo, com arma de uma mão · cobre o tronco, para flechas e virotes');
+    lines.push(`Inteireza ${pct(shieldFrac(it))} · ${kg(d.mass)}`);
+    lines.push('Segure a guarda (botão direito) para erguer o escudo');
+    if (e.shield && e.shield !== it) lines.push(`No braço: ${esc(itemName(e.shield))} (${pct(shieldFrac(e.shield))})`);
   } else if (it.kind === 'bandage') {
     lines.push('Estanca o sangramento (B)');
     lines.push(`Você tem ${e.bandages} de ${LOOT.maxBandages}`);

@@ -17,6 +17,7 @@ export const SCENES: Record<string, string> = {
   'escudo-grande': 'scene=duel&shot=escudo&loadout=shieldbearer&foe=mail&seed=3&oy=0.9&od=2.4',
   'escudo-grande-guarda': 'scene=duel&shot=escudo&loadout=shieldbearer&foe=mail&seed=3&guard&oy=0.5&od=2.3',
   'escudo-grande-tabuas': 'scene=duel&shot=escudo&loadout=shieldbearer&foe=mail&seed=3&slook=1&guard&oy=0.5&od=2.3',
+  'escudo-costas': 'scene=duel&shot=escudo&loadout=brute&sh=heater&foe=mail&seed=3&oy=3.6&od=2.3',
   'escudo-montado': 'shot=cavalo&loadout=shieldbearer&look=5&gait=2&seed=2&dy=-0.45&od=3.2&oh=0.3&nohud',
   sandbox: 'scene=sandbox&shot=sandbox',
   // campo livre como o jogador entra (câmera do ombro): caixas já no chão, nada caindo na frente

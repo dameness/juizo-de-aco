@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { knightMaterials } from './knight/view.ts';
 import { matSet } from './materials.ts';
 import { SHIELDS, type ShieldTypeId } from '../sim/data.ts';
+import { HEATER_RC, HEATER_T, heaterHalfWidth, shieldMount } from '../sim/knight/shield.ts';
 
 const GY = -0.075;
 
@@ -34,14 +35,6 @@ function bucklerProfile(R: number, look: number): THREE.Vector2[] {
 }
 
 // ---------------- escudo de escudeiro ----------------
-/** meia largura do escudo a `d` metros abaixo do topo: reto em cima, dois arcos de raio W que se encontram na ponta */
-function heaterHalfWidth(W: number, H: number, d: number): number {
-  const curve = W * Math.sqrt(3) / 2, top = H - curve;
-  if (d <= top) return W / 2;
-  const dy = Math.min(curve, d - top);
-  return Math.max(0, Math.sqrt(W * W - dy * dy) - W / 2);
-}
-
 /**
  * Face do escudo (s na horizontal, d para baixo do topo) entre d0 e d1, curvada em volta do eixo vertical (raio RC,
  * centro mais à frente) e afastada `off` da face. Vai para o referencial do escudo: X = frente (fora), Y = largura,
@@ -181,6 +174,14 @@ export class ShieldObject {
     this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   }
 
+  private mountGroup(type: ShieldTypeId): THREE.Group {
+    const m = shieldMount(type), g = new THREE.Group();
+    g.position.set(m.origin.x, m.origin.y, m.origin.z);
+    g.quaternion.set(m.rot.x, m.rot.y, m.rot.z, m.rot.w);
+    this.group.add(g);
+    return g;
+  }
+
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = this.group) {
     this.geos.push(geo);
     const m = new THREE.Mesh(geo, mat);
@@ -192,10 +193,11 @@ export class ShieldObject {
     const K = knightMaterials(), F = faceMaterials();
     const R = SHIELDS.buckler.radius ?? 0.18;
     // o disco olha para -Y (diante do punho); o eixo do torno (Y) vira -Y
+    // montagem (referencial do escudo: X = frente) e o torno, cujo eixo (Y) vira a frente do escudo
+    const mount = this.mountGroup('buckler');
     const disc = new THREE.Group();
-    disc.rotation.x = Math.PI;
-    disc.position.set(0, GY - 0.05, 0);
-    this.group.add(disc);
+    disc.rotation.z = -Math.PI / 2;
+    mount.add(disc);
     const steel = this.look === 0;
     const lathe = new THREE.LatheGeometry(bucklerProfile(R, this.look), 40);
     planarUV(lathe, R);
@@ -226,12 +228,10 @@ export class ShieldObject {
 
   private buildHeater() {
     const K = knightMaterials(), F = faceMaterials();
-    const W = SHIELDS.heater.width ?? 0.62, H = SHIELDS.heater.height ?? 0.94, RC = 0.7, T = 0.022;
-    // referencial do escudo: X frente, Y largura, Z altura (topo em 0). Vai para a mão: o antebraço corre em +Y a
-    // partir da mão (a largura do escudo segue o antebraço), o topo fica um palmo acima do braço
-    const sh = new THREE.Group();
-    sh.position.set(0.075, 0.07, 0.3);
-    this.group.add(sh);
+    const W = SHIELDS.heater.width ?? 0.62, H = SHIELDS.heater.height ?? 0.94, RC = HEATER_RC, T = HEATER_T;
+    // referencial do escudo: X frente, Y largura, Z altura (topo em 0); a montagem (sim/knight/shield.ts) o põe no
+    // antebraço: a largura segue o antebraço, o topo fica um palmo acima do braço, a ponta inclinada para a frente
+    const sh = this.mountGroup('heater');
     const painted = this.look === 0;
     this.mesh(heaterPatch(W, H, RC, 0, H, 0, 26, 20), painted ? F.paint : F.planks, sh);
     this.mesh(heaterPatch(W, H, RC, 0, H, -T, 14, 12, true), F.back, sh);
@@ -276,8 +276,12 @@ function planarUV(g: THREE.BufferGeometry, R: number) {
 /** O escudo num grupo de frente para +Z (topo em +Y), centrado: para fotos e para o escudo no chão. */
 export function shieldFacing(o: ShieldObject): THREE.Group {
   const g = new THREE.Group();
-  if (o.type === 'buckler') o.group.rotation.x = -Math.PI / 2;
-  else o.group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+  const m = shieldMount(o.type);
+  // referencial da mão -> do escudo (desfaz a montagem) -> de frente: X do escudo para +Z, Y para +X, Z para +Y
+  const face = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+  const inv = new THREE.Quaternion(m.rot.x, m.rot.y, m.rot.z, m.rot.w).invert();
+  o.group.quaternion.copy(face).multiply(inv);
+  o.group.position.set(-m.origin.x, -m.origin.y, -m.origin.z).applyQuaternion(o.group.quaternion);
   g.add(o.group);
   o.group.updateMatrixWorld(true);
   const c = new THREE.Box3().setFromObject(o.group).getCenter(new THREE.Vector3());
