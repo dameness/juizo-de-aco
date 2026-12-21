@@ -32,7 +32,7 @@ export type SimEvent =
   /** desfecho do agarrão: técnica de quem segura (ok = funcionou) ou quem estava preso se soltou (break) */
   | { type: 'grapple'; knight: number; victim: number; move: GrappleMove; ok: boolean; pos: V3; /** arma que o preso tinha na mão antes da técnica (o aviso do desarme diz qual) */ weapon?: string }
   | { type: 'stun'; knight: number; seconds: number }
-  | { type: 'disarm'; knight: number; debris: number }
+  | { type: 'disarm'; knight: number; debris: number; /** quem desarmou (-1: ninguém, ex. a mão caiu sozinha) */ by: number }
   | { type: 'death'; knight: number; killer: number; cause: string; region: Region | 'bleed' | 'fire' | 'none'; pos: V3 }
   | { type: 'execution'; knight: number; victim: number; kind: 'visor' | 'armpit' | 'decap'; pos: V3; duration: number }
   | { type: 'voice'; knight: number; cat: VoiceCat; intensity: number }

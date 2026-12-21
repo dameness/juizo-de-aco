@@ -560,7 +560,7 @@ export class Hud {
       else if (e.type === 'grapple' && e.victim === player && e.move !== 'release') this.toast(grappleToast(e.move, e.ok ? 2 : 3, e.weapon), 1.3);
       else if (e.type === 'stagger' && e.knight === player && e.strength > 0.85) this.toast('Guarda quebrada');
       else if (e.type === 'disarm' && e.knight === player) this.toast(me?.eq.weapon?.type === 'dagger' ? 'Desarmado: adaga' : 'Desarmado');
-      else if (e.type === 'disarm' && e.knight !== player) this.toast('Desarmou!');
+      else if (e.type === 'disarm' && e.by === player) this.toast('Desarmou!');
       else if (e.type === 'bandage' && e.knight === player && e.done) this.toast('Ferida enfaixada');
       else if (e.type === 'bandage' && e.knight === player && !e.done) this.toast('Enfaixando…', 2.4);
     }

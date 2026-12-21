@@ -960,7 +960,7 @@ export class Knight {
     if (this.severed[B.HandR] && this.eq.weapon) {
       // a espada vai junto com a mão
       this.loseWeapon();
-      this.host.emit({ type: 'disarm', knight: this.id, debris });
+      this.host.emit({ type: 'disarm', knight: this.id, debris, by: attacker });
     }
     if (bone === B.Neck || bone === B.Head) { this.die(attacker, 'decap', 'neck'); return; }
     if (!this.dead) this.host.emit({ type: 'voice', knight: this.id, cat: 'agony', intensity: 1 });
@@ -979,7 +979,7 @@ export class Knight {
   }
 
   /** Desarme: a arma voa da mão; saca a adaga se tiver. */
-  dropWeapon(dir: V3) {
+  dropWeapon(dir: V3, by = -1) {
     const w = this.eq.weapon;
     if (!w || this.severed[B.HandR]) return;
     const hp = this.body.pos[B.HandR], hr = this.body.rot[B.HandR];
@@ -987,7 +987,7 @@ export class Knight {
     this.loseWeapon();
     if (this.eq.dagger && w !== this.eq.dagger) this.eq.active = 2;
     this.rag?.setSword(this.swordDef(), false);
-    this.host.emit({ type: 'disarm', knight: this.id, debris: id });
+    this.host.emit({ type: 'disarm', knight: this.id, debris: id, by });
   }
 
   /** Registra marca de golpe (amassado/corte) em coordenadas do osso. */

@@ -448,3 +448,27 @@ describe('inventário: peso da bolsa, munição sem arma, recusas', () => {
     m.dispose();
   }, 60_000);
 });
+
+describe('saque: armas de mão 20% mais comuns', () => {
+  it('a média de armas de mão por baú sobe ~20% e o resto fica igual', async () => {
+    const { LOOT } = await import('../src/sim/data.ts');
+    const { rollLoot, meleeExtraChance } = await import('../src/sim/br/loot.ts');
+    const { Rng } = await import('../src/sim/rng.ts');
+    const { isRanged } = await import('../src/sim/knight/equipment.ts');
+    for (const kind of ['house', 'cart', 'rack']) {
+      const def = LOOT.kinds[kind];
+      // média sem o bônus: sorteios médios × fatia de cada coisa
+      let tot = 0, melee = 0;
+      for (const [s, w] of def.items) { tot += w; if (s.startsWith('weapon:') && !isRanged(s.slice(7))) melee += w; }
+      const rolls = (def.rolls[0] + def.rolls[1]) / 2;
+      const baseMelee = rolls * melee / tot, baseRest = rolls * (tot - melee - (def.items.find(([s]) => s === 'nothing')?.[1] ?? 0)) / tot;
+      expect(meleeExtraChance(def)).toBeCloseTo(0.2 * baseMelee, 6);
+      const rng = new Rng(11), N = 20000;
+      let m = 0, o = 0;
+      for (let i = 0; i < N; i++) for (const it of rollLoot(kind, rng)) { if (it.kind === 'weapon' && !isRanged(it.type)) m++; else o++; }
+      expect(m / N / baseMelee).toBeGreaterThan(1.15);
+      expect(m / N / baseMelee).toBeLessThan(1.25);
+      expect(Math.abs(o / N - baseRest) / baseRest).toBeLessThan(0.04);
+    }
+  });
+});

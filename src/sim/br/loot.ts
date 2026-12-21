@@ -60,7 +60,30 @@ export function rollLoot(kind: string, rng: Rng): Item[] {
     if (k === 'armor') out.push(makeArmor(id));
     else if (k === 'weapon') out.push(makeWeapon(id as WeaponTypeId, pickWeighted(rng, qual)));
   }
+  // armas de corpo a corpo +20% (pedido do dono) sem mexer no resto: uma arma de mão a mais com a chance que soma 20%
+  // à média de armas de mão deste tipo de baú (o resto continua com a mesma média)
+  const extra = meleeExtraChance(def);
+  if (extra > 0 && rng.next() < extra) {
+    const id = pickWeighted(rng, meleeList(def)).split(':')[1] as WeaponTypeId;
+    out.push(makeWeapon(id, pickWeighted(rng, qual)));
+  }
   return out;
+}
+
+const MELEE_BONUS = 0.2;
+const isMeleeEntry = (s: string) => s.startsWith('weapon:') && !isRanged(s.slice(7) as WeaponTypeId);
+const _meleeLists = new Map<object, [string, number][]>();
+function meleeList(def: { items: [string, number][] }): [string, number][] {
+  let l = _meleeLists.get(def);
+  if (!l) { l = def.items.filter(([s]) => isMeleeEntry(s)); _meleeLists.set(def, l); }
+  return l;
+}
+/** Chance da arma de mão extra: 20% da média de armas de mão por baú desse tipo (média de sorteios × fatia das de mão). */
+export function meleeExtraChance(def: { rolls: number[]; items: [string, number][] }): number {
+  let tot = 0, melee = 0;
+  for (const [s, w] of def.items) { tot += w; if (isMeleeEntry(s)) melee += w; }
+  if (!tot || !melee) return 0;
+  return Math.min(1, MELEE_BONUS * ((def.rolls[0] + def.rolls[1]) / 2) * (melee / tot));
 }
 
 export function makeContainers(spots: LootSpot[], rng: Rng): Container[] {
