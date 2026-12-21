@@ -741,3 +741,5 @@ Revisão em dez áreas ao mesmo tempo, cada uma com testes novos; 238 testes ver
   escudo no peito ao correr; o teste mede a folga com a perna. Os prints do chão do saque punham os itens na altura do
   terreno e não do piso do castelo (os itens baixos sumiam embaixo do piso): agora usam a altura física.
 - 428 testes. `tests/escudo.test.ts`: perna, bloqueio sem dano, flecha cravada, racha e cai, arma de duas mãos, vaga no saque.
+## Ritmo do BR
+- Zona de 7,2 → 11,1 min (primeira espera 75 → 150 s); esconderijo (acampamento) a ≤13 m de cada nascimento; acampamento com mais armadura; bots saqueiam e evitam brigar até a zona apertar (`heat` em `brbot.ts`). `scripts/ritmo-br.ts` mede duração, 1ª morte e "restam 8" por seed; `tests/ritmo-br.test.ts`. Detalhes e tabela em docs/DECISOES.md.

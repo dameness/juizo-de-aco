@@ -411,6 +411,23 @@ export function valleyWorld(seed = 1): WorldDef {
     }
     spawns.push({ pos: v3(x, H(x, z), z), yaw: DM.atan2(-x, -z) });
   }
+  // esconderijo de nascimento: um acampamento garantido a 7–13 m de cada ponto de nascimento (o jogador novo achava o
+  // primeiro saque a 40 m e andava de gibão por minutos). Sorteio à parte (rng próprio): não mexe no resto do vale.
+  const krng = new Rng(seed * 17 + 3);
+  for (const sp of spawns) {
+    const sx = sp.pos.x, sz = sp.pos.z;
+    let best: { x: number; z: number; rx: number; rz: number } | null = null;
+    for (let tries = 0; tries < 40 && !best; tries++) {
+      const a = krng.range(0, Math.PI * 2), r = tries < 24 ? krng.range(7, 13) : krng.range(4, 14);
+      const x = sx + DM.cos(a) * r, z = sz + DM.sin(a) * r;
+      const tv = DM.atan2(sx - x, sz - z), rx = x + DM.sin(tv) * 1.4, rz = z + DM.cos(tv) * 1.4;
+      if (DM.hypot(x, z) > 285 || slopeAt(terrain, x, z) > 0.3 || slopeAt(terrain, rx, rz) > 0.4) continue;
+      if (Math.abs(z - riverZ(x, seed)) < 14 || !clear(x, z, 1.1) || !clear(rx, rz, 0.6)) continue;
+      if (trees.some((t) => DM.hypot(t.x - x, t.z - z) < 2.2 || DM.hypot(t.x - rx, t.z - rz) < 1.2)) continue;
+      best = { x, z, rx, rz };
+    }
+    if (best) lootBox(best.x, best.z, DM.atan2(best.rx - best.x, best.rz - best.z), 'camp', best.rx, best.rz);
+  }
   const duelSpawns = [{ pos: v3(C.x, cy + 0.2, C.z - 3.2), yaw: 0 }, { pos: v3(C.x, cy + 0.2, C.z + 3.2), yaw: Math.PI }];
   const zoneEnd = { x: C.x + lrng.range(-14, 14), z: C.z - 46 + lrng.range(-8, 8) };
   return {
