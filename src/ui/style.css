@@ -179,6 +179,12 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#a8191b, #690a0a); transition: width 0.12s; }
 .bar.st i { background: linear-gradient(#c2bbab, #7b756a); }
 .bar.st.low i { background: linear-gradient(#c98a2a, #74480e); }
+/* vigor do elixir: o fôlego em verde-ervas enquanto volta mais rápido */
+.bar.st.vigor i { background: linear-gradient(#a9c27a, #4f6a2e); }
+.bar.st.vigor { border-color: rgba(170,200,120,0.45); }
+/* clique recusado por falta de fôlego: a barra pisca em vermelho */
+.bar.st.refused { animation: tiredflash 0.5s ease-out 2; }
+@keyframes tiredflash { 0% { box-shadow: 0 0 0 2px rgba(220,60,40,0.95), 0 1px 5px rgba(0,0,0,0.7); } 100% { box-shadow: 0 1px 5px rgba(0,0,0,0.7); } }
 .bar b { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 8px; font: 400 10.5px/1 var(--font); text-transform: uppercase;
   color: rgba(220,212,196,0.75); text-shadow: 0 1px 2px #000; letter-spacing: 0.14em; white-space: nowrap; }
 .bar.hst { width: 82%; }
@@ -278,6 +284,9 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
 .br-pick { position: absolute; left: 24px; bottom: 196px; display: flex; flex-direction: column; gap: 2px; font-size: 15.5px; color: #e6d6a8; }
 .br-prompt { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; font-size: 18px; white-space: nowrap; }
 .br-prompt.dim { opacity: 0.5; }
+#hud .climb-prompt { position: absolute; top: calc(60% + 36px); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; font-size: 17px; white-space: nowrap; pointer-events: none; text-shadow: 0 1px 2px #000; }
+#hud .climb-prompt.dim { opacity: 0.5; }
+body.paused #hud .climb-prompt { visibility: hidden; }
 
 
 .br-belt { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
@@ -423,7 +432,8 @@ body.paused .ls-mark, body.hud-end .ls-mark { visibility: hidden; }
 .panel .row-go { display: flex; gap: 10px; flex-wrap: wrap; }
 /* botão de começar sempre à vista: preso no pé do painel, por cima das opções que rolam */
 .panel .stick-go { position: sticky; bottom: -24px; z-index: 2; align-items: center; margin: 16px -26px -24px; padding: 12px 26px 14px;
-  background: linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.94) 26%, rgba(10,8,8,0.98) 100%);
+  /* fundo quase opaco logo abaixo da borda de cima: com 26% de degradê as cartas que rolam apareciam atrás dos botões */
+  background: linear-gradient(180deg, rgba(12,10,9,0) 0, rgba(12,10,9,0.97) 9px, rgba(10,8,8,0.99) 100%);
   /* a faixa entre os botões e a borda de baixo do painel também tapa o que rola (aparecia a linha seguinte das classes) */
   box-shadow: 0 28px 0 0 rgba(10,8,8,0.98); }
 .panel .stick-go .go { margin-top: 0; }
@@ -450,6 +460,8 @@ label.row input[type=text], .panel .n-code {
   width: 55%; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.14); color: var(--ink);
   font: 16px var(--font); padding: 6px 9px; letter-spacing: 0.03em;
 }
+.panel .n-horses, .panel .n-size { margin-top: 7px; } /* a linha dos cavalos colava nas cartas do modo */
+.panel .n-join .go { margin-top: 0; font-size: 17px; letter-spacing: 0.2em; padding: 9px 24px; } /* cabe na linha do código na janela pequena */
 .panel .n-code { width: 8.5em; text-transform: uppercase; letter-spacing: 0.3em; text-align: center; align-self: center; }
 label.row input[type=text]:focus, .panel .n-code:focus { outline: none; border-color: var(--blood-hi); }
 .panel .n-room { font-family: var(--font); font-size: 30px; letter-spacing: 0.3em; color: var(--ink); margin-left: 8px; }
@@ -557,6 +569,13 @@ body.br-on #keyhints { top: 60px; transform: scale(var(--khs, 1)); transform-ori
 @keyframes xhHit { from { opacity: 1; transform: scale(0.75); } to { opacity: 0; transform: scale(1.15); } }
 @keyframes xhHitBig { from { opacity: 1; transform: scale(0.8); } 40% { opacity: 1; } to { opacity: 0; transform: scale(1.45); } }
 #hud .softmark { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none; }
+/* marca de antecipação: losango fino cor de osso, sem brilho; a mira em cima dela esquenta para âmbar */
+#hud .leadmark { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#hud .leadmark i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; transform: rotate(45deg); border: 1.5px solid rgba(226,214,190,0.62); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.4); transition: border-color 0.1s; }
+#hud .leadmark i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px 0 0 -1px; background: rgba(226,214,190,0.7); }
+#hud .leadmark.on i { border-color: rgba(232,178,92,0.85); }
+#hud .leadmark.on i::after { background: rgba(232,178,92,0.9); }
+body.paused #hud .leadmark { visibility: hidden; }
 #hud .softmark::before { content: ''; position: absolute; inset: 4px; border: 1.5px solid rgba(232,178,92,0.7); border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.8); }
 .aim-label:empty, #hud .xhair .xh-label:empty { display: none; }
 /* régua de queda do arco/besta: traço curto e a distância (m) onde o projétil passa abaixo do centro; o rótulo sobe */
@@ -740,3 +759,10 @@ body.inv-on #keyhints, body.inv-on #hud .xhair, body.inv-on #brhud .br-prompt, b
 }
 
 #hud .ringen .rg-why { display: block; flex-basis: 100%; margin-top: 4px; font-size: 12px; color: var(--dim); font-style: italic; }
+
+/* tela grande (1080p para cima): o HUD fixo nos cantos cresce 25% (em 1920×1080 a vida, o cinto e os avisos ficavam
+   miúdos). Só o que é ancorado num canto ou no meio de cima/baixo; a mira, o anel do aparo, as marcas e o minimapa
+   (clicável) seguem coordenadas da tela e ficam como estão. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .hud-me, .hud-foe, .br-top, .br-feed, .br-zone, .br-belt, #lesson { zoom: 1.25; }
+}

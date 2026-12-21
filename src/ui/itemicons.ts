@@ -90,6 +90,7 @@ const OTHER: Record<string, string> = {
   arrows: S('<path d="M5 27 L22 10 M9 28 L26 11 M5 23 L22 6"/><path d="M22 10 L23 6 L26 9 Z M26 11 L27 7 L30 10 Z M22 6 L23 2 L26 5 Z" class="f"/><path d="M5 27 L4 24 M5 27 L8 28" class="thin"/>'),
   bolts: S('<path d="M6 26 L22 10 M10 28 L26 12"/><path d="M22 10 L25 6 L26 9 Z M26 12 L29 8 L30 11 Z" class="f"/><path d="M6 26 L5 22 M6 26 L10 27 M10 28 L9 24" class="thin"/>'),
   bandage: S('<rect x="6" y="9" width="20" height="14" rx="7" class="f"/><path d="M13 12 L13 20 M9 16 L17 16" class="cross"/><path d="M20 9 L20 23" class="cut"/>'),
+  elixir: S('<path d="M13 4 L19 4 L19 7 L18 8 L18 12 C24 14 26 18 25 22 C24 27 20 28 16 28 C12 28 8 27 7 22 C6 18 8 14 14 12 L14 8 L13 7 Z" class="f"/><path d="M14 10 L18 10" class="thin"/>'),
 };
 
 /** Desenho em linha do item (reserva da foto). */
@@ -108,7 +109,7 @@ export function itemIcon(it: Item, wear = 1): string {
   if (wear < 0.34) cls += wear <= 0.01 ? ' broken' : ' worn';
   return frame(photoKey(it), itemSvg(it), cls);
 }
-/** Ícone por tipo de pilha (flechas, virotes, bandagens). */
+/** Ícone por tipo de pilha (flechas, virotes, bandagens, elixires). */
 export function stackIcon(kind: string): string { return frame(`o:${kind}`, OTHER[kind] ?? '', ' small'); }
 /** Desenho apagado de uma vaga vazia do equipamento (elmo, peitoral, braços, manoplas, pernas, armas). */
 export function slotGhost(area: string): string {

@@ -13,6 +13,7 @@ import type { LobbyState } from '../net/client.ts';
 export interface Settings { volume: number; sensitivity: number; invertY: boolean; loadout: string; foe: string; difficulty: Difficulty; warn: WarnMode; /** times: por lado ('4', '6', '8') */ teamSize: string;
   /** guarda: 'auto' segue o golpe sozinha; 'dir' o jogador escolhe o lado com o mouse. keys: painel de teclas à direita ('on'/'off') */ guardMode: string; keys: string;
   /** cavalos soltos no mapa ('on'/'off') */ horses: string;
+  /** dica de mira à distância: marca de antecipação do arco, besta e cajado ('on'/'off') */ lead: string;
   /** câmera: 'livre' (sobre o ombro: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
   /** online: nome, servidor (vazio = o desta página) e modo da sala */ netName: string; server: string; netMode: string }
 const KEY = 'juizo.settings';
@@ -21,7 +22,7 @@ export function noRoomServerHere(server: string, host = typeof location === 'und
   return !server.trim() && (/\.github\.io$/i.test(host.split(':')[0]) || /:5173$/.test(host));
 }
 
-const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on' };
+const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on', lead: 'on' };
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }
@@ -34,7 +35,7 @@ const CONTROLS: [string, string][] = [
   ['Botão esquerdo', 'cortar (a altura da câmera escolhe alto/meio/baixo; A/D escolhe o lado; segure para carregar). Apertado durante um golpe fica guardado e sai no encaixe do combo'],
   ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
   ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
-  ['Espaço', 'cambalhota na direção'],
+  ['Espaço', 'cambalhota na direção; olhando de perto para um obstáculo de até 2 m (carroça, caixote, mureta), escala; cerca ou mureta fina, pula por cima'],
   ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'],
   ['Shift', 'correr'],
   ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
@@ -50,6 +51,7 @@ const CONTROLS: [string, string][] = [
   ['I', 'battle royale: inventário (o que você veste, a bolsa e o que está no chão ao alcance). No painel: arraste entre as colunas; duplo clique ou botão direito pega, veste ou guarda na bolsa; arraste para a esquerda para largar. E, I, Tab ou Esc fecham'],
   ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
   ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'],
+  ['H', 'battle royale: beber o elixir de ervas (1,3 s andando devagar): fôlego cheio, um pouco de vida aos poucos e 20 s de vigor (o fôlego volta mais rápido). Um golpe interrompe sem gastar o frasco'],
   ['Alt (segurar)', 'olhar em volta sem virar o corpo'],
   ['V', 'trocar o ombro da câmera'],
   ['Roda do mouse', 'aproxima e afasta a câmera'],
@@ -180,7 +182,7 @@ export class Menu {
           A muralha de fogo fecha o vale até a torre. Só um sai andando.</p>
           <h3>Dificuldade dos outros</h3>
           <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
-          <p class="hint"><kbd>E</kbd> abrir baú / revistar corpo · <kbd>I</kbd> inventário (arraste os itens) · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> trocar de arma · <kbd>G</kbd> largar · <kbd>B</kbd> enfaixar · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
+          <p class="hint"><kbd>E</kbd> abrir baú / revistar corpo · <kbd>I</kbd> inventário (arraste os itens) · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> trocar de arma · <kbd>G</kbd> largar · <kbd>B</kbd> enfaixar · <kbd>H</kbd> beber o elixir · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
           <div class="row-go stick-go"><button class="go" data-a="br">Entrar no vale</button></div>
         </section>
         <section class="panel" data-panel="team">
@@ -206,17 +208,17 @@ export class Menu {
           <div class="n-form">
             <label class="row">Seu nome <input type="text" maxlength="20" data-s="netName" placeholder="Cavaleiro"></label>
             <label class="row">Servidor <input type="text" maxlength="80" data-s="server" placeholder="este endereço"></label>
+            <h3>Entrar numa sala</h3>
+            <div class="row-go n-join"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>
             <h3>Criar uma sala</h3>
             <div class="cards">${card('netMode', 'duel', 'Duelo', 'um contra um')}${card('netMode', 'team', 'Times', 'vermelhos contra azuis')}${card('netMode', 'br', 'Battle royale', 'dezesseis no vale')}</div>
             <div class="cards grid compact n-size">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
-            <div class="cards">${card('horses', 'on', 'Com cavalos', 'soltos no mapa')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
+            <div class="cards n-horses">${card('horses', 'on', 'Com cavalos', 'soltos no mapa')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
             <h3>Dificuldade dos bots</h3>
             <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
             <h3>Sua armadura e arma</h3>
             <div class="cards grid compact">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
             <div class="row-go"><button class="go" data-a="ncreate">Criar sala</button></div>
-            <h3>Entrar numa sala</h3>
-            <div class="row-go"><input type="text" class="n-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button class="go" data-a="njoin">Entrar</button></div>
           </div>
           <div class="n-lobby hidden">
             <h3>Sala <b class="n-room"></b> <button class="go quiet n-copy" data-a="ncopy" title="Copia o código para mandar aos amigos">Copiar código</button></h3>
@@ -254,6 +256,8 @@ export class Menu {
           <div class="cards">${card('camMode', 'livre', 'Livre (sobre o ombro)', 'o corpo segue a mira, WASD anda de lado e de costas; Alt olha em volta')}${card('camMode', 'solta', 'Solta', 'o cavaleiro vira para onde anda e encara a câmera ao golpear')}${card('camMode', 'classica', 'Clássica', 'o cavaleiro sempre encara a câmera')}</div>
           <h3>Guarda</h3>
           <div class="cards">${card('guardMode', 'auto', 'Automática', 'vai sozinha para a linha do golpe que vem')}${card('guardMode', 'dir', 'Direcional', 'travado no alvo, o mouse escolhe cima, esquerda ou direita')}</div>
+          <h3>Dica de mira à distância</h3>
+          <div class="cards">${card('lead', 'on', 'Ligada', 'arco, besta e cajado: um losango mostra onde mirar em quem anda')}${card('lead', 'off', 'Desligada', 'antecipar no olho')}</div>
           <h3>Painel de teclas</h3>
           <div class="cards">${card('keys', 'on', 'Ligado', 'à direita, o que dá para fazer agora')}${card('keys', 'off', 'Desligado', 'tela limpa')}</div>
           <h3>Cavalos</h3>
@@ -276,6 +280,13 @@ export class Menu {
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     r.addEventListener('click', (e) => this.click(e));
+    // Enter no código entra na sala (antes só o botão)
+    r.querySelector('.n-code')?.addEventListener('keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key !== 'Enter') return;
+      ke.preventDefault();
+      (r.querySelector('[data-a="njoin"]') as HTMLButtonElement | null)?.click();
+    });
     r.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       const k = t.dataset.s as keyof Settings | undefined;

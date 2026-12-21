@@ -71,6 +71,8 @@ export interface WorldDef {
   /** Ponto perto do qual a muralha de fogo fecha. */
   zoneEnd?: { x: number; z: number };
   enclosures?: Enclosure[];
+  /** Onde se pode chegar escalando ou pulando obstáculos (retângulo); sem isso, o raio jogável. */
+  climbArea?: { x0: number; x1: number; z0: number; z1: number };
   /** Estradas (linhas centrais), para o mapa. */
   roads?: { x: number; z: number }[][];
 }
