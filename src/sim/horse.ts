@@ -5,13 +5,14 @@
 import type JoltNS from 'jolt-physics/wasm-compat';
 import { DT, GRAVITY } from './constants.ts';
 import { BTN, type InputFrame } from './input.ts';
-import { DEG, approach, clamp, lerp, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from './math.ts';
-import type { PhysicsWorld } from './physics/jolt.ts';
+import { DEG, approach, clamp, lerp, segSegDistSq, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from './math.ts';
+import { L_HORSE, type JBody, type PhysicsWorld } from './physics/jolt.ts';
 import type { SimEvent } from './events.ts';
 import type { Rng } from './rng.ts';
 import type { Knight } from './knight/knight.ts';
 import { DM, sinCosOf } from './dmath.ts';
 import { widenNumbers } from './shapes.ts';
+import { alongGround, newGroundN, readGroundNormal, uphillFactor } from './physics/ground.ts';
 
 export const HORSE = {
   walk: 2.0, trot: 4.6, gallop: 9.4, back: 1.3,
@@ -44,6 +45,94 @@ export const HORSE_STRIDE = [1.4, 1.4, 2.3, 3.3];
 
 export type HorseState = 'stand' | 'rear' | 'dead';
 
+/** Pescoço e cabeça (rad), na ordem dos grupos do desenho (horseview): base do pescoço (x, y), alto do pescoço (x) e
+ *  cabeça (x, y, z). As peças sólidas do corpo seguem a mesma pose. */
+export interface NeckPose { neckX: number; neckY: number; neck2X: number; headX: number; headY: number; headZ: number }
+export const newNeckPose = (): NeckPose => ({ neckX: 0, neckY: 0, neck2X: 0, headX: 0, headY: 0, headZ: 0 });
+const sm = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/**
+ * Pose do pescoço e da cabeça: aceno no passo (duas vezes por passada), firme no trote, vai e vem no galope; estica com
+ * a velocidade, levanta na freada, baixa para pastar parado, joga para trás empinando; vira para dentro da curva.
+ * `ph` é a fase da passada em voltas (0..1 por passada), `time` o relógio da sim (pastar e olhar em volta parado).
+ * O render chama com os valores interpolados entre dois passos; a sim, com os do passo (peças sólidas).
+ */
+export function neckPose(h: Horse, sp: number, ph: number, rear: number, surge: number, fallT: number, time: number, out: NeckPose): NeckPose {
+  const moving = h.gait > 0 && !h.dead;
+  const wWalk = moving ? 1 - sm(2.6, 3.4, sp) : 0;
+  const wTrot = moving ? sm(2.6, 3.4, sp) * (1 - sm(5.8, 6.6, sp)) : 0;
+  const wCanter = moving ? sm(5.8, 6.6, sp) * (1 - sm(7.6, 8.6, sp)) : 0;
+  const wGallop = moving ? sm(7.6, 8.6, sp) : 0;
+  const ampK = moving ? sm(0.05, 0.9, sp) : 0;
+  const gal = wCanter + wGallop;
+  const TAU = Math.PI * 2;
+  const graze = !moving && h.state === 'stand' ? Math.max(0, DM.sin(time * 0.25 + h.id * 1.7) - 0.55) * 1.6 : 0;
+  const hurt = Math.max(0, 1 - (h.time - h.hurtT) * 3);
+  const nod = wWalk * DM.sin(ph * TAU * 2 + 0.6) * 0.07 * ampK + wTrot * DM.sin(ph * TAU * 2) * 0.02
+    + gal * DM.sin(ph * TAU - 0.4) * 0.14;
+  out.neckX = graze * 0.75 + gal * 0.32 + wTrot * 0.08 + nod - rear * 0.5 - hurt * 0.45 + fallT * 0.6 - surge * 0.25;
+  out.neck2X = graze * 0.4 + gal * 0.12 + nod * 0.6 - rear * 0.2 - surge * 0.15;
+  out.headX = graze * 0.35 - gal * 0.25 + rear * 0.35 - hurt * 0.3 - nod * 0.5 + surge * 0.1;
+  const look = h.yawRate * 0.22 + (moving ? 0 : DM.sin(time * 0.37 + h.id * 2.3) * 0.25 * (1 - graze));
+  out.neckY = look * 0.5;
+  out.headY = look * 0.6;
+  out.headZ = -look * 0.3;
+  return out;
+}
+
+/**
+ * Peças sólidas do corpo: cápsulas cinemáticas no Jolt (camada L_HORSE) que seguem a pose do desenho. Batem na cápsula
+ * de quem anda a pé, nos ragdolls, nas armas e nos destroços (antes o cavalo era só um cilindro em pé no meio do corpo
+ * e uma mola que empurrava devagar: dava para entrar na cabeça, no pescoço e na garupa). Pontas (a, b) e raio no
+ * referencial do grupo do desenho: tronco no corpo, pescoço baixo no grupo do pescoço, alto no do alto, cabeça no da
+ * cabeça (antes da escala dela). Pernas ficam de fora (finas, embaixo do tronco).
+ */
+export const HORSE_PARTS = [
+  { name: 'tronco', a: [0, 1.0, -0.7], b: [0, 1.0, 0.5], r: 0.3 },
+  // eixo do tubo do pescoço (horseview: neckA girado 0,464; neckB 0,695) e da cabeça (headTube −Y girado −0,67)
+  { name: 'pescoço', a: [0, 0.02 * 0.894, 0.02 * 0.448], b: [0, 0.42 * 0.894, 0.42 * 0.448], r: 0.16 },
+  { name: 'pescoço alto', a: [0, 0, 0], b: [0, 0.4 * 0.768, 0.4 * 0.640], r: 0.11 },
+  { name: 'cabeça', a: [0, -0.05 * 0.784, 0.02 + 0.05 * 0.621], b: [0, -0.5 * 0.784, 0.02 + 0.5 * 0.621], r: 0.115 },
+] as const;
+/** escala do grupo da cabeça no desenho */
+const HEAD_SCALE = [1.1, 1.2, 1.2] as const;
+/** grupo de colisão do cavalo sem ninguém: longe dos cavaleiros (id + 1) e dos pedaços soltos (1000 + id·32 + osso) */
+const HORSE_GROUP0 = 90000;
+/** subgrupos das peças: o cavalo montado usa o grupo de quem monta, e dentro do grupo nada colide (ossos 0..16) */
+const PART_SUB0 = 20;
+/** quem desceu ou caiu da sela ainda atravessa o cavalo por este tempo (o corpo estava dentro dele) */
+const EX_RIDER_GRACE = 1.2;
+
+// Transformação afim em 12 números: rotação 3×3 por linhas (m[0..8]) e translação (m[9..11]). Multiplica à direita,
+// como os grupos aninhados do three.js (rotação de Euler XYZ = Rx·Ry·Rz).
+type Mat = Float64Array;
+const mTrans = (m: Mat, x: number, y: number, z: number) => {
+  m[9] += m[0] * x + m[1] * y + m[2] * z; m[10] += m[3] * x + m[4] * y + m[5] * z; m[11] += m[6] * x + m[7] * y + m[8] * z;
+};
+const mRotX = (m: Mat, a: number) => {
+  if (a === 0) return;
+  const c = DM.cos(a), s = DM.sin(a);
+  for (let r = 0; r < 9; r += 3) { const y = m[r + 1], z = m[r + 2]; m[r + 1] = y * c + z * s; m[r + 2] = z * c - y * s; }
+};
+const mRotY = (m: Mat, a: number) => {
+  if (a === 0) return;
+  const c = DM.cos(a), s = DM.sin(a);
+  for (let r = 0; r < 9; r += 3) { const x = m[r], z = m[r + 2]; m[r] = x * c - z * s; m[r + 2] = x * s + z * c; }
+};
+const mRotZ = (m: Mat, a: number) => {
+  if (a === 0) return;
+  const c = DM.cos(a), s = DM.sin(a);
+  for (let r = 0; r < 9; r += 3) { const x = m[r], y = m[r + 1]; m[r] = x * c + y * s; m[r + 1] = y * c - x * s; }
+};
+const mPoint = (m: Mat, x: number, y: number, z: number, out: V3) =>
+  vSet(out, m[0] * x + m[1] * y + m[2] * z + m[9], m[3] * x + m[4] * y + m[5] * z + m[10], m[6] * x + m[7] * y + m[8] * z + m[11]);
+const _mB = new Float64Array(12), _mN = new Float64Array(12), _mN2 = new Float64Array(12), _mH = new Float64Array(12);
+const _np = newNeckPose();
+/** pontas das peças numa pose hipotética (gapAtG) */
+const _hyp: V3[] = Array.from({ length: HORSE_PARTS.length * 2 }, () => v3());
+/** folga 3D mínima entre as superfícies de dois cavalos (m) */
+const PART_GAP = 0.03;
+
 export interface HorseHost {
   phys: PhysicsWorld;
   horses: Horse[];
@@ -56,6 +145,22 @@ export interface HorseHost {
 }
 
 const _f = v3(), _d = v3(), _r0 = v3(), _r1 = v3();
+const _pq = { x: 0, y: 0, z: 0, w: 1 };
+const _st = { s: 0, t: 0 };
+/** Giro que leva o eixo Y da cápsula do Jolt para a direção a→b (arco mais curto). */
+function segQuat(a: V3, b: V3, out: { x: number; y: number; z: number; w: number }) {
+  let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+  const l = DM.hypot(dx, dy, dz) || 1;
+  dx /= l; dy /= l; dz /= l;
+  // eixo = Y × d = (dz, 0, −dx); w = 1 + Y·d
+  const w = 1 + dy;
+  if (w < 1e-6) { out.x = 1; out.y = 0; out.z = 0; out.w = 0; return out; }
+  const n = DM.hypot(dz, dx, w);
+  out.x = dz / n; out.y = 0; out.z = -dx / n; out.w = w / n;
+  return out;
+}
+/** normal do chão sob o cavalo que anda agora */
+const _gn = newGroundN();
 /** direção (x, z) de afastamento do outro cavalo mais próximo, achada por gapAt */
 const _sep = { x: 0, z: 0 };
 
@@ -115,6 +220,16 @@ export class Horse {
   readonly look: number;
   private rearHit = false;
   private readonly trampled = new Map<number, number>();
+  /** peças sólidas do corpo (HORSE_PARTS), cinemáticas */
+  readonly parts: JBody[] = [];
+  /** grupo de colisão atual das peças; quem desceu/caiu por último e quando */
+  private partGroup = -1;
+  private exRider = -1; private exRiderT = -1e9;
+  /** as peças pararam longe de todos (sem mover): na volta vão direto à pose, sem arrastar nada pelo caminho */
+  private partsParked = false;
+  /** pontas das peças [a0, b0, a1, b1, ...] no referencial do cavalo (sem posição e giro) e no mundo, da última partsPose */
+  private readonly loc: V3[] = Array.from({ length: HORSE_PARTS.length * 2 }, () => v3());
+  readonly ends: V3[] = Array.from({ length: HORSE_PARTS.length * 2 }, () => v3());
   private onGround = true;
   private char: JoltNS.CharacterVirtual;
   private readonly updSettings: JoltNS.ExtendedUpdateSettings;
@@ -149,7 +264,112 @@ export class Horse {
     J.destroy(s);
     host.horseVsHorse.Add(this.char);
     this.char.SetCharacterVsCharacterCollision(host.horseVsHorse);
+    this.createParts();
     widenNumbers(this); // ver shapes.ts
+  }
+
+  /** Cria as peças sólidas (HORSE_PARTS) já na pose de agora. */
+  private createParts() {
+    const ph = this.host.phys, J = ph.J;
+    this.partsPose();
+    for (let i = 0; i < HORSE_PARTS.length; i++) {
+      const a = this.ends[i * 2], b = this.ends[i * 2 + 1];
+      const half = DM.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 2;
+      const ss = new J.CapsuleShapeSettings(half, HORSE_PARTS[i].r);
+      const shape = ss.Create().Get();
+      segQuat(a, b, _pq);
+      const cs = new J.BodyCreationSettings(shape, ph.rvec((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), ph.quat(_pq), J.EMotionType_Kinematic, L_HORSE);
+      cs.mFriction = 0.6;
+      const cg = new J.CollisionGroup(ph.groupFilter, HORSE_GROUP0 + this.id, PART_SUB0 + i);
+      cs.mCollisionGroup = cg;
+      const body = ph.bi.CreateBody(cs);
+      J.destroy(cg); J.destroy(cs); J.destroy(ss);
+      ph.bi.AddBody(body.GetID(), J.EActivation_Activate);
+      ph.owners.set(body.GetID().GetIndexAndSequenceNumber(), { kind: 'horse', id: this.id, part: i });
+      this.parts.push(body);
+    }
+    this.partGroup = HORSE_GROUP0 + this.id;
+  }
+
+  /**
+   * Pontas das peças sólidas (em loc e ends), pela mesma cadeia de grupos do desenho: posição e giro → queda ao
+   * morrer ou inclinação na curva → quadril de trás (empinar, balanço do galope, sobe-e-desce) → pescoço → cabeça.
+   */
+  private partsPose() {
+    const h = this;
+    const m = _mB;
+    m.fill(0); m[0] = m[4] = m[8] = 1;
+    if (h.fallT > 0) {
+      const sd = h.fallSide, th = h.fallT * Math.PI * 0.47;
+      mTrans(m, sd * 0.45 * (1 - DM.cos(th)) + sd * DM.sin(th) * 0.1, -DM.sin(th) * 0.28, 0);
+      mRotZ(m, -sd * th);
+    } else mRotZ(m, h.lean);
+    mTrans(m, 0, 0.9 + h.bob() - h.crouch(), -0.55);
+    mRotX(m, -h.rear * 0.85 + h.pitch());
+    mTrans(m, 0, -0.9, 0.55);
+    const sp = Math.abs(h.speed);
+    neckPose(h, sp, h.gaitPhase / (Math.PI * 2), h.rear, h.surge, h.fallT, h.time, _np);
+    _mN.set(m); mTrans(_mN, 0, 1.1, 0.6); mRotX(_mN, _np.neckX); mRotY(_mN, _np.neckY);
+    _mN2.set(_mN); mTrans(_mN2, 0, 0.32, 0.16); mRotX(_mN2, _np.neck2X);
+    _mH.set(_mN2); mTrans(_mH, 0, 0.36, 0.3); mRotX(_mH, _np.headX); mRotY(_mH, _np.headY); mRotZ(_mH, _np.headZ);
+    for (let i = 0; i < HORSE_PARTS.length; i++) {
+      const P = HORSE_PARTS[i], f = i === 0 ? m : i === 1 ? _mN : i === 2 ? _mN2 : _mH;
+      const sx = i === 3 ? HEAD_SCALE[0] : 1, sy = i === 3 ? HEAD_SCALE[1] : 1, sz = i === 3 ? HEAD_SCALE[2] : 1;
+      mPoint(f, P.a[0] * sx, P.a[1] * sy, P.a[2] * sz, h.loc[i * 2]);
+      mPoint(f, P.b[0] * sx, P.b[1] * sy, P.b[2] * sz, h.loc[i * 2 + 1]);
+    }
+    h.trig();
+    h.placeParts(h.pos.x, h.pos.y, h.pos.z, h.fs, h.fc, h.ends);
+  }
+
+  /** As pontas locais (loc) levadas ao mundo com o cavalo em (x, y, z) olhando para (fs, fc) = (sen, cos) do giro. */
+  private placeParts(x: number, y: number, z: number, fs: number, fc: number, out: V3[]) {
+    for (let i = 0; i < out.length; i++) {
+      const p = this.loc[i];
+      vSet(out[i], x + fc * p.x + fs * p.z, y + p.y, z - fs * p.x + fc * p.z);
+    }
+  }
+
+  /** Pontas (a, b) da peça sólida i na pose de agora e o raio dela (testes e medições). */
+  partSeg(i: number, a: V3, b: V3): number {
+    this.partsPose();
+    vCopy(a, this.ends[i * 2]); vCopy(b, this.ends[i * 2 + 1]);
+    return HORSE_PARTS[i].r;
+  }
+
+  /**
+   * Leva as peças sólidas à pose deste passo (MoveKinematic: chegam lá no passo de física, empurrando o que estiver no
+   * caminho). Montado, as peças entram no grupo de colisão de quem monta (as pernas dele abraçam o tronco); quem
+   * desceu ou caiu ainda atravessa o cavalo por EX_RIDER_GRACE s. Longe de todo cavaleiro as peças param (e dormem).
+   */
+  private syncParts() {
+    const h = this, ph = h.host.phys, J = ph.J;
+    if (h.rider >= 0) { h.exRider = h.rider; h.exRiderT = h.time; }
+    const g = h.rider >= 0 ? h.rider + 1 : h.exRider >= 0 && h.time - h.exRiderT < EX_RIDER_GRACE ? h.exRider + 1 : HORSE_GROUP0 + h.id;
+    if (g !== h.partGroup) {
+      h.partGroup = g;
+      for (let i = 0; i < h.parts.length; i++) {
+        const cg = new J.CollisionGroup(ph.groupFilter, g, PART_SUB0 + i);
+        ph.bi.SetCollisionGroup(h.parts[i].GetID(), cg);
+        J.destroy(cg);
+      }
+    }
+    let near = h.rider >= 0;
+    for (let i = 0; !near && i < h.host.knights.length; i++) {
+      const k = h.host.knights[i];
+      const dx = k.pos.x - h.pos.x, dz = k.pos.z - h.pos.z;
+      if (dx * dx + dz * dz < 9 * 9) near = true;
+    }
+    if (!near) { h.partsParked = true; return; }
+    h.partsPose();
+    for (let i = 0; i < h.parts.length; i++) {
+      const a = h.ends[i * 2], b = h.ends[i * 2 + 1];
+      segQuat(a, b, _pq);
+      const id = h.parts[i].GetID(), p = ph.rvec((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      if (h.partsParked) ph.bi.SetPositionAndRotation(id, p, ph.quat(_pq), J.EActivation_Activate);
+      else ph.bi.MoveKinematic(id, p, ph.quat(_pq), DT);
+    }
+    h.partsParked = false;
   }
 
   get dead() { return this.state === 'dead'; }
@@ -242,6 +462,9 @@ export class Horse {
     }
     if (!(h.speed > HORSE.trot + 0.4)) h.stamina = Math.min(100, h.stamina + HORSE.regen * DT);
     if (h.state !== 'stand') target = 0;
+    // subida: mais devagar, de propósito (descida sem bônus); a velocidade vai deitada na rampa (physics/ground.ts)
+    readGroundNormal(h.char, h.onGround, _gn);
+    if (target > 0) { const f0 = h.fwd(_f); target *= uphillFactor(_gn, f0.x, f0.z, 0.25); }
     const speeding = Math.abs(target) > Math.abs(h.speed) && target * h.speed >= 0;
     const sp0 = h.speed;
     h.speed = approach(h.speed, target, (speeding ? HORSE.accel : HORSE.brake) * DT);
@@ -271,7 +494,7 @@ export class Horse {
     }
     if (h.onGround) h.vel.y = Math.min(0, h.vel.y); else h.vel.y += GRAVITY * DT;
     const J = h.host.phys.J, ph = h.host.phys;
-    h.tmpVec.Set(h.vel.x, h.vel.y, h.vel.z);
+    h.tmpVec.Set(h.vel.x, h.onGround ? alongGround(_gn, h.vel.x, h.vel.z) : h.vel.y, h.vel.z);
     h.char.SetLinearVelocity(h.tmpVec);
     h.char.ExtendedUpdate(DT, h.gravity, h.updSettings, ph.bpFilterChar, ph.objFilterChar, ph.bodyFilter, ph.shapeFilter, ph.iface.GetTempAllocator());
     const p = h.char.GetPosition();
@@ -279,6 +502,9 @@ export class Horse {
     const real = ((nx - h.pos.x) * f.x + (nz - h.pos.z) * f.z) / DT;
     vSet(h.pos, nx, ny, nz);
     h.onGround = h.char.GetGroundState() === J.EGroundState_OnGround;
+    // pousou: zera a queda. Sem isso o cavalo ficava empurrando o chão a ~1 m/s para baixo, e o Jolt desviava esse
+    // empurrão ao longo da rampa: parado numa ladeira ele descia sozinho (até 65 m em 10 s no vale)
+    if (h.onGround && h.vel.y < 0) h.vel.y = 0;
     // bateu num muro a galope: para seco e refuga (quem monta pode cair)
     if (h.state === 'stand' && h.speed > 6 && real < h.speed * 0.35) {
       h.host.emit({ type: 'horse', horse: h.id, what: 'crash', pos: vCopy(v3(), h.pos), speed: h.speed });
@@ -302,6 +528,7 @@ export class Horse {
     }
     if (rider && h.state === 'stand') h.trampleAndPush(rider);
     else h.pushOut();
+    h.syncParts();
   }
   private prevButtons = 0;
   /** quanto o corpo invade o de outro cavalo (m, além da folga) e para onde sair */
@@ -322,8 +549,9 @@ export class Horse {
     const fx = _sc.s, fz = _sc.c;
     _A.x = x - fx * HORSE.rump; _A.z = z - fz * HORSE.rump; _B.x = x + fx * HORSE.nose; _B.z = z + fz * HORSE.nose;
     const ax = _A.x, az = _A.z, bx = _B.x, bz = _B.z;
-    const near = HORSE.nose * 2 + HORSE.gap + 0.5;
-    let best = Infinity;
+    // perto o bastante para o corpo real (focinho a até ~1,7 m do centro) chegar no outro
+    const near = 1.8 * 2 + HORSE.gap + 0.3;
+    let best = Infinity, hyp = false;
     for (const o of this.host.horses) {
       if (o === this || Math.abs(o.pos.y - this.pos.y) > 2) continue;
       const dx = o.pos.x - x, dz = o.pos.z - z;
@@ -347,6 +575,22 @@ export class Horse {
         if (_q.d < d) { d = _q.d; sx = _q.x - cx; sz = _q.z - cz; }
         ptSeg(_E, _A, _B);
         if (_q.d < d) { d = _q.d; sx = _q.x - ex; sz = _q.z - ez; }
+      }
+      // corpo de verdade (peças sólidas em 3D): o segmento do chão vai só até HORSE.nose, mas a cabeça passa dele
+      // (~1,6 m; a galope ~1,7) e entrava no outro. A folga das peças conta como a do chão (0 encostado = HORSE.gap)
+      if (!hyp) { this.placeParts(x, this.pos.y, z, fx, fz, _hyp); hyp = true; }
+      for (let i = 0; i < HORSE_PARTS.length; i++) {
+        const pa = _hyp[i * 2], pb = _hyp[i * 2 + 1];
+        for (let j = 0; j < HORSE_PARTS.length; j++) {
+          const qa = o.ends[j * 2], qb = o.ends[j * 2 + 1];
+          const d3 = Math.sqrt(segSegDistSq(pa, pb, qa, qb, _st)) - HORSE_PARTS[i].r - HORSE_PARTS[j].r - PART_GAP + HORSE.gap;
+          if (d3 < d) {
+            d = d3;
+            const s0 = _st.s, t0 = _st.t;
+            sx = pa.x + (pb.x - pa.x) * s0 - qa.x - (qb.x - qa.x) * t0;
+            sz = pa.z + (pb.z - pa.z) * s0 - qa.z - (qb.z - qa.z) * t0;
+          }
+        }
       }
       if (d < best) {
         best = d;
@@ -489,14 +733,18 @@ export class Horse {
   /** A galope atropela; devagar só empurra para o lado. */
   private trampleAndPush(rider: Knight) {
     const f = this.fwd(_f);
+    this.partsPose();
     for (const k of this.host.knights) {
       if (k.dead || k === rider || k.mount >= 0 || k.state === 'dead') continue;
       if (Math.abs(k.pos.y - this.pos.y) > 1.5) continue;
       const { d, s } = this.segDist(k.pos.x, k.pos.z);
       const r = 0.36 + 0.3;
-      if (d > r) continue;
-      // quem rola na hora certa (invulnerável) escapa do atropelo; só é empurrado
-      if (this.speed > HORSE.trample && s > 0.55 && k.state !== 'down' && !k.invulnerable && !this.trampled.has(k.id) && !k.isAlly(rider)) {
+      if (d > r + 0.8) continue;
+      // atropelo: o peito, o pescoço ou a cabeça chegam na cápsula de quem está na frente. O corpo é sólido (empurra a
+      // cápsula antes de o centro dela chegar perto do eixo), então a conta é pela folga até as peças, com o que o
+      // cavalo anda em dois passos. Quem rola na hora certa (invulnerável) escapa; só é empurrado
+      const fast = this.speed > HORSE.trample && s > 0.55;
+      if (fast && this.gapTo(k) < 0.12 + this.speed * DT * 2 && k.state !== 'down' && !k.invulnerable && !this.trampled.has(k.id) && !k.isAlly(rider)) {
         this.trampled.set(k.id, 1.2);
         // joga para a frente e para o lado de onde estava
         const side = (k.pos.x - this.pos.x) * f.z - (k.pos.z - this.pos.z) * f.x;
@@ -507,8 +755,19 @@ export class Horse {
         if (!k.dead) k.thrown(vSet(v3(), _d.x, 0, _d.z), 2 + this.speed * 0.45);
         this.speed *= 0.82;
         this.host.emit({ type: 'horse', horse: this.id, what: 'trample', pos: vCopy(v3(), k.pos), speed: this.speed });
-      } else this.pushKnight(k, d, r);
+      } else if (d < r) this.pushKnight(k, d, r);
     }
+  }
+
+  /** Folga (m) entre a cápsula de andar do cavaleiro e a peça sólida mais perto (pontas de partsPose; < 0 = encostou). */
+  private gapTo(k: Knight): number {
+    vSet(_r0, k.pos.x, k.pos.y + 0.3, k.pos.z); vSet(_r1, k.pos.x, k.pos.y + 1.5, k.pos.z);
+    let g = Infinity;
+    for (let i = 0; i < HORSE_PARTS.length; i++) {
+      const d = Math.sqrt(segSegDistSq(_r0, _r1, this.ends[i * 2], this.ends[i * 2 + 1], _st)) - HORSE_PARTS[i].r - 0.3;
+      if (d < g) g = d;
+    }
+    return g;
   }
 
   private pushOut() {
@@ -590,6 +849,8 @@ export class Horse {
   }
 
   dispose() {
+    for (const b of this.parts) this.host.phys.removeBody(b);
+    this.parts.length = 0;
     this.host.horseVsHorse.Remove(this.char);
     const J = this.host.phys.J;
     J.destroy(this.char); J.destroy(this.updSettings); J.destroy(this.gravity); J.destroy(this.tmpVec);

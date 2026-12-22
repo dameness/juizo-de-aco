@@ -49,4 +49,8 @@ export async function waitReady(page: import('playwright').Page, timeoutMs = 120
   await page.waitForFunction(() => (window as any).__juizo?.ready === true || ((window as any).__juizo?.errors?.length ?? 0) > 0, null, { timeout: timeoutMs, polling: 250 });
   const errs = await page.evaluate(() => (window as any).__juizo.errors as string[]);
   if (errs.length) throw new Error('erro no jogo: ' + errs.join('\n'));
+  // no SwiftShader (nuvem) o print logo depois do "pronto" ainda saía com o quadro velho (a tela de carregamento):
+  // espera o jogo desenhar mais uns quadros
+  const f0 = await page.evaluate(() => (window as any).__juizo.frames as number);
+  await page.waitForFunction((f: number) => (window as any).__juizo.frames >= f + 20, f0, { timeout: timeoutMs, polling: 100 });
 }

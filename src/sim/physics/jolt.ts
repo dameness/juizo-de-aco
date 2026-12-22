@@ -28,7 +28,9 @@ export const L_DEBRIS = 2; // membros decepados, armas e peças soltas
 export const L_CHAR = 3; // cápsulas CharacterVirtual (só colidem com o estático)
 export const L_PROBE = 4; // consultas de sweep contra corpos
 export const L_LIMB = 5; // pernas de cavaleiro em pé: animadas, não tocam o estático (o chão é da cápsula)
-const NUM_LAYERS = 6;
+export const L_HORSE = 6; // corpo do cavalo (tronco, pescoço, cabeça): cinemático, segue a pose do cavalo
+const L_CHAR_HORSE = 7; // consulta da cápsula de quem anda a pé: o estático e o corpo dos cavalos
+const NUM_LAYERS = 8;
 
 export interface RayHit { fraction: number; bodyId: number; point: V3 }
 /** Raio reutilizável (sem alocar por consulta): origem, direção (com o comprimento) e o resultado. */
@@ -50,6 +52,9 @@ export class PhysicsWorld {
   readonly objFilterStatic: JoltNS.DefaultObjectLayerFilter;
   readonly bpFilterChar: JoltNS.DefaultBroadPhaseLayerFilter;
   readonly objFilterChar: JoltNS.DefaultObjectLayerFilter;
+  /** cápsula de quem anda a pé: estático e corpo dos cavalos */
+  readonly bpFilterWalker: JoltNS.DefaultBroadPhaseLayerFilter;
+  readonly objFilterWalker: JoltNS.DefaultObjectLayerFilter;
   readonly bodyFilter: JoltNS.BodyFilter;
   readonly shapeFilter: JoltNS.ShapeFilter;
   /** Mapa id do corpo -> dono (para identificar acertos de raycast). */
@@ -83,6 +88,14 @@ export class PhysicsWorld {
     objFilter.EnableCollision(L_LIMB, L_LIMB);
     objFilter.EnableCollision(L_LIMB, L_DEBRIS);
     objFilter.EnableCollision(L_PROBE, L_LIMB);
+    // cavalo sólido: ragdolls, pernas, armas e destroços batem no corpo dele; a cápsula do cavaleiro também (pela
+    // consulta L_CHAR_HORSE). A cápsula do próprio cavalo e os raios "contra o estático" continuam em L_CHAR (o cavalo
+    // não se acha parede de si mesmo, câmera e escalada não sobem nele)
+    objFilter.EnableCollision(L_HORSE, L_BODY);
+    objFilter.EnableCollision(L_HORSE, L_LIMB);
+    objFilter.EnableCollision(L_HORSE, L_DEBRIS);
+    objFilter.EnableCollision(L_CHAR_HORSE, L_STATIC);
+    objFilter.EnableCollision(L_CHAR_HORSE, L_HORSE);
     const BP_STATIC = new Jm.BroadPhaseLayer(0);
     const BP_MOVING = new Jm.BroadPhaseLayer(1);
     const bpIface = new Jm.BroadPhaseLayerInterfaceTable(NUM_LAYERS, 2);
@@ -92,6 +105,8 @@ export class PhysicsWorld {
     bpIface.MapObjectToBroadPhaseLayer(L_CHAR, BP_MOVING);
     bpIface.MapObjectToBroadPhaseLayer(L_PROBE, BP_MOVING);
     bpIface.MapObjectToBroadPhaseLayer(L_LIMB, BP_MOVING);
+    bpIface.MapObjectToBroadPhaseLayer(L_HORSE, BP_MOVING);
+    bpIface.MapObjectToBroadPhaseLayer(L_CHAR_HORSE, BP_MOVING);
     settings.mObjectLayerPairFilter = objFilter;
     settings.mBroadPhaseLayerInterface = bpIface;
     settings.mObjectVsBroadPhaseLayerFilter = new Jm.ObjectVsBroadPhaseLayerFilterTable(bpIface, 2, objFilter, NUM_LAYERS);
@@ -121,6 +136,8 @@ export class PhysicsWorld {
     this.objFilterStatic = new Jm.DefaultObjectLayerFilter(olp, L_CHAR);
     this.bpFilterChar = new Jm.DefaultBroadPhaseLayerFilter(ovb, L_CHAR);
     this.objFilterChar = new Jm.DefaultObjectLayerFilter(olp, L_CHAR);
+    this.bpFilterWalker = new Jm.DefaultBroadPhaseLayerFilter(ovb, L_CHAR_HORSE);
+    this.objFilterWalker = new Jm.DefaultObjectLayerFilter(olp, L_CHAR_HORSE);
     this.bodyFilter = new Jm.BodyFilter();
     this.shapeFilter = new Jm.ShapeFilter();
     this.fitSettings = new Jm.CollideShapeSettings();
@@ -246,7 +263,7 @@ export class PhysicsWorld {
     // o que esta partida criou com `new` (o heap WASM tem tamanho fixo e é o mesmo de uma partida para a outra:
     // sem isto cada partida deixava ~0,7 MB e uma sessão longa acabava em "Aborted(OOM)")
     for (const o of [this.tv, this.tv2, this.tr, this.tq, this.ray, this.raySettings, this.rayCollector, this.bpFilterStatic, this.objFilterStatic,
-      this.bpFilterChar, this.objFilterChar, this.bodyFilter, this.shapeFilter, this.fitSettings, this.fitCollector, this.fitMat, this.fitScale, this.fitBase]) Jm.destroy(o);
+      this.bpFilterChar, this.objFilterChar, this.bpFilterWalker, this.objFilterWalker, this.bodyFilter, this.shapeFilter, this.fitSettings, this.fitCollector, this.fitMat, this.fitScale, this.fitBase]) Jm.destroy(o);
     for (const sh of this.cylCache.values()) sh.Release();
     this.cylCache.clear();
     this.groupFilter.Release();

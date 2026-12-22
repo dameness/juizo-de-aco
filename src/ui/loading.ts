@@ -58,6 +58,8 @@ export class LoadingScreen {
   }
 
   get visible() { return !this.el.classList.contains('hidden') && !this.el.classList.contains('ld-out'); }
+  /** some de vez (passou o esmaecer de `done`): o que está atrás já aparece inteiro */
+  get gone() { return this.el.classList.contains('hidden') && !this.active; }
 
   /** Abre a tela com a lista de etapas desta carga (a barra volta a zero). `delayMs` > 0: só aparece se a carga passar disso
    *  (recomeçar a mesma partida costuma ser rápido e a tela piscaria à toa). */

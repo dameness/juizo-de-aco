@@ -22,6 +22,7 @@ import type { WorldDef } from '../world/types.ts';
 import { surfaceAt } from '../world/surface.ts';
 import { HORSE, type Horse } from '../horse.ts';
 import { DM, sinCosOf } from '../dmath.ts';
+import { alongGround, newGroundN, readGroundNormal, uphillFactor } from '../physics/ground.ts';
 import { widenNumbers } from '../shapes.ts';
 import { climbWanted, newClimbPlan, probeClimb, CLIMB, type ClimbPlan } from './climb.ts';
 
@@ -73,11 +74,15 @@ export const GUARD_POSE: SwordPose = swordPose(v3(-0.12, -0.26, 0.22), v3(-0.42,
 
 /** giro que sobra para a mão da adaga além do antebraço */
 const DAGGER_HAND_TWIST = 20 * DEG;
+/** tempo correndo sem golpe nem guarda a partir do qual a arma contorna as coxas (s) */
+const REST_KEEP_SEC = 0.3;
 const _q = q4(), _q2 = q4(), _v = v3(), _v2 = v3();
 /** ângulo (a) e seu seno/cosseno (s, c): ver sinCosOf */
 const _sc = { a: 0, s: 0, c: 0 };
 /** Velocidade pedida no plano (m/s), ajustada por `keepApart` sem alocar. */
 const _dv = { x: 0, z: 0 };
+/** normal do chão sob a cápsula de quem está andando agora (ver physics/ground.ts) */
+const _gn = newGroundN();
 /**
  * Distância mínima (centro a centro, m) entre dois cavaleiros em pé. As cápsulas (r 0,3) paravam a ~0,66 m, e com o
  * ombro e o braço da arma isso é um corpo dentro do outro; daqui para dentro quem anda para cima do outro perde a
@@ -135,6 +140,8 @@ export class Knight {
   readonly anim: AnimInput = newAnimInput();
   state: BodyState = 'stand';
   stateT = 0;
+  /** há quanto tempo corre a pé sem golpe nem guarda (s; ver keepOff) */
+  restT = 0;
   stateDur = 0;
   // atributos
   hp = 100;
@@ -799,6 +806,7 @@ export class Knight {
     // direção pedida no mundo (relativa à câmera)
     _sc.a = input.yaw; sinCosOf(_sc);
     const cy = _sc.c, sy = _sc.s;
+    readGroundNormal(k.char, k.onGround, _gn);
     const ix = input.moveX, iz = input.moveZ;
     const mx = ix < -1 ? -1 : ix > 1 ? 1 : ix, mz = iz < -1 ? -1 : iz > 1 ? 1 : iz;
     k.moveWorld.x = sy * mz - cy * mx; k.moveWorld.y = 0; k.moveWorld.z = cy * mz + sy * mx;
@@ -856,6 +864,8 @@ export class Knight {
       _sc.a = k.yaw; sinCosOf(_sc);
       const back = tx * _sc.s + tz * _sc.c;
       if (back < -0.3) desired *= 0.72;
+      // subida: um pouco mais devagar, de propósito (descida sem bônus)
+      desired *= uphillFactor(_gn, tx, tz, 0.3);
       if (sprint) k.useStaminaSoft(9 * DT);
       // giro: correndo vira para onde corre; senão encara a câmera (ou o alvo travado)
       let targetYaw = input.yaw;
@@ -903,9 +913,11 @@ export class Knight {
     // gravidade
     if (k.onGround) k.vel.y = Math.min(0, k.vel.y); else k.vel.y += GRAVITY * DT;
     const tv = k.tmpVec;
-    tv.Set(k.vel.x, k.vel.y, k.vel.z);
+    // no chão a velocidade vai deitada na rampa, com a mesma horizontal (ver physics/ground.ts)
+    tv.Set(k.vel.x, k.onGround ? alongGround(_gn, k.vel.x, k.vel.z) : k.vel.y, k.vel.z);
     k.char.SetLinearVelocity(tv);
-    k.char.ExtendedUpdate(DT, k.gravity, k.updSettings, k.host.phys.bpFilterChar, k.host.phys.objFilterChar, k.host.phys.bodyFilter, k.host.phys.shapeFilter, k.host.phys.iface.GetTempAllocator());
+    // a pé: bate no estático e no corpo dos cavalos (o cavalo é sólido; ver horse.ts, peças do corpo)
+    k.char.ExtendedUpdate(DT, k.gravity, k.updSettings, k.host.phys.bpFilterWalker, k.host.phys.objFilterWalker, k.host.phys.bodyFilter, k.host.phys.shapeFilter, k.host.phys.iface.GetTempAllocator());
     const p = k.char.GetPosition();
     const nx = p.GetX(), ny = p.GetY(), nz = p.GetZ();
     // velocidade real (após colisão). Não passa da pedida: a cápsula expulsa de um muro (levantando colado nele,
@@ -979,6 +991,15 @@ export class Knight {
     a.handTwistMax = w && w.type === 'dagger' ? DAGGER_HAND_TWIST : 0;
     a.gripFlip = !!w && WEAPONS[w.type].head === 'crossbow';
     a.bladeReach = w && WEAPONS[w.type].head !== 'bow' ? 0.07 + WEAPONS[w.type].bladeLength : 0;
+    // cajado: a esquerda segura a haste acima da direita e o pé do cajado já fica ao lado do corpo
+    const hd = w ? WEAPONS[w.type].head : undefined;
+    a.buttReach = w && hd !== 'bow' && hd !== 'crossbow' && hd !== 'staff' ? WEAPONS[w.type].gripLength + 0.01 : 0;
+    // correndo a pé com arma de duas mãos (as de uma mão passam longe das coxas: 2 cm em média), a arma contorna as
+    // coxas depois de um tempo sem golpe nem guarda (entre aparo e resposta não: lá cada quadro conta) e solta logo que
+    // um golpe ou a guarda começa
+    this.restT = this.combat.act === 'none' && !this.combat.guard && this.mount < 0 && this.anim.sprint && a.twoHanded ? this.restT + DT : 0;
+    const rest = this.restT > REST_KEEP_SEC ? 1 : 0;
+    a.keepOff += (rest - a.keepOff) * Math.min(1, DT * (rest ? 8 : 40));
     a.legless = this.legless();
     if (this.state === 'getup') {
       a.captured = this.captured;

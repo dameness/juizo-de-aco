@@ -634,6 +634,24 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Bots menos agressivos cedo** (`brbot.ts`): `heat` = quanto da zona já correu (0 até 40%, cheio em 80%). Caçar só com `heat > 0` e alcance × `heat`; só briga a mais de 3,2 m (salvo provocação ou os 10% mais briguentos) até `heat > 0,75`; evita recipiente que outro bot alcança antes (cada um saqueia o seu lado). No fim (≤3 vivos ou etapa ≥ 4) caça sem limite de alcance, como antes.
 - Sobra: os mais fortes (Brasa do feiticeiro, 54 m) ainda decidem finais depressa; a primeira morte de duas seeds fica perto de 1 min (duelo de adaga no mesmo acampamento).
 
+## Física de encostar (21/12/2026)
+- **Subida mais lenta só de propósito:** fator `1 − 0,3·tan θ` a pé (0,25 no cavalo); descer não acelera além da corrida
+  (a gravidade não empurra quem está no chão). Parado em rampa andável ninguém desliza.
+- **Cavalo duro com peças cinemáticas, não ragdoll:** quatro cápsulas seguem a pose desenhada; o cavalo continua sendo
+  movido pela sua própria cápsula. Ragdoll e cavaleiro a pé batem nelas; a própria sela não. Peças estacionadas longe de
+  todos (custo zero no BR).
+- **Arma contorna só as coxas, só correndo, só duas mãos.** A versão que tirava a arma também da barriga e do peito em
+  toda pose de descanso pôs o antebraço esquerdo na frente do corpo: 7–8 de 8 flechas paravam no antebraço em vez da
+  couraça, e estocadas, aparos e testes de escudo mudaram (22 testes). Restringir ao descanso ainda mexia no contra-golpe
+  (aparo → resposta); daí o atraso de 0,3 s e a soltura rápida. Montado não (cavalaria dos times mudava). Uma mão
+  passava a ~2 cm da coxa e mexer nela mudava um tiro de longe da IA do BR: fica de fora.
+- **Rejeitado: empurrar a saia no shader.** Deslocar os vértices da roupa para longe da lâmina não reduziu nada medível:
+  os triângulos da saia (~5×15 cm) são maiores que a lâmina e o eixo fura o triângulo de qualquer jeito.
+- **Pendente, decisão do dono:** (a) guarda de duas mãos com o cabo ao lado do quadril (muda a silhueta e o tempo de
+  guarda → golpe); (b) cápsulas físicas mais grossas por armadura (a lâmina para na placa desenhada, mas placa fica maior
+  como alvo e mais pesada de empurrar); (c) saia com mais vértices só perto da lâmina. Cada uma mexe no equilíbrio do
+  combate; nenhuma foi feita.
+
 ## Árvores realistas (21/12/2026)
 - **Pedido do dono:** árvores mais realistas. Continuam procedurais (sem pacote e sem modelo baixado), geradas no
   carregamento em `src/render/vegetation.ts`; as texturas novas saem do `scripts/gen-textures.ts` (tex-v7).
