@@ -1437,10 +1437,12 @@ async function boot() {
     xhair = null;
     xhDrop = null; xhShake = 0;
     leadWant = 0;
-    if (!freeAimOn || !p!.combat.ranged) leadId = -1;
+    // mirando o arremesso da lança, a mira é a mesma do arco
+    const bowAim = !!p && (p.combat.ranged || p.combat.tossing);
+    if (!freeAimOn || !bowAim) leadId = -1;
     input.aim = null;
     if (!freeAimOn) softId = -1;
-    if (freeAimOn && p!.combat.ranged) {
+    if (freeAimOn && bowAim) {
       // arco: a flecha sai na direção do ponto do centro da tela (a queda fica por conta de quem mira)
       aimDir.copy(tp.aimDir); // sem o giro do tremor
       const c = gfx.camera.position;
@@ -2109,10 +2111,13 @@ async function boot() {
     const gait = Number(params.get('gait') ?? 3), yaw = player.yaw + Number(params.get('dir') ?? 1.57);
     const inp = ins[player.id];
     const n = 60 * Number(params.get('at') ?? 1.6), atk = params.has('atk') ? n - Math.round(60 * Number(params.get('atk'))) : -9;
+    // t=s: T apertado s segundos antes do quadro, segurado por th s (arremesso da lança, golpe de escudo)
+    const tAt = params.has('t') ? n - Math.round(60 * Number(params.get('t'))) : Infinity, tEnd = tAt + Math.max(2, Math.round(60 * Number(params.get('th') ?? 0)));
     for (let i = 0; i < n; i++) {
       inp.yaw = yaw; inp.moveZ = gait > 0 ? 1 : 0; inp.pitch = Number(params.get('pitch') ?? 0);
       inp.buttons = (gait >= 3 ? BTN.SPRINT | BTN.JOG : gait === 2 ? BTN.JOG : 0) | (i >= atk && i < atk + 3 ? BTN.ATTACK : 0)
-        | (params.has('draw') && i > 20 ? BTN.ATTACK : 0) | (params.has('block') ? BTN.GUARD : 0);
+        | (params.has('draw') && i > 20 ? BTN.ATTACK : 0) | (params.has('block') ? BTN.GUARD : 0)
+        | (i >= tAt && i < tEnd ? BTN.SPECIAL : 0);
       sim.step(ins);
       gore.onEvents(sim.events, gfx.camera.position, player.id, i / 60);
       fx.onEvents(sim.events); fx.update(1 / 60);
@@ -2182,6 +2187,7 @@ boot().catch((e) => {
 /** Rótulo da mira de tiro: tensão do arco; besta erguida, recarregando ou descarregada; munição acabando. */
 function rangedLabel(p: Knight, dr: number, where: string): string {
   const c = p.combat, sep = (a: string) => (a && where ? `${a} · ${where}` : a || where);
+  if (c.tossing) return sep('solte T: arremessar');
   if (c.xbow) {
     if (c.act === 'reload') return sep(`recarregando ${Math.round(Math.min(1, c.t / Math.max(1e-3, c.dur)) * 100)}%${c.gallopNow() ? ' (parado: a galope)' : ''}`);
     if (dr >= 0) return sep(dr >= 1 ? 'pronta: solte para disparar' : 'erguendo');

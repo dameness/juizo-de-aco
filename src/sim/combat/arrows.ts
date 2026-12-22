@@ -1,12 +1,13 @@
 // Flechas: projéteis da sim (determinísticos). Voam com gravidade, acertam os ossos dos cavaleiros (cápsulas, como a
 // lâmina), o cavalo (tronco e pescoço) e o mundo estático (raio do Jolt). O dano usa a tabela de estocada: frestas e
-// carne sofrem, placa resvala. Flecha no chão pode ser recolhida por quem tem arco.
+// carne sofrem, placa resvala. Flecha no chão pode ser recolhida por quem tem arco. A lança arremessada é um
+// projétil daqui também: acerta mais forte, não quebra e volta para a mão de quem passar com vaga de arma.
 import { DT } from '../constants.ts';
 import { clamp, qConj, qRot, segSegDistSq, v3, vCopy, vSet, type Q4, type V3 } from '../math.ts';
 import { B, BONES, BONE_COUNT } from '../skeleton.ts';
-import { ARROW, BOLT, SHIELDS, SPELL, WEAPONS } from '../data.ts';
+import { ARROW, BOLT, SHIELDS, SPEAR_THROW, SPELL, WEAPONS } from '../data.ts';
 import { segmentInShield, shieldSound } from '../knight/shield.ts';
-import { hasBow, hasCrossbow } from '../knight/equipment.ts';
+import { hasBow, hasCrossbow, type WeaponItem } from '../knight/equipment.ts';
 import type { Knight } from '../knight/knight.ts';
 import type { Horse } from '../horse.ts';
 import type { Rng } from '../rng.ts';
@@ -37,6 +38,8 @@ export interface Arrow {
   bolt: boolean;
   /** brasa do cajado: voa reta, estoura no que tocar e apaga sozinha */
   ember: boolean;
+  /** lança arremessada (a arma que voa; `pos` é a ponta) */
+  spear?: WeaponItem;
 }
 
 export interface ArrowHost extends HitHost {
@@ -51,6 +54,8 @@ export function bowMuzzle(k: Knight, yaw: number, out: V3): V3 {
   const w = k.eq.weapon;
   // besta no ombro direito: o virote sai da frente do arco de aço, à direita do centro, na altura do rosto
   // cajado erguido: a brasa nasce entre o peito e o cristal, à direita do centro
+  // lança acima do ombro direito: sai pela ponta, à frente e à direita da cabeça
+  if (w && WEAPONS[w.type].head === 'spear') return vSet(out, ch.x + fx * 0.6 - fz * 0.22, ch.y + 0.3, ch.z + fz * 0.6 + fx * 0.22);
   if (w && WEAPONS[w.type].head === 'staff') return vSet(out, ch.x + fx * 0.5 - fz * 0.08, ch.y + 0.4, ch.z + fz * 0.5 + fx * 0.08);
   if (w && WEAPONS[w.type].head === 'crossbow') return vSet(out, ch.x + fx * 0.78 - fz * 0.07, ch.y + 0.26, ch.z + fz * 0.78 + fx * 0.07);
   return vSet(out, ch.x + fx * 0.62 + fz * 0.05, ch.y + 0.2, ch.z + fz * 0.62 - fx * 0.05); // arco na mão esquerda: flecha à esquerda
@@ -128,7 +133,8 @@ export function aimCast(w: AimWorld, shooter: Knight, from: V3, dir: V3, max: nu
 export interface Ballistics { speed: number; gravity: number; zero: number }
 export function shotBallistics(k: Knight, draw: number, out: Ballistics): Ballistics {
   const w = k.eq.weapon, head = w ? WEAPONS[w.type].head : '';
-  if (head === 'staff') { out.speed = SPELL.ember.speed; out.gravity = 0; out.zero = 0; }
+  if (head === 'spear') { out.speed = SPEAR_THROW.speed; out.gravity = SPEAR_THROW.gravity; out.zero = SPEAR_THROW.zero; }
+  else if (head === 'staff') { out.speed = SPELL.ember.speed; out.gravity = 0; out.zero = 0; }
   else if (head === 'crossbow') { out.speed = BOLT.speed; out.gravity = BOLT.gravity; out.zero = BOLT.zero; }
   else {
     const d = clamp(draw, ARROW.minDraw, 1);
@@ -204,6 +210,12 @@ export class ArrowSystem {
   /** Solta uma flecha de `from` na direção (yaw, pitch) com tensão 0..1. */
   shoot(k: Knight, from: V3, yaw: number, pitch: number, draw: number, bolt = false, ember = false): Arrow {
     const sp = ember ? SPELL.ember.speed : bolt ? BOLT.speed : ARROW.speedMin + (ARROW.speedMax - ARROW.speedMin) * draw;
+    const a = this.spawn(k, from, yaw, pitch, sp, bolt, ember);
+    this.host.emit({ type: 'arrowShot', knight: k.id, arrow: a.id, pos: vCopy(v3(), a.pos), power: draw, bolt, ember: ember || undefined });
+    return a;
+  }
+
+  private spawn(k: Knight, from: V3, yaw: number, pitch: number, sp: number, bolt: boolean, ember: boolean): Arrow {
     const cp = DM.cos(pitch);
     // encostado numa parede, a boca da arma (meio metro na frente do peito) pode cair dentro dela ou do outro lado:
     // o tiro nasce no ponto em que o caminho do peito até a boca bate na parede, e para nela no primeiro passo
@@ -222,10 +234,16 @@ export class ArrowSystem {
     // não herda o movimento de quem atira: andando ou a galope, a flecha vai para onde a mira aponta
     this.list.push(a);
     if (this.list.length > MAX_ARROWS) {
-      const i = this.list.findIndex((x) => x.state !== 'fly');
+      const i = this.list.findIndex((x) => x.state !== 'fly' && !x.spear);
       this.list.splice(i >= 0 ? i : 0, 1);
     }
-    this.host.emit({ type: 'arrowShot', knight: k.id, arrow: a.id, pos: vCopy(v3(), from), power: draw, bolt, ember: ember || undefined });
+    return a;
+  }
+
+  /** Arremessa a lança `item` de `from` na direção (yaw, pitch). */
+  throwSpear(k: Knight, from: V3, yaw: number, pitch: number, item: WeaponItem): Arrow {
+    const a = this.spawn(k, from, yaw, pitch, SPEAR_THROW.speed, false, false);
+    a.spear = item;
     return a;
   }
 
@@ -237,15 +255,18 @@ export class ArrowSystem {
         this.fly(a);
       }
       else if (a.state === 'ground') this.pickup(a);
-      else if (a.state === 'body') this.follow(a);
-      if (a.state !== 'fly' && a.t > (a.bolt ? BOLT.life : ARROW.life)) a.state = 'gone';
+      else if (a.state === 'body') {
+        // a lança não fica espetada: cai pouco depois e dá para recolher
+        if (a.spear && a.t > 1.2) this.drop(a, a.knight); else this.follow(a);
+      }
+      if (a.state !== 'fly' && a.t > (a.spear ? SPEAR_THROW.life : a.bolt ? BOLT.life : ARROW.life)) a.state = 'gone';
     }
     for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i].state === 'gone') this.list.splice(i, 1);
   }
 
   private fly(a: Arrow) {
     vCopy(a.prev, a.pos);
-    if (!a.ember) a.vel.y -= (a.bolt ? BOLT.gravity : ARROW.gravity) * DT;
+    if (!a.ember) a.vel.y -= (a.spear ? SPEAR_THROW.gravity : a.bolt ? BOLT.gravity : ARROW.gravity) * DT;
     vSet(_seg, a.vel.x * DT, a.vel.y * DT, a.vel.z * DT);
     vSet(_b, a.pos.x + _seg.x, a.pos.y + _seg.y, a.pos.z + _seg.z);
     const sp = DM.hypot(a.vel.x, a.vel.y, a.vel.z);
@@ -255,8 +276,9 @@ export class ArrowSystem {
     const f = this.host.phys.rayStatic(a.pos, _seg, _ray);
     if (f >= 0) best = f;
     const owner = this.host.knights[a.owner];
-    // cavaleiros
-    for (const k of this.host.knights) {
+    // cavaleiros (a lança já sem força só cai: não fere ninguém)
+    const spent = !!a.spear && sp < 8;
+    for (const k of spent ? [] : this.host.knights) {
       if (k.id === a.owner && a.t < 0.4) continue;
       if (k.id === a.skip) continue;
       const cx = k.pos.x - a.pos.x, cz = k.pos.z - a.pos.z;
@@ -279,7 +301,7 @@ export class ArrowSystem {
       }
     }
     // cavalos (tronco e pescoço)
-    for (const h of this.host.horses ?? []) {
+    for (const h of spent ? [] : this.host.horses ?? []) {
       if (h.state === 'dead' || (h.rider === a.owner && a.t < 0.4)) continue;
       // cavalo montado por um aliado: a flecha passa (como passa pelo aliado)
       if (h.rider >= 0 && h.rider !== a.owner && owner && this.host.knights[h.rider]?.isAlly(owner)) continue;
@@ -308,6 +330,20 @@ export class ArrowSystem {
 
   private hitWorld(a: Arrow, sp: number) {
     if (a.ember) { this.burst(a, _p, 'world'); return; }
+    if (a.spear) {
+      // rasante ou parede: bate e cai; de cima: crava
+      if (a.dir.y > -0.15 && sp > 4) {
+        vSet(a.pos, _p.x - a.dir.x * 0.08, _p.y - a.dir.y * 0.08, _p.z - a.dir.z * 0.08);
+        vSet(a.vel, -a.vel.x * 0.12, 0, -a.vel.z * 0.12);
+        this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'glance' });
+        return;
+      }
+      a.state = 'ground'; a.t = 0;
+      vSet(a.pos, _p.x + a.dir.x * 0.22, _p.y + a.dir.y * 0.22, _p.z + a.dir.z * 0.22);
+      vCopy(a.prev, a.pos);
+      this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'ground' });
+      return;
+    }
     vCopy(a.pos, _p);
     const rng = this.host.rng;
     // chão (raio mais vertical que a parede): crava; pedra/parede às vezes quebra
@@ -332,9 +368,16 @@ export class ArrowSystem {
       this.burst(a, _p, 'horse');
       return;
     }
-    const P = a.bolt ? BOLT : ARROW;
+    const P = a.spear ? SPEAR_THROW : a.bolt ? BOLT : ARROW;
     const dmg = 26 * P.power / ARROW.power * clamp(DM.pow((sp * P.speedScale) / 7, 1.4), 0.2, 3);
     vCopy(a.pos, _p);
+    if (a.spear) {
+      // no cavalo a lança não fica: fere e cai
+      this.host.emit({ type: 'horseHit', horse: h.id, attacker: att ? att.id : -1, pos: vCopy(v3(), _p), dir: vCopy(v3(), a.dir), damage: dmg, kind: 'thrust' });
+      h.hurt(dmg, this.host.rng);
+      vSet(a.vel, -a.vel.x * 0.08, 0, -a.vel.z * 0.08);
+      return;
+    }
     a.state = 'body'; a.horse = h.id; a.knight = -1; a.t = 0;
     // guarda o ponto no referencial do cavalo (yaw)
     const c = DM.cos(h.yaw), s = DM.sin(h.yaw), dx = _p.x - h.pos.x, dz = _p.z - h.pos.z;
@@ -370,6 +413,7 @@ export class ArrowSystem {
       this.burst(a, _p, 'knight');
       return;
     }
+    if (a.spear) { this.spearHit(a, v, bone, t, angle, sp); return; }
     const P = a.bolt ? BOLT : ARROW;
     const res = computeStrike({
       kind: 'thrust', speed: sp * P.speedScale, weapon: null, quality: 'common', power: P.power, grip: 'normal',
@@ -407,6 +451,41 @@ export class ArrowSystem {
     this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'body' });
   }
 
+  /** A lança arremessada acerta como uma estocada forte; placa boa ainda a desvia. */
+  private spearHit(a: Arrow, v: Knight, bone: number, t: number, angle: number, sp: number) {
+    const att = this.host.knights[a.owner], rng = this.host.rng, region = BONES[bone].region;
+    const P = SPEAR_THROW;
+    const res = computeStrike({
+      kind: 'thrust', speed: sp * P.speedScale, weapon: 'spear', quality: a.spear!.quality, power: P.power, grip: 'normal',
+      bone, region, t, angle, edge: 1, layers: v.eq.layersAt(region), roll: rng.next(), roll2: rng.next(),
+      victimWeight: v.weight, closedHelmet: v.eq.helmetClosed(),
+    });
+    res.sever = false; res.disarm = false;
+    if (!v.dead && att && res.hit) applyStrike(this.host, att, v, bone, region, vCopy(v3(), _p), vCopy(v3(), a.dir), vCopy(v3(), _n), sp * P.speedScale, 'thrust', res, true);
+    vCopy(a.pos, _p);
+    if (!res.hit || (!res.gap && res.layer === 'plate' && res.damage < 6)) {
+      a.skip = v.id;
+      vSet(a.vel, -a.vel.x * 0.1 + (rng.next() - 0.5) * 2, rng.next() * 1.5, -a.vel.z * 0.1 + (rng.next() - 0.5) * 2);
+      this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'glance' });
+      return;
+    }
+    a.state = 'body'; a.knight = v.id; a.bone = bone; a.t = 0;
+    const bp = v.body.pos[bone], br = v.body.rot[bone];
+    const depth = clamp(0.06 + res.damage * 0.003, 0.06, 0.2);
+    vSet(_l, _p.x + a.dir.x * depth - bp.x, _p.y + a.dir.y * depth - bp.y, _p.z + a.dir.z * depth - bp.z);
+    qRot(a.local, qConj(_iq, br), _l);
+    qRot(a.localDir, _iq, a.dir);
+    this.host.emit({ type: 'arrowStick', arrow: a.id, pos: vCopy(v3(), _p), what: 'body' });
+  }
+
+  /** A lança que estava espetada solta-se e cai. */
+  private drop(a: Arrow, from: number) {
+    a.state = 'fly'; a.t = 1; a.skip = from; a.knight = -1; a.bone = -1;
+    // a ponta sai do corpo para não bater nele de novo na queda
+    vSet(a.pos, a.pos.x - a.dir.x * 0.25, a.pos.y - a.dir.y * 0.25, a.pos.z - a.dir.z * 0.25);
+    vSet(a.vel, -a.dir.x * 0.8, 0, -a.dir.z * 0.8);
+  }
+
   /** Parou no escudo: crava na madeira/couro (fica presa à mão esquerda) ou resvala no aço; o escudo gasta. */
   private hitShield(a: Arrow, v: Knight, sp: number) {
     const sh = v.eq.shield!;
@@ -414,9 +493,10 @@ export class ArrowSystem {
     const att = this.host.knights[a.owner];
     if (att && v.isAlly(att)) { a.skip = v.id; vCopy(a.pos, _p); return; }
     const pos = vCopy(v3(), _p);
-    const broke = v.wearShield(a.ember ? sd.ember : a.bolt ? sd.bolt : sd.arrow, pos);
+    const broke = v.wearShield(a.spear ? SPEAR_THROW.shieldWear : a.ember ? sd.ember : a.bolt ? sd.bolt : sd.arrow, pos);
     this.host.emit({ type: 'clash', a: a.owner, b: v.id, pos: vCopy(v3(), pos), speed: sp * 0.3, parry: false, blocker: v.id, shield: shieldSound(sh) });
     if (a.ember) { this.burst(a, _p, 'knight'); return; }
+    if (a.spear) { a.skip = v.id; vCopy(a.pos, _p); vSet(a.vel, -a.vel.x * 0.1, 1, -a.vel.z * 0.1); return; }
     if (broke || (sh.type === 'buckler' && sh.look === 0)) {
       // aço (ou o escudo que rachou): resvala e cai torta
       const rng = this.host.rng;
@@ -459,6 +539,7 @@ export class ArrowSystem {
   private pickup(a: Arrow) {
     vCopy(a.prev, a.pos);
     if (a.t < 0.5) return;
+    if (a.spear) { this.pickupSpear(a); return; }
     const P = a.bolt ? BOLT : ARROW;
     for (const k of this.host.knights) {
       if (k.dead || k.state !== 'stand') continue;
@@ -468,6 +549,27 @@ export class ArrowSystem {
       if (a.bolt) k.eq.bolts++; else k.eq.arrows++;
       a.state = 'gone';
       this.host.emit({ type: 'arrowPickup', knight: k.id, n: 1 });
+      return;
+    }
+  }
+
+  /** Lança no chão: volta para quem a arremessou (morto o dono, fica com quem passar desarmado). Senão o alvo a
+   *  embolsava assim que ela caía aos pés dele. */
+  private pickupSpear(a: Arrow) {
+    const r = SPEAR_THROW.pickup;
+    const owner = this.host.knights[a.owner];
+    for (const k of this.host.knights) {
+      if (k.dead || k.state !== 'stand') continue;
+      if (k.id !== a.owner && !(owner?.dead && k.eq.active < 0)) continue;
+      const slot = k.eq.swords.indexOf(null);
+      if (slot < 0) continue;
+      const dx = k.pos.x - a.pos.x, dz = k.pos.z - a.pos.z;
+      if (dx * dx + dz * dz > r * r || Math.abs(k.pos.y - a.pos.y) > 2.6) continue;
+      k.eq.swords[slot] = a.spear!;
+      if (k.combat.act === 'none' || k.eq.active < 0) { if (!k.selectWeapon(slot)) k.gearVersion++; }
+      else k.gearVersion++;
+      a.state = 'gone';
+      this.host.emit({ type: 'pickup', knight: k.id, item: WEAPONS[a.spear!.type].name });
       return;
     }
   }

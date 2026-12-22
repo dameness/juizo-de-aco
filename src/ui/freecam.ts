@@ -8,7 +8,7 @@ import { WEAPONS, type WeaponTypeId } from '../sim/data.ts';
 
 const DT = 1 / 60;
 /** Botões que viram o cavaleiro para a câmera. */
-const AIM = BTN.ATTACK | BTN.THRUST | BTN.KICK | BTN.GRAB;
+const AIM = BTN.ATTACK | BTN.THRUST | BTN.KICK | BTN.GRAB | BTN.SPECIAL;
 /** depois de um golpe, segue encarando a câmera por este tempo (s) */
 const AIM_HOLD = 0.7;
 /** o golpe espera o cavaleiro virar até este erro (rad) ou este tempo (s) */

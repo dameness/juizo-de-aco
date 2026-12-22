@@ -56,6 +56,9 @@ export interface LootKindDef { name: string; value: number; rolls: [number, numb
 export interface LootDef { maxBandages: number; maxElixirs: number; /** fração da massa da bolsa que conta no peso do cavaleiro (não vestida) */ bagLoad: number; start: { loadout: string; bandages: number }; kinds: Record<string, LootKindDef> }
 export const LOOT = lootJson as unknown as LootDef;
 
+/** Arremesso de lança e golpe de escudo (data/damage.json). */
+export const SPEAR_THROW = damageJson.spearThrow;
+export const BASH = damageJson.shieldBash;
 /** Arco e flechas (data/damage.json, "arrow"). */
 export const ARROW = damageJson.arrow;
 /** Besta e virotes (data/damage.json, "bolt"). */

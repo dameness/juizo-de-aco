@@ -251,6 +251,8 @@ export class Sim {
   }
 
   castWave(k: Knight) { castWave(this, k); }
+  shootSpear(k: Knight, from: V3, yaw: number, pitch: number, item: WeaponItem) { this.arrows.throwSpear(k, from, yaw, pitch, item); }
+  shieldBash(k: Knight) { this.hits.shieldBash(k); }
 
   dropItem(item: WeaponItem, pos: V3, rot: Q4, vel: V3): number {
     const J = this.phys.J;

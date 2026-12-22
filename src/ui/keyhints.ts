@@ -115,6 +115,7 @@ export function keyRows(c: HintCtx): Row[] {
       : r.gallop ? 'golpe a galope (mais forte)' : head === 'spear' ? 'estocar do cavalo' : 'golpe montado', armed, !ranged && r.gallop && fd < 8);
     if (armed && grip !== 'mordschlag') add('R', head === 'staff' ? (me.eq.essence >= SPELL.wave.cost ? 'repulsão' : 'estocada com o cajado') : head === 'spear' ? 'varrer com a ponta'
       : head === 'bow' || head === 'crossbow' ? pokeText(head) : 'estocada');
+    if (head === 'spear') add('T', tossText(cb), free || cb.tossing, cb.tossing);
     add('Espaço', 'empinar e pisotear', true, fd < 3);
     g = 'Defesa';
     add('Dir', 'guarda', armed, false);
@@ -201,6 +202,8 @@ export function keyRows(c: HintCtx): Row[] {
   add('Shift+Esq', 'investida (correndo)', armed && (me.anim.sprint || (fd > 2.4 && fd < 8)));
   // o recuo solta o golpe do esquerdo da arma: corte nas espadas, pancada na maça, machadada, estocada na lança
   if (c.freeCam) add('S+Esq', `recuo com ${head === 'mace' ? 'pancada' : head === 'axe' ? 'machadada' : head === 'spear' ? 'estocada' : 'corte'}`, armed && !c.locked && near);
+  if (head === 'spear') add('T', tossText(cb), free || cb.tossing, cb.tossing || (fd > 5 && fd < 20));
+  else if (me.anim.shield > 0) add('T', 'golpe de escudo: empurra e quebra a guarda', me.stamina >= 4, !!c.foe && c.foe.combat.guard && fd < 1.6);
   add('Q', 'chute quebra a guarda', near, !!c.foe && c.foe.combat.guard && fd < 2.6);
   add('C', 'agarrar', fd < 1.8);
   // segurar meio segundo (um toque sem querer não vira a espada na mão)
@@ -226,6 +229,9 @@ function spaceRow(add: (k: string, t: string, on?: boolean, hot?: boolean) => vo
   if (me.climbHint) add('Espaço', me.climbHint === 2 ? 'pular por cima' : 'escalar', me.stamina >= CLIMB.minStamina, true);
   else add('Espaço', 'rolar');
 }
+
+/** T com a lança. */
+function tossText(cb: Knight['combat']) { return cb.tossing ? 'solte T: arremessar' : 'segurar: mirar o arremesso'; }
 
 /** Livre para começar algo (sem golpe, sem tiro em andamento). */
 /** R com arco ou besta: estocada curta com a arma de tiro (a pé e a cavalo, o mesmo texto). */

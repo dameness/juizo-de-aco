@@ -19,6 +19,11 @@ export const SCENES: Record<string, string> = {
   'escudo-grande-tabuas': 'scene=duel&shot=escudo&loadout=shieldbearer&foe=mail&seed=3&slook=1&guard&oy=0.5&od=2.3',
   'escudo-costas': 'scene=duel&shot=escudo&loadout=brute&sh=heater&foe=mail&seed=3&oy=3.6&od=2.3',
   'escudo-montado': 'shot=cavalo&loadout=shieldbearer&look=5&gait=2&seed=2&dy=-0.45&od=3.2&oh=0.3&nohud',
+  // tecla T: lança erguida para arremessar, a lança voando e o golpe de escudo
+  'lanca-mira': 'scene=sandbox&shot=corre&loadout=spearman&gait=0&at=2&t=0.8&th=2&dir=0&oy=1.3&od=3.4',
+  'lanca-voo': 'scene=sandbox&shot=corre&loadout=spearman&gait=0&at=2&t=0.95&th=0.6&dir=0&oy=1.5&od=7',
+  'escudo-golpe': 'scene=sandbox&shot=corre&loadout=shieldbearer&gait=0&at=2&t=0.27&dir=0&oy=1.4&od=3.2',
+  'broquel-golpe': 'scene=sandbox&shot=corre&loadout=buckler&gait=0&at=2&t=0.22&dir=0&oy=1.4&od=3.2',
   sandbox: 'scene=sandbox&shot=sandbox',
   // campo livre como o jogador entra (câmera do ombro): caixas já no chão, nada caindo na frente
   'campo-livre': 'scene=sandbox&shot=campo',

@@ -684,3 +684,12 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   de carregamento (acontecia também com o código antigo). Não vale para todo `shot`: `br-muralha` com gráficos fixos
   sai branco no SwiftShader (com o código antigo também), e sem `fixo` sai a tela de carregamento; ficou como estava.
 
+
+## Arremesso de lança e golpe de escudo (22/12/2026)
+- Uma tecla só, **T** (ação especial), que depende do que está na mão: lança = segurar mira, soltar arremessa; escudo no
+  braço (arma de uma mão) = golpe de escudo. Tecla própria para não mudar o que clique, guarda e contra-golpe já fazem.
+- **Lança:** voa a 24 m/s com queda, fere como estocada forte, placa boa desvia, escudo para. Crava no chão ou no corpo (cai
+  em 1,2 s). Volta para quem arremessou ao passar por cima; só com o dono morto outro (desarmado) a pega.
+- **Golpe de escudo:** alcance 1,55 m à frente, empurra, tira equilíbrio e quebra a guarda (o escudo grande mais forte e
+  mais lento). Contra escudo erguido vale metade. Números em `data/damage.json` (`spearThrow`, `shieldBash`).
+- Os bots ainda **não usam** nenhum dos dois.

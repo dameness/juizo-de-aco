@@ -60,6 +60,8 @@ export interface KnightHost {
   finishDismount?(k: Knight): void;
   /** Solta uma flecha (arco) de `from` na direção yaw/pitch, tensão 0..1. */
   shootArrow?(k: Knight, from: V3, yaw: number, pitch: number, draw: number, bolt?: boolean, ember?: boolean): void;
+  shootSpear?(k: Knight, from: V3, yaw: number, pitch: number, item: WeaponItem): void;
+  shieldBash?(k: Knight): void;
   /** Repulsão do cajado: o sopro em cone na frente de k. */
   castWave?(k: Knight): void;
   /** Escalar/pular até (x,z) não sai da área de jogo (nem entra no fogo). */
@@ -433,6 +435,14 @@ export class Knight {
     this.onWeaponChanged();
   }
 
+  /** A arma da mão foi arremessada: sai do equipamento e a próxima vem para a mão (a ação em curso continua). */
+  throwAway() {
+    const e = this.eq;
+    if (e.active === 2) e.dagger = null; else if (e.active >= 0) e.swords[e.active] = null;
+    e.active = e.swords[0] ? 0 : e.swords[1] ? 1 : e.dagger ? 2 : -1;
+    this.onWeaponChanged();
+  }
+
   /** Arma atual tem duas mãos na empunhadura? */
   twoHanded(): boolean {
     const w = this.eq.weapon;
@@ -464,9 +474,9 @@ export class Knight {
     this.combat.update(input, this.pressed);
     // combate limita giro e passo
     const c = this.combat;
-    this.turnRateMul = c.act === 'kick' ? 0.3 : c.striking ? 0.25 : c.attacking ? 0.6 : c.act === 'parried' ? 0.3 : c.act === 'grab' || c.act === 'hold' ? 0.5 : 1;
+    this.turnRateMul = c.act === 'kick' ? 0.3 : c.striking ? 0.25 : c.attacking ? 0.6 : c.act === 'parried' ? 0.3 : c.act === 'grab' || c.act === 'hold' || c.act === 'toss' || c.act === 'bash' ? 0.5 : 1;
     this.speedMul = c.act === 'kick' ? 0.2 : c.attacking ? (c.dash ? DASH.speed : 0.5) : c.act === 'bandage' ? 0.35 : c.act === 'drink' ? 0.45 : c.act === 'parried' || c.act === 'recoil' ? 0.6
-      : c.act === 'grab' ? 0.6 : c.act === 'hold' ? 0.3 : c.guard ? 0.7 : 1;
+      : c.act === 'grab' || c.act === 'toss' || c.act === 'bash' ? 0.6 : c.act === 'hold' ? 0.3 : c.guard ? 0.7 : 1;
     if (this.mount >= 0) this.mountedMove(input);
     else if (this.state === 'climb') this.climbMove();
     else this.moveCapsule(input);
@@ -973,7 +983,8 @@ export class Knight {
     a.localVel.z = -this.vel.x * s + this.vel.z * c;
     a.gaitPhase = this.gaitPhase;
     a.pitch = this.input?.pitch ?? 0;
-    a.twoHanded = this.twoHanded();
+    // arremessando, a esquerda solta a lança (vai à frente, apontando)
+    a.twoHanded = this.twoHanded() && this.combat.act !== 'toss';
     const w = this.eq.weapon;
     if (!w || this.severed[B.HandR]) a.sword = null;
     a.freeLeftArm = !!(this.severed[B.HandL] || this.severed[B.ForearmL]);
@@ -981,7 +992,7 @@ export class Knight {
     // escudo: só com arma de uma mão (ou nenhuma); a guarda (botão direito) sobe o escudo
     const sh = this.eq.shield;
     a.shield = sh && !a.freeLeftArm && !a.twoHanded && !a.bowLeft ? (sh.type === 'heater' ? 2 : 1) : 0;
-    const up = a.shield && (this.combat.guard || this.forceShieldUp) ? 1 : 0;
+    const up = a.shield && (this.combat.guard || this.combat.act === 'bash' || this.forceShieldUp) ? 1 : 0;
     a.shieldUp += (up - a.shieldUp) * Math.min(1, DT * 10);
     // besta: a esquerda segura a coronha à frente da direita; cajado: a esquerda um palmo acima da direita (abaixo, a
     // 42 cm, ficava fora do alcance do braço com o cajado em guarda e a mão esquerda boiava na barriga)

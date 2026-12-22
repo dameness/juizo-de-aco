@@ -8,18 +8,18 @@ import { DT } from '../constants.ts';
 import { BTN, stanceOf, type InputFrame } from '../input.ts';
 import { clamp, DEG, lerp, smoothstep, v3, vCopy, vSet, wrapAngle, type V3 } from '../math.ts';
 import { lerpSword, swordPose, type GripMode, type SwordPose } from '../anim/animator.ts';
-import { ARROW, BOLT, ELIXIR, QUALITIES, SPELL, WEAPONS, type WeaponTypeId } from '../data.ts';
+import { ARROW, BASH, BOLT, ELIXIR, QUALITIES, SPEAR_THROW, SPELL, WEAPONS, type WeaponTypeId } from '../data.ts';
 import { CUTS, cutPose, cutTwist, guardPose, mordPose, newSwordPose, pickCut, THRUST_LEN, thrustPose, thrustWindPose, type CutDir } from './moves.ts';
 import { DMG } from './damage.ts';
 import { B } from '../skeleton.ts';
 import type { Knight } from '../knight/knight.ts';
 import { GRAP, breakAt, grabTarget, resolveHoldMove, type HoldMove } from './grapple.ts';
-import { bowMuzzle } from './arrows.ts';
+import { bowMuzzle, lobPitch } from './arrows.ts';
 import { EXEC, armpitSide, chooseKind, execKill, execPose, execStandoff, execTarget, findExecVictim, stanceDir, type ExecState } from './execution.ts';
 import { DM } from '../dmath.ts';
 import { BLADE_START } from '../knight/ragdoll.ts';
 
-export type ActKind = 'none' | 'cut' | 'thrust' | 'mord' | 'kick' | 'recoil' | 'parried' | 'exec' | 'bandage' | 'loot' | 'grab' | 'hold' | 'held' | 'draw' | 'reload' | 'wave' | 'drink';
+export type ActKind = 'none' | 'cut' | 'thrust' | 'mord' | 'kick' | 'recoil' | 'parried' | 'exec' | 'bandage' | 'loot' | 'grab' | 'hold' | 'held' | 'draw' | 'reload' | 'wave' | 'drink' | 'toss' | 'bash';
 export type Phase = 'wind' | 'strike' | 'recover';
 
 /** Repouso: ponta para a frente e para baixo, fora da linha central (só a guarda ativa cobre o corpo). */
@@ -118,6 +118,13 @@ const STAFF_CAST_P = v3(-0.1, 0.02, 0.32), STAFF_CAST_D = v3(0, 0.62, 0.785), ST
 /** Repulsão: o cajado recolhe para trás e para cima, depois empurra o cristal para a frente na altura do peito. */
 const STAFF_WAVE_WIND: SwordPose = swordPose(v3(-0.14, 0.12, 0.1), v3(-0.05, 0.95, 0.3), v3(0, 0.3, -0.95));
 const STAFF_WAVE_HIT: SwordPose = swordPose(v3(-0.05, -0.04, 0.46), v3(0, 0.3, 0.954), v3(0, 0.954, -0.3));
+/** Arremesso de lança: erguida ao lado da cabeça, a ponta para a frente; e o braço esticado depois de soltar. */
+const TOSS_WIND: SwordPose = swordPose(v3(-0.44, 0.32, 0), v3(0.03, 0.06, 1), v3(0, -1, 0.06));
+const TOSS_END: SwordPose = swordPose(v3(-0.12, 0.16, 0.56), v3(0.02, -0.18, 1), v3(0, -1, -0.18));
+/** giro do tronco no arremesso (graus): ombro esquerdo para o alvo armando, o direito passa soltando */
+const TOSS_TWIST = 24;
+/** Golpe de escudo: a arma fica recolhida ao lado enquanto o braço esquerdo bate. */
+const BASH_ARM: SwordPose = swordPose(v3(-0.3, -0.3, 0.06), v3(-0.3, 0.25, 0.92), v3(0, -0.97, 0.26));
 const _bp = v3(), _bd = v3(), _be = v3();
 function pitchX(o: V3, v: V3, a: number, py = 0): V3 {
   const c = DM.cos(a), s = DM.sin(a), y = v.y - py;
@@ -138,9 +145,17 @@ function bowAimPose(o: SwordPose, pitch: number, twist = 0, xbow = false, staff 
   lerpSword(o, t, t, 0);
   return o;
 }
+function tossPose(o: SwordPose, base: SwordPose, pitch: number, twist: number): SwordPose {
+  const a = pitch * (1 - BOW_TORSO);
+  pitchX(_bp, base.p, a, BOW_PIVOT_Y); pitchX(_bd, base.d, a); pitchX(_be, base.e, a);
+  if (twist) { yawY(_bp, twist); yawY(_bd, twist); yawY(_be, twist); }
+  const t = swordPose(_bp, _bd, _be);
+  lerpSword(o, t, t, 0);
+  return o;
+}
 /** Mira vertical do arco (rad) a partir do InputFrame: com o arco, o pitch já vem em radianos. */
 export const bowPitch = (input: InputFrame) => clamp(input.pitch, -1.1, 1.2);
-const ACT_IDX: Record<ActKind, number> = { none: 0, cut: 1, thrust: 2, mord: 3, kick: 4, recoil: 5, parried: 6, exec: 7, bandage: 8, loot: 9, grab: 10, hold: 11, held: 12, draw: 13, reload: 14, wave: 15, drink: 16 };
+const ACT_IDX: Record<ActKind, number> = { none: 0, cut: 1, thrust: 2, mord: 3, kick: 4, recoil: 5, parried: 6, exec: 7, bandage: 8, loot: 9, grab: 10, hold: 11, held: 12, draw: 13, reload: 14, wave: 15, drink: 16, toss: 17, bash: 18 };
 const CUT_IDX: Record<CutDir, number> = { hr: 0, hl: 1, mr: 2, ml: 3, lr: 4, ll: 5, v: 6 };
 
 export class Combat {
@@ -197,6 +212,12 @@ export class Combat {
   chain = 0;
   /** força extra do golpe final do combo */
   finisher = 1;
+  /** golpe de escudo: quanto o braço está esticado (0..1) */
+  bash = 0;
+  private bashDone = false;
+  /** direção do arremesso, travada quando o botão é solto */
+  private tossYaw = 0;
+  private tossPitch = 0;
   /** execução em curso */
   exec: ExecState | null = null;
   /** alvo da execução (mundo) e ponto onde o executor deve ficar */
@@ -266,6 +287,8 @@ export class Combat {
   get xbow() { const w = this.k.eq.weapon; return !!w && WEAPONS[w.type].head === 'crossbow'; }
   /** Com o cajado na mão. */
   get staff() { const w = this.k.eq.weapon; return !!w && WEAPONS[w.type].head === 'staff'; }
+  /** Mirando um arremesso de lança (a mira da tela é a do arco). */
+  get tossing() { return this.act === 'toss' && this.phase !== 'recover'; }
   /** Arma de longe na mão (arco, besta ou cajado): a mira é a do arco. */
   get ranged() { return this.bow || this.xbow || this.staff; }
   /** Besta na mão e armada. */
@@ -285,7 +308,7 @@ export class Combat {
   private end() {
     // a lâmina que ficou encostada em quem o golpe acertou não conta um acerto acidental ao se soltar
     if (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord') for (const id of this.hitVictims) this.pairCooldown.set(id, Math.max(this.pairCooldown.get(id) ?? 0, AFTER_SWING_SEC));
-    lerpSword(this.from, this.out, this.out, 0); this.draw = 0; this.act = 'none'; this.t = 0; this.dur = 0; this.holding = false; this.rip = false; this.dash = false; }
+    lerpSword(this.from, this.out, this.out, 0); this.draw = 0; this.bash = 0; this.act = 'none'; this.t = 0; this.dur = 0; this.holding = false; this.rip = false; this.dash = false; }
 
   /** Interrompe a ação (golpe recebido, queda). */
   interrupt() {
@@ -478,6 +501,8 @@ export class Combat {
         else this.startCut(input);
       } else if (want & BTN.THRUST && this.grip !== 'mordschlag') { this.atkBtn = BTN.THRUST; if (spear) this.startCut(input); else this.startThrust(input.pitch); }
     }
+    // T: arremesso (lança) ou golpe de escudo
+    if (pressed & BTN.SPECIAL && (this.act === 'none' || comboOk)) this.special(input);
     // chute: nunca na sela (Q na fila e E no mesmo instante montava chutando)
     if (this.buf & BTN.KICK && k.mount >= 0) this.buf &= ~BTN.KICK;
     if (this.buf & BTN.KICK && (this.act === 'none' || (this.phase === 'recover' && (this.act === 'cut' || this.act === 'thrust' || this.act === 'mord' || this.act === 'kick' || this.act === 'bandage' || this.act === 'drink' || this.act === 'loot')))) {
@@ -511,6 +536,47 @@ export class Combat {
     }
     this.step(input);
     this.applyAnim();
+  }
+
+  /** T: com a lança na mão, ergue para arremessar; com o escudo no braço, golpe de escudo (a pé). */
+  private special(input: InputFrame) {
+    const k = this.k, w = k.eq.weapon;
+    if (w && WEAPONS[w.type].head === 'spear') {
+      if (!this.cost(SPEAR_THROW.stamina)) return;
+      this.start('toss', 'wind', SPEAR_THROW.windSec / this.speed);
+      this.tossYaw = input.yaw; this.tossPitch = input.pitch;
+      this.grip = 'normal';
+      k.host.emit({ type: 'voice', knight: k.id, cat: 'effort', intensity: 0.4 });
+      return;
+    }
+    const sh = k.eq.shield;
+    if (!sh || k.mount >= 0 || k.anim.shield <= 0 || !this.cost(BASH.stamina)) return;
+    this.start('bash', 'wind', BASH.windSec * BASH[sh.type].time / this.speed);
+    this.bashDone = false;
+    k.host.emit({ type: 'voice', knight: k.id, cat: 'effort', intensity: 0.7 });
+  }
+
+  /** Solta a lança: direção travada quando o botão foi solto; travado no alvo, mira o peito dele com a queda. */
+  private throwSpear(input: InputFrame) {
+    const k = this.k, w = k.eq.weapon;
+    if (!w || WEAPONS[w.type].head !== 'spear') return;
+    let yaw = this.tossYaw, pitch = this.tossPitch;
+    const lock = input.lockTarget >= 0 ? k.host.knights[input.lockTarget] : null;
+    if (lock && !lock.dead && lock !== k) yaw = DM.atan2(lock.pos.x - k.pos.x, lock.pos.z - k.pos.z);
+    const turn = wrapAngle(yaw - k.yaw);
+    if (Math.abs(turn) > 0.6) yaw = k.yaw + Math.sign(turn) * 0.6;
+    const from = bowMuzzle(k, yaw, v3());
+    if (lock && !lock.dead && lock !== k) {
+      const ch = lock.body.pos[B.Chest];
+      pitch = lobPitch(SPEAR_THROW.speed, SPEAR_THROW.gravity, DM.hypot(ch.x - from.x, ch.z - from.z), ch.y - from.y);
+    }
+    const sway = SPEAR_THROW.sway * (k.stun > 0 ? 3 : 1) * (k.stamina < 15 ? 2.5 : 1);
+    const r = k.host.rng;
+    yaw += (r.next() - 0.5) * 2 * sway;
+    pitch += (r.next() - 0.5) * 2 * sway;
+    k.host.shootSpear?.(k, from, yaw, pitch, w);
+    k.host.emit({ type: 'swing', knight: k.id, pos: vCopy(v3(), from), speed: SPEAR_THROW.speed, weapon: w.type, charged: true });
+    k.throwAway();
   }
 
   /** Parceiro do agarrão (quem eu seguro ou quem me segura), se a pegada ainda vale dos dois lados. */
@@ -795,6 +861,55 @@ export class Combat {
           mordPose(_tmp, 1);
           lerpSword(tgt, _tmp, this.baseGuard(input), smoothstep(0, 1, u));
           pitch = 22 * (1 - u);
+          if (u >= 1) this.end();
+        }
+        break;
+      }
+      case 'toss': {
+        if (this.phase === 'wind') {
+          // ergue a lança acima do ombro; erguida, sai quando o T não está mais apertado
+          const ap = bowPitch(input);
+          this.tossYaw = input.yaw; this.tossPitch = ap;
+          const tw = smoothstep(0, 1, u);
+          tossPose(_tmp, TOSS_WIND, ap, -TOSS_TWIST * DEG * tw);
+          lerpSword(tgt, this.from, _tmp, tw);
+          yaw = -TOSS_TWIST * tw; pitch = -ap * BOW_TORSO / DEG - 5 * tw;
+          chase = 28; assist = 0.6;
+          if (u >= 1 && !(input.buttons & BTN.SPECIAL)) this.next('strike', SPEAR_THROW.throwSec / this.speed);
+        } else if (this.phase === 'strike') {
+          const s = smoothstep(0, 1, u);
+          tossPose(_tmp, TOSS_END, this.tossPitch, 10 * DEG * s);
+          lerpSword(tgt, this.from, _tmp, s);
+          yaw = lerp(-TOSS_TWIST, 14, s); pitch = -this.tossPitch * BOW_TORSO / DEG + 8 * s; lunge = 0.3 * s;
+          chase = 60; assist = 0.6;
+          if (u >= 1) { this.throwSpear(input); this.next('recover', SPEAR_THROW.recoverSec / this.speed); }
+        } else {
+          lerpSword(tgt, this.from, this.baseGuard(input), smoothstep(0.2, 1, u));
+          yaw = 14 * (1 - u); pitch = 6 * (1 - u); lunge = 0.3 * (1 - smoothstep(0, 1, u));
+          if (u >= 1) this.end();
+        }
+        break;
+      }
+      case 'bash': {
+        const sh = k.eq.shield;
+        if (!sh) { this.end(); break; }
+        if (this.phase === 'wind') {
+          lerpSword(tgt, this.from, BASH_ARM, smoothstep(0, 1, u));
+          // recolhe o ombro esquerdo antes de bater
+          this.bash = -0.35 * smoothstep(0, 1, u); yaw = 14 * u;
+          chase = 30;
+          if (u >= 1) this.next('strike', BASH.strikeSec * BASH[sh.type].time / this.speed);
+        } else if (this.phase === 'strike') {
+          lerpSword(tgt, this.from, BASH_ARM, 1);
+          const s = smoothstep(0, 0.7, u);
+          this.bash = lerp(-0.35, 1, s); yaw = lerp(14, -24, s); pitch = 8 * s; lunge = 0.34 * s;
+          chase = 40;
+          if (!this.bashDone && u >= 0.45) { this.bashDone = true; k.host.shieldBash?.(k); }
+          if (u >= 1) this.next('recover', BASH.recoverSec * BASH[sh.type].time / this.speed);
+        } else {
+          const s = smoothstep(0, 1, u);
+          lerpSword(tgt, BASH_ARM, this.baseGuard(input), s);
+          this.bash = 1 - s; yaw = -24 * (1 - s); pitch = 8 * (1 - s); lunge = 0.34 * (1 - s);
           if (u >= 1) this.end();
         }
         break;
@@ -1266,6 +1381,7 @@ export class Combat {
     a.kick = this.act === 'kick' ? this.kick : 0;
     a.grabL = this.grabL;
     a.bowString = this.act === 'draw' && this.bow;
+    a.bash = this.act === 'bash' ? this.bash : 0;
     a.grabAmt = this.k.severed[B.HandL] || this.k.severed[B.ForearmL] ? 0 : this.grabAmt;
   }
 

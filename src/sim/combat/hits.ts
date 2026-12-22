@@ -4,7 +4,7 @@
 import { DT } from '../constants.ts';
 import { clamp, qConj, qRot, segSegDistSq, v3, vCopy, vDot, vLen, vNorm, vSet, type V3 } from '../math.ts';
 import { B, BONES, BONE_COUNT, GRIP_LOCAL, REGIONS, type Region } from '../skeleton.ts';
-import { SHIELDS, WEAPONS } from '../data.ts';
+import { BASH, SHIELDS, WEAPONS } from '../data.ts';
 import { segmentInShield, shieldSound } from '../knight/shield.ts';
 import type { ShieldItem } from '../knight/equipment.ts';
 import { BLADE_START, GUARD_Z } from '../knight/ragdoll.ts';
@@ -451,6 +451,37 @@ export class HitSystem {
     c.hitstop = Math.max(c.hitstop, clamp(0.035 + dmg * 0.002, 0.035, 0.1));
     this.host.emit({ type: 'horseHit', horse: h.id, attacker: a.id, pos: vCopy(v3(), _p), dir: vd, damage: dmg, kind });
     h.hurt(dmg, this.host.rng);
+  }
+
+  // ---------------------------------------------------------------- golpe de escudo
+  /** O escudo bate em quem está mais perto à frente: pancada que empurra, desequilibra e quebra a guarda. */
+  shieldBash(a: Knight) {
+    const sh = a.eq.shield;
+    if (!sh) return;
+    const fx = DM.sin(a.yaw), fz = DM.cos(a.yaw);
+    let v: Knight | null = null, bd = BASH.reach;
+    for (const o of this.host.knights) {
+      if (o === a || o.dead || o.invulnerable || a.isAlly(o) || Math.abs(o.pos.y - a.pos.y) > 1.2) continue;
+      const d = a.distanceTo(o);
+      if (d > bd || ((o.pos.x - a.pos.x) * fx + (o.pos.z - a.pos.z) * fz) < BASH.front * d) continue;
+      v = o; bd = d;
+    }
+    if (!v) return;
+    const cfg = BASH[sh.type], bone = B.Chest, region = BONES[bone].region;
+    const res = computeStrike({
+      kind: 'kick', speed: cfg.speed, weapon: null, quality: 'common', power: cfg.power, grip: 'normal', bone, region, t: 0.5, angle: 0, edge: 1,
+      layers: v.eq.layersAt(region), roll: this.host.rng.next(), roll2: this.host.rng.next(), victimWeight: v.weight, closedHelmet: false,
+    });
+    if (!res.hit) return;
+    // escudo contra escudo erguido: o outro aguenta metade
+    const braced = v.combat.guard && v.shieldUp() ? 0.5 : 1;
+    res.balance = cfg.balance * braced;
+    res.stagger = true;
+    if (v.combat.guard && braced === 1) v.combat.guardBreak = DMG.kick.guardBreak;
+    v.push.x += fx * cfg.push * braced; v.push.z += fz * cfg.push * braced;
+    const c = v.body.pos[bone], pos = v3(c.x - fx * 0.2, c.y, c.z - fz * 0.2);
+    this.host.emit({ type: 'clash', a: a.id, b: v.id, pos, speed: cfg.speed, parry: false, blocker: -1, shield: shieldSound(sh) });
+    this.pending.push([this.host, a, v, bone, region, vCopy(v3(), pos), v3(fx, 0, fz), v3(-fx, 0, -fz), cfg.speed, 'kick', res]);
   }
 
   // ---------------------------------------------------------------- chute

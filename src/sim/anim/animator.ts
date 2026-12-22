@@ -95,6 +95,8 @@ export interface AnimInput {
   climbEdge: V3; climbVault: boolean;
   /** escudo no braço esquerdo: 0 = nenhum, 1 = broquel (no punho), 2 = escudo grande (no antebraço) */
   shield: number;
+  /** golpe de escudo: -0.35 (recolhido) .. 1 (esticado) */
+  bash: number;
   /** 0..1: o escudo sobe para a guarda alta (bloqueio) */
   shieldUp: number;
   /** cabeça/ombros cortados etc. não afetam o fantasma */
@@ -105,7 +107,7 @@ export function newAnimInput(): AnimInput {
     state: 'stand', t: 0, rollDir: 'f', prone: false, localVel: v3(), sprint: false, gaitPhase: 0, pitch: 0,
     sword: null, grip: 'normal', twoHanded: true, leftHandOffset: -0.11, tightWrist: false, handTwistMax: 0, gripFlip: false, bladeReach: 0, buttReach: 0, keepOff: 0, torsoYaw: 0, torsoPitch: 0, torsoRoll: 0, swordTwistYaw: 0, swordTwistPitch: 0, crouch: 0, lunge: 0,
     limpR: 0, limpL: 0, kick: 0, hitReact: v3(), hitReactAmt: 0, captured: null, capturedBlend: 0, freeLeftArm: false, legless: false, swordInYaw: false,
-    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1, shield: 0, shieldUp: 0,
+    grabL: v3(), grabAmt: 0, bowLeft: false, elbowR: v3(), elbowL: v3(), twistR: { tw: NaN }, twistL: { tw: NaN }, bowString: false, mount: 0, mountYaw: 0, mountRear: 0, mountBank: 0, mountGait: 0, mountPhase: 0, sway: 1, shield: 0, shieldUp: 0, bash: 0,
     climbEdge: v3(), climbVault: false,
   };
 }
@@ -338,6 +340,8 @@ function shieldArm(a: AnimInput, pose: Pose, wp: WorldPose) {
   vSet(_st, lerp(lo.x, hi.x, u), lerp(lo.y, hi.y, u), lerp(lo.z, hi.z, u));
   // correndo, o escudo grande sobe até o peito (o joelho sobe alto e a ponta entraria na coxa)
   if (big && _run > 0) { const r = _run * (1 - u); vSet(_st, lerp(_st.x, HEAT_RUN.x, r), lerp(_st.y, HEAT_RUN.y, r), lerp(_st.z, HEAT_RUN.z, r)); }
+  // golpe de escudo: o braço recolhe e dispara para a frente
+  if (a.bash) { _st.z += a.bash * 0.28; _st.y += Math.max(0, a.bash) * 0.08; }
   // andando, o escudo balança pouco com o passo (fica na frente do corpo)
   _st.y += DM.cos(a.gaitPhase * 2) * 0.008 * _moving * (1 - u);
   qRot(_st, chestR, _st); vAdd(_st, _st, chestP);

@@ -6,6 +6,8 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
 import { effectOutputs } from './gfx.ts';
+import { buildSwordObject } from './knight/view.ts';
+import { WEAPONS } from '../sim/data.ts';
 
 const GY = -0.075;
 /** meio comprimento do cabo e de cada braço do arco (m) */
@@ -178,6 +180,9 @@ export class ArrowsView {
   /** virote: curto e grosso (a mesma malha da flecha, escalada) */
   private readonly sb = new THREE.Vector3(1.7, 1.7, 0.5);
   private readonly p = new THREE.Vector3();
+  private readonly scene: THREE.Scene;
+  /** lanças arremessadas: a malha da própria arma */
+  private readonly spears = new Map<number, THREE.Group>();
 
   /** risco claro atrás de cada flecha/virote em voo (vê-se de longe por onde passou e onde caiu) */
   private readonly streak: THREE.LineSegments;
@@ -185,6 +190,7 @@ export class ArrowsView {
   private readonly sc: Float32Array;
 
   constructor(scene: THREE.Scene, max = 200) {
+    this.scene = scene;
     const g = arrowGeo(), M = mats();
     this.wood = new THREE.InstancedMesh(g.wood, M.shaft, max);
     this.feather = new THREE.InstancedMesh(g.feather, M.fletch, max);
@@ -207,7 +213,7 @@ export class ArrowsView {
     let n = 0, ns = 0;
     const max = this.wood.instanceMatrix.count;
     for (const a of sim.arrows.list) {
-      if (n >= max || a.state === 'gone' || a.ember) continue;
+      if (n >= max || a.state === 'gone' || a.ember || a.spear) continue;
       const t = a.state === 'ground' ? 1 : alpha;
       this.p.set(a.prev.x + (a.pos.x - a.prev.x) * t, a.prev.y + (a.pos.y - a.prev.y) * t, a.prev.z + (a.pos.z - a.prev.z) * t);
       _m.set(a.dir.x, a.dir.y, a.dir.z);
@@ -227,13 +233,39 @@ export class ArrowsView {
       }
     }
     for (const m of [this.wood, this.feather, this.head]) { m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = true; }
+    this.syncSpears(sim, alpha);
     const g = this.streak.geometry;
     this.streak.visible = ns > 0;
     g.setDrawRange(0, ns * 2);
     if (ns) { g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; }
   }
 
+  /** A lança é a mesma malha da mão: lâmina em +Z a partir de 7 cm do punho, `pos` é a ponta. */
+  private syncSpears(sim: Sim, alpha: number) {
+    const live = new Set<number>();
+    for (const a of sim.arrows.list) {
+      if (!a.spear || a.state === 'gone') continue;
+      live.add(a.id);
+      let m = this.spears.get(a.id);
+      if (!m) { m = buildSwordObject(a.spear); this.spears.set(a.id, m); this.scene.add(m); }
+      const t = a.state === 'ground' ? 1 : alpha;
+      _m.set(a.dir.x, a.dir.y, a.dir.z).normalize();
+      m.quaternion.setFromUnitVectors(_z.set(0, 0, 1), _m);
+      // ponta no referencial da arma: (0, GY, 0.07 + lâmina)
+      this.p.set(0, GY, 0.07 + WEAPONS[a.spear.type].bladeLength).applyQuaternion(m.quaternion);
+      m.position.set(a.prev.x + (a.pos.x - a.prev.x) * t, a.prev.y + (a.pos.y - a.prev.y) * t, a.prev.z + (a.pos.z - a.prev.z) * t).sub(this.p);
+    }
+    for (const [id, m] of this.spears) if (!live.has(id)) this.removeSpear(id, m);
+  }
+
+  private removeSpear(id: number, m: THREE.Group) {
+    m.removeFromParent();
+    m.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
+    this.spears.delete(id);
+  }
+
   dispose() {
+    for (const [id, m] of this.spears) this.removeSpear(id, m);
     for (const m of [this.wood, this.feather, this.head]) { m.removeFromParent(); m.dispose(); }
     this.streak.removeFromParent(); this.streak.geometry.dispose(); (this.streak.material as THREE.Material).dispose();
   }
