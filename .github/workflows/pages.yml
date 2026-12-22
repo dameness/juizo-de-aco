@@ -1,6 +1,6 @@
 # Publica o jogo (só a parte offline: menu, duelo, battle royale, treino) no GitHub Pages.
 # O ambiente github-pages só aceita o branch padrão do repositório (claude/clever-davinci-nlvxls),
-# então ele é um espelho da main: cada push vai para main e clever-davinci.
+# então só um push nele publica (ele não é mais atualizado junto com a main).
 # A versão principal (câmera livre, branch main) fica na raiz e também em /livre/ (endereço antigo).
 # A clássica não é publicada: fica guardada no branch claude/versao-classica.
 name: Pages
