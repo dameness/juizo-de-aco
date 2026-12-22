@@ -227,7 +227,7 @@ function spruce(detail: boolean): THREE.BufferGeometry {
   // miolo escuro, de cor lisa (com a casca parecia um barril listrado de perto): não se vê o céu através da copa.
   // De perto é fino e começa mais alto (quem passa embaixo não dá de cara com ele)
   const cf = [0, 0.3, 0.6, 0.9];
-  g.limb(cf.map((f) => V(0, y0 + (detail ? 1.2 : 0.2) + f * (H - y0 - 1.2), 0)), cf.map((f) => spruceR(f) * (detail ? 0.32 : 0.62) * (1 - f * 0.4)), detail ? 7 : 6, () => CORE_COL, undefined, true, true);
+  g.limb(cf.map((f) => V(0, y0 + (detail ? 1.2 : 0.2) + f * (H - y0 - 1.2), 0)), cf.map((f) => spruceR(f) * (detail ? 0.32 : 0.38) * (1 - f * 0.4)), detail ? 7 : 6, () => CORE_COL, undefined, true, true);
   return g.build();
 }
 
@@ -289,10 +289,10 @@ function pine(detail: boolean): THREE.BufferGeometry {
     const ax = V((r() - 0.5) * 0.6, 1, (r() - 0.5) * 0.6).normalize();
     g.tuft(tt, ax, (detail ? 1.2 : 1.6) * (0.9 + r() * 0.2), r() * Math.PI, TUFT_UV[k % 2], leafTint(r), 1, out);
   }
-  // miolo escuro pequeno (de longe a copa rala não vira uma nuvem de tufos soltos)
-  if (!detail) {
-    const cf = [0.05, 0.4, 0.8];
-    g.limb(cf.map((f) => trunkAt(yc + 0.3 + f * (H - yc - 1))), cf.map((f) => pineR(f) * 0.45), 6, () => CORE_COL, undefined, true, true);
+  // de longe, tufos escuros no meio da copa (a rala não vira uma nuvem de tufos soltos). Antes era um miolo sólido,
+  // que aparecia como um barril dentro da copa e sumia ao chegar perto
+  if (!detail) for (const f of [0.1, 0.45]) {
+    g.tuft(trunkAt(yc + f * (H - yc - 1)), V(0, 1, 0), 2.4, f * 7, TUFT_UV[f < 0.3 ? 0 : 1], leafTint(r), 0.6, out);
   }
   return g.build();
 }
