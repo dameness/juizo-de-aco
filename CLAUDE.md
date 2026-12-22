@@ -6,7 +6,7 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 
 ## Ambiente
 - Sessão Claude na nuvem: container Linux sem GPU, rede com allowlist (npm/GitHub ok; Poly Haven/OpenGameArt não).
-- Branch de trabalho: `main` (versão de câmera livre, a principal; espelhada em `claude/versao-livre` e em `claude/clever-davinci-nlvxls`, o branch padrão, único que o Pages aceita publicar). A clássica fica guardada em `claude/versao-classica` (não publicada). Cada fase: commit, push. Nada sobrevive sem push.
+- Branch de trabalho: `main` (versão de câmera livre, a principal; espelhada só em `claude/clever-davinci-nlvxls`, o branch padrão, único que o Pages aceita publicar). A clássica fica guardada em `claude/versao-classica` (não publicada). Cada fase: commit, push. Nada sobrevive sem push.
 - O dono joga e mede no PC dele (Ubuntu, GPU integrada modesta). Fale em português, respostas curtas.
 
 ## Comandos

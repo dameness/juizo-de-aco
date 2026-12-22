@@ -42,7 +42,7 @@ Ponto de partida de uma sessão nova. Leia inteiro antes de mexer em código.
 
 ## Regras de trabalho
 - Fale com o dono em português, respostas curtas.
-- Branches: desenvolvimento na `main` (espelhar em `claude/versao-livre` e `claude/clever-davinci-nlvxls`); o clever-davinci publica o Pages. A clássica
+- Branches: desenvolvimento na `main` (espelhar em `claude/clever-davinci-nlvxls`); o clever-davinci publica o Pages. A clássica
   (`claude/versao-classica`; os antigos `claude/clever-davinci-nlvxls` e `claude/dreamy-archimedes-qe8s5w` também
   são ela) não recebe mais nada. Sem PR. Nada sobrevive sem push.
 - Commits em português no estilo dos anteriores. Nenhum identificador de modelo em commits ou código.
