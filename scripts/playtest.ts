@@ -20,7 +20,7 @@ const aim = (page: Page) => page.evaluate(() => {
     const m = J.match, p = m?.player, f = m?.sim.knights.find((k: any) => k !== p);
     if (!p || p.dead || !f || !J.input) return;
     const c = J.gfx.camera.position;
-    J.input.yaw = Math.atan2(f.pos.x - c.x, f.pos.z - c.z); J.input.pitch = 0;
+    J.input.yaw = Math.atan2(f.pos.x - c.x, f.pos.z - c.z); J.input.pitch = 0; J.input.lockAim = 0; // o headless empurra a altura travada a cada move
     w.__d = Math.hypot(f.pos.x - p.pos.x, f.pos.z - p.pos.z);
   }, 30);
 });
@@ -39,16 +39,19 @@ try {
   if (which === 'licao') {
     const { page, errors } = await open('scene=lesson&lesson=passos');
     await aim(page);
-    const st = () => page.evaluate(() => { const J = (window as any).__juizo, q = (c: string) => document.querySelector(`#lesson .ls-${c}`)?.textContent; return { passo: J.match.lesson.step ?? J.match.lesson.count, lado: J.match.player.combat.side, meta: q('goal'), teclas: q('keys'), dica: q('tip') }; });
+    const st = () => page.evaluate(() => { const J = (window as any).__juizo, q = (c: string) => document.querySelector(`#lesson .ls-${c}`)?.textContent; const seta = document.querySelector('#hud .cutside')?.className.replace('cutside', '').trim(); const P = J.match.player, I = J.match.inputs[P.id]; return { passo: J.match.lesson.step ?? J.match.lesson.count, seta, corte: P.combat.cut, mira: I.pitch.toFixed(2), postura: (I.buttons >> 12) & 3, alvo: I.lockTarget, lockAim: J.input.lockAim.toFixed(2), lado: J.match.player.combat.side, meta: q('goal'), teclas: q('keys'), dica: q('tip') }; });
     await page.keyboard.down('KeyW'); await near(page, 1.75); await page.keyboard.up('KeyW');
     await wait(page, 0.4); await page.keyboard.press('Tab'); await wait(page, 0.6); log('perto e travado', await st()); await shot(page, 'licao-1');
     await click(page, 1.3); log('1º corte, sem tecla', await st());
     await click(page, 1.3); log('2º corte, sem tecla', await st()); await shot(page, 'licao-2');
     await page.keyboard.press('KeyD'); await click(page, 1.3); log('toque em D e clique', await st());
     await wait(page, 5); log('5 s sem fazer nada', await st()); await shot(page, 'licao-3');
-    for (const k of ['KeyA', 'KeyD']) {
-      if ((await st()).passo >= 4) break;
-      await page.keyboard.down(k); await wait(page, 0.1); await shot(page, `licao-${k}`); await click(page, 1.3); await page.keyboard.up(k); log(`segurando ${k}`, await st());
+    for (const k of ['KeyD', 'KeyA']) {
+      if (await page.evaluate(() => (window as any).__d > 1.55)) { await page.keyboard.down('KeyW'); await near(page, 1.5); await page.keyboard.up('KeyW'); await wait(page, 0.4); }
+      await page.keyboard.down(k); await wait(page, 0.1); await shot(page, `licao-${k}`); log(`segurando ${k}, antes do clique`, await st());
+      await page.mouse.move(width / 2, height / 2); await page.mouse.down(); await wait(page, 0.1); await page.mouse.up();
+      await wait(page, 0.18); log(`segurando ${k}, armando`, await st()); await shot(page, `licao-armado-${k}`);
+      await wait(page, 1.3); await page.keyboard.up(k); log(`segurando ${k}`, await st());
     }
     bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
   } else if (which === 'bandagem') {

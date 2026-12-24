@@ -3,9 +3,11 @@
 import { HORSE } from '../sim/horse.ts';
 import { keyHtml } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
-import { ELIXIR, PIECES, SLOTS, SPELL } from '../sim/data.ts';
+import { ELIXIR, PIECES, SLOTS, SPELL, WEAPONS } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import type { Knight } from '../sim/knight/knight.ts';
+import { nextCut } from '../sim/combat/combat.ts';
+import type { InputFrame } from '../sim/input.ts';
 import type { GrappleMove, SimEvent } from '../sim/events.ts';
 import { breakAt, grappleChance, type HoldMove } from '../sim/combat/grapple.ts';
 import { clamp } from '../sim/math.ts';
@@ -49,6 +51,25 @@ export const fillRange = (i: HTMLInputElement) => i.style.setProperty('--p', `${
 
 export interface ThreatView { x: number; y: number; h: 'high' | 'mid' | 'low'; side: number; thrust: boolean; eta: number; grab?: boolean }
 export type WarnMode = 'full' | 'dir' | 'off';
+
+/** Seta do lado do corte: de onde o golpe vem na tela e se o lado foi escolhido (acesa) ou só vai alternar. */
+export interface CutMark { from: 'left' | 'right' | 'top'; on: boolean }
+
+/**
+ * A seta para este cavaleiro com a última entrada dele na sim: o golpe em curso, ou o que sairia do próximo clique.
+ * null quando o clique não é um corte (sem arma, arma de longe, lança, meia-espada, mordschlag, agarrado, montado).
+ */
+export function cutMark(me: Knight, input: InputFrame): CutMark | null {
+  const c = me.combat, w = me.eq.weapon;
+  if (me.dead || (me.state !== 'stand' && me.state !== 'roll') || me.mount >= 0 || !w || c.grip !== 'normal') return null;
+  if (c.act === 'hold' || c.act === 'held' || c.act === 'exec') return null;
+  const head = WEAPONS[w.type].head;
+  if (head === 'bow' || head === 'crossbow' || head === 'staff' || head === 'spear') return null;
+  const n = c.act === 'cut' ? { side: c.side, cut: c.cut, chosen: c.cutChosen } : nextCut(c, head, input);
+  // por cima não alterna: acesa
+  if (n.cut === 'v') return { from: 'top', on: true };
+  return { from: n.side > 0 ? 'left' : 'right', on: n.chosen };
+}
 
 /**
  * A tecla que a sim recusa por falta de fôlego (golpe, estocada e chute abaixo de 4; rolar até 12), com o cavaleiro
@@ -190,6 +211,7 @@ export class Hud {
         <div class="foe-sil"></div>
       </div>
       <div class="lock hidden"></div>
+      <div class="cutside hidden"><i></i></div>
       <div class="stance hidden"><i class="s-left"></i><i class="s-top"></i><i class="s-right"></i></div>
       <div class="aim"><i class="aim-dot"></i><span class="aim-label"></span></div>
       <div class="xhair hidden"><svg class="xh-st hidden" viewBox="-20 -20 40 40"><circle r="17" class="xh-st-bg"/><circle r="17" class="xh-st-fill"/></svg><svg class="xh-ticks" viewBox="-18 -18 36 36"><path class="bg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/><path class="fg" d="M0-16v4M0 12v4M-16 0h4M12 0h4"/></svg><i class="xh-ring"></i><i class="xh-dot"></i><i class="xh-hit"></i><span class="xh-label"></span><div class="xh-drop hidden"></div></div>
@@ -218,7 +240,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'cutside', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -474,6 +496,15 @@ export class Hud {
       this.els[c].classList.toggle('on', mine === n);
       this.els[c].classList.toggle('foe', foe === n);
     }
+  }
+
+  private lastCut = '';
+  /** Lado do próximo corte: em volta da barra de altura (`bar`) ou da mira da câmera livre. null esconde. */
+  cutSide(m: CutMark | null, bar = false) {
+    const key = m ? `${m.from}|${m.on}|${bar}` : '';
+    if (key === this.lastCut) return;
+    this.lastCut = key;
+    this.els.cutside.className = m ? `cutside ${m.from}${m.on ? ' on' : ''}${bar ? ' bar' : ''}` : 'cutside hidden';
   }
 
   private lastAim = '';
