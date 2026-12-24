@@ -1,7 +1,7 @@
 // HUD do duelo: silhueta do corpo com as regiões feridas, vigor, vida, sangramento; adversário no topo; mira do alvo;
 // avisos curtos; tela de fim com revanche; pausa. Só lê o estado da sim.
 import { HORSE } from '../sim/horse.ts';
-import { keyHtml } from './keyhints.ts';
+import { keyHtml, mouseIcon } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
 import { ELIXIR, PIECES, SLOTS, SPELL } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
@@ -511,10 +511,16 @@ export class Hud {
     el.style.transform = `translate(${t.x.toFixed(0)}px, ${t.y.toFixed(0)}px)`;
     this.els['th-arc'].style.transform = `rotate(${ang}deg)`;
     this.els['th-ring'].style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
-    // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
-    this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
-    // o anel que fecha é o aviso de aparar: diz isso com todas as letras
-    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA · perfeito!' : win ? 'Dir: APARAR!' : 'Dir quando fechar';
+    const lbl = this.els['th-lbl'];
+    // parado abaixo do anel no tamanho máximo (~100 px de raio): o anel não passa por cima e o texto não anda enquanto
+    // se lê; perto do pé da tela, sobe o quanto precisar para caber
+    lbl.style.top = `${Math.round(Math.max(36, Math.min(108, innerHeight - t.y - 48)))}px`;
+    // um texto só do começo ao fim do golpe (quem muda é a cor, o tamanho e o brilho, pelo CSS do estado)
+    const kind = t.grab ? 'grab' : 'parry';
+    if (lbl.dataset.kind !== kind) {
+      lbl.dataset.kind = kind;
+      lbl.innerHTML = t.grab ? `${mouseIcon('l')}<span>Golpeie!</span>` : `${mouseIcon('r')}<span>Aparar</span>`;
+    }
   }
 
   /** Clarão no centro da tela quando o jogador apara (mais forte no perfeito). */

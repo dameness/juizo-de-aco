@@ -5,13 +5,14 @@ import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import { DIFFICULTY_ORDER, LOADOUT_INFO } from '../game/match.ts';
 import { PRESETS, type PresetName } from '../render/presets.ts';
 import type { WarnMode } from './hud.ts';
+import { keysMode } from './keyhints.ts';
 import { LESSONS, LESSONS_DONE_KEY, parseLessonsDone } from '../game/lessons.ts';
 import { CHAMPIONS, TOURNEY_CHANCES, type TourneyState } from '../game/tourney.ts';
 import { ladderHtml } from './tourneyui.ts';
 import type { LobbyState } from '../net/client.ts';
 
 export interface Settings { volume: number; sensitivity: number; invertY: boolean; loadout: string; foe: string; difficulty: Difficulty; warn: WarnMode; /** times: por lado ('4', '6', '8') */ teamSize: string;
-  /** guarda: 'auto' segue o golpe sozinha; 'dir' o jogador escolhe o lado com o mouse. keys: painel de teclas à direita ('on'/'off') */ guardMode: string; keys: string;
+  /** guarda: 'auto' segue o golpe sozinha; 'dir' o jogador escolhe o lado com o mouse. keys: painel de teclas à direita (ver KeysMode) */ guardMode: string; keys: string;
   /** cavalos soltos no mapa ('on'/'off') */ horses: string;
   /** dica de mira à distância: marca de antecipação do arco, besta e cajado ('on'/'off') */ lead: string;
   /** câmera: 'livre' (sobre o ombro: corpo segue a mira, Alt olha em volta), 'solta' (vira para onde anda) ou 'classica' */ camMode: string;
@@ -22,48 +23,74 @@ export function noRoomServerHere(server: string, host = typeof location === 'und
   return !server.trim() && (/\.github\.io$/i.test(host.split(':')[0]) || /:5173$/.test(host));
 }
 
-const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'on', camMode: 'livre', horses: 'on', lead: 'on' };
+const DEFAULTS: Settings = { volume: 0.8, sensitivity: 1, invertY: false, loadout: 'duelist', foe: 'random', difficulty: 'escudeiro', warn: 'full', teamSize: '4', netName: '', server: '', netMode: 'duel', guardMode: 'auto', keys: 'auto', camMode: 'livre', horses: 'on', lead: 'on' };
 
 export function loadSettings(): Settings {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }
+  try {
+    const s: Settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    s.keys = keysMode(s.keys);
+    return s;
+  } catch { return { ...DEFAULTS }; }
 }
 function saveSettings(s: Settings) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* modo privado */ } }
 
-const CONTROLS: [string, string][] = [
-  ['W A S D', 'andar: o corpo segue a mira, A/D de lado e S de costas (trota sem gastar fôlego; guardando, passo)'],
-  ['Mouse', 'gira a câmera; o corpo encara o centro da tela (na câmera Solta, vira para onde anda e encara a câmera ao golpear)'],
-  ['Botão esquerdo', 'cortar (a altura da câmera escolhe alto/meio/baixo; A/D escolhe o lado; segure para carregar). Apertado durante um golpe fica guardado e sai no encaixe do combo'],
-  ['Botão direito', 'guarda (vai sozinha para a linha do golpe que vem); apertar logo antes do golpe chegar apara — em cima da hora é perfeito'],
-  ['T', 'com a lança: segure para mirar e solte para arremessar (passe por cima dela para recolher). Com escudo no braço: golpe de escudo, que empurra, desequilibra e quebra a guarda'],
-  ['R', 'estocada (a altura da câmera mira: rosto, garganta, peito, virilha). Com a lança, R varre com a ponta e o clique estoca (a 3ª seguida vai longe)'],
-  ['Espaço', 'cambalhota na direção; olhando de perto para um obstáculo de até 2 m (carroça, caixote, mureta), escala; cerca ou mureta fina, pula por cima'],
-  ['Tab / botão do meio', 'travar no alvo do centro da tela (modo duelo); sem ninguém por perto, vira para trás. Com arco, besta ou cajado, segue o inimigo do centro (até 60 m) e o mouse ajusta a mira em volta dele; Tab de novo solta'],
-  ['Shift', 'correr'],
-  ['Botão esquerdo / R depois do aparo', 'contra-golpe: sai rápido e mais forte enquanto o outro está aberto'],
-  ['Q', 'chute (quebra a guarda)'],
-  ['C', 'agarrar (vence a guarda; golpe no armado vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte golpe, guarda ou Espaço sem parar para se soltar'],
-  ['Shift + esquerdo / R', 'investida: correndo, o golpe sai com passo longo e mais força (gasta mais fôlego)'],
-  ['Espaço e logo esquerdo / R', 'golpe saindo do rolamento: mais rápido que o normal'],
-  ['S + esquerdo', 'recuo com corte: rola para trás e corta saindo do rolamento'],
-  ['Mouse travado', '↑ ↓ sobe e desce a mira (altura do golpe); puxão rápido ← → troca para o alvo vizinho'],
-  ['Guarda direcional (opção)', 'com o alvo travado, puxe o mouse para cima, esquerda ou direita: a guarda fica desse lado e o corte sai de lá (sem alvo, a guarda volta a ser automática)'],
-  ['F (segure)', 'empunhadura das espadas, segurando a tecla meio segundo: normal → meia-espada → mordschlag (golpe com o punho da espada, segurando pela lâmina: guarda e pomo martelam). A de uma mão pula a meia-espada'],
-  ['E', 'executar o caído ou atordoado; no battle royale, abrir baú ou revistar corpo (abre o painel de saque) e pegar o que está no chão'],
-  ['I', 'battle royale: inventário (o que você veste, a bolsa e o que está no chão ao alcance). No painel: arraste entre as colunas; duplo clique ou botão direito pega, veste ou guarda na bolsa; arraste para a esquerda para largar. E, I, Tab ou Esc fecham'],
-  ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
-  ['B', 'enfaixar (parado, estanca o sangue; Q ou Espaço interrompe)'],
-  ['H', 'battle royale: beber o elixir de ervas (1,3 s andando devagar): fôlego cheio, um pouco de vida aos poucos e 20 s de vigor (o fôlego volta mais rápido). Um golpe interrompe sem gastar o frasco'],
-  ['Alt (segurar)', 'olhar em volta sem virar o corpo'],
-  ['V', 'trocar o ombro da câmera'],
-  ['Roda do mouse', 'aproxima e afasta a câmera'],
-  ['Machado e maça', 'o clique golpeia; na sequência, o machado desce de cima no 3º golpe e a maça a cada 2º, mais pesados'],
-  ['Arco', 'segure o esquerdo para tensionar e solte para atirar (a flecha cai com a distância); direito desiste do tiro; 3 saca a adaga'],
-  ['Besta', 'descarregada, o clique recarrega (2,6 s); armada, segure para erguer e solte para disparar. O virote fura a placa'],
-  ['Cajado', 'segure o esquerdo para concentrar a brasa e solte para lançar; R é a repulsão (empurra quem está na frente). Gasta essência, que volta sozinha; sem ela, o cajado é um bordão'],
-  ['E perto do cavalo', 'montar (de novo E desmonta, só devagar). Montado: W/A/S/D leva o cavalo para onde a câmera aponta (trote), Shift galopa (gasta o fôlego do cavalo), Espaço empina e pisoteia; a galope o cavalo atropela quem estiver na frente e o golpe sai com a força do galope'],
-  ['Esc', 'pausa'],
-  ['F3', 'medidor de desempenho'],
+/** Tela de Controles em grupos: o primeiro vem aberto, os outros recolhidos. Cada linha é [tecla, o que faz]. */
+export const CONTROLS: { title: string; rows: [string, string][] }[] = [
+  { title: 'O básico', rows: [
+    ['W A S D / Shift', 'andar (o corpo segue a mira: A/D de lado, S de costas; trota sem cansar, guardando anda a passo) / correr'],
+    ['Mouse', 'gira a câmera; o corpo encara o centro da tela (câmera Solta: vira para onde anda e encara a câmera ao golpear)'],
+    ['Botão esquerdo', 'cortar. A altura da câmera escolhe alto, meio ou baixo; A/D, o lado; segure para carregar. Clicado durante um golpe, emenda o combo'],
+    ['Botão direito', 'guarda (vai sozinha para a linha do golpe). Logo antes do golpe chegar, apara; em cima da hora é perfeito'],
+    ['R', 'estocada: a câmera mira rosto, garganta, peito ou virilha'],
+    ['Espaço', 'cambalhota; de perto, escala obstáculo de até 2 m (cerca ou mureta fina, pula)'],
+    ['Tab / botão do meio', 'travar no alvo do centro (modo duelo); sem ninguém perto, vira para trás. Arco, besta e cajado: segue o inimigo (até 60 m), o mouse ajusta a mira; de novo solta'],
+    ['B', 'enfaixar: parado, estanca o sangue (Q ou Espaço interrompe)'],
+    ['Esc', 'pausa'],
+  ] },
+  { title: 'Combate avançado', rows: [
+    ['Q', 'chute (quebra a guarda)'],
+    ['C', 'agarrar (vence a guarda; golpear vence o agarrão). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: golpe, guarda ou Espaço sem parar para se soltar'],
+    ['E', 'executar o caído ou atordoado'],
+    ['Botão esquerdo / R depois do aparo', 'contra-golpe: rápido e mais forte, com o outro aberto'],
+    ['Shift + esquerdo / R', 'investida: correndo, passo longo e mais força (gasta mais fôlego)'],
+    ['Espaço e logo esquerdo / R', 'golpe saindo do rolamento, mais rápido'],
+    ['S + esquerdo', 'recuo com corte: rola para trás e corta saindo do rolamento'],
+    ['F (segure)', 'empunhadura das espadas, meio segundo: normal → meia-espada → mordschlag (pela lâmina: guarda e pomo martelam). A de uma mão pula a meia-espada'],
+    ['T', 'lança: segure para mirar, solte para arremessar (passe por cima para recolher). Com escudo: golpe de escudo, empurra, desequilibra e quebra a guarda'],
+    ['R com lança', 'varre com a ponta; o clique estoca (a 3ª seguida vai longe)'],
+    ['Machado e maça', 'na sequência, o machado desce de cima no 3º golpe e a maça a cada 2º, mais pesados'],
+    ['1 2 3 / G', 'trocar de arma (3 é a adaga) / largar a arma da mão'],
+    ['Mouse travado', '↑ ↓ altura do golpe; puxão rápido ← → troca de alvo'],
+    ['Guarda direcional (opção)', 'alvo travado: puxe o mouse ↑ ← → e a guarda e o corte ficam desse lado (sem alvo, automática)'],
+  ] },
+  { title: 'Arco, besta e cajado', rows: [
+    ['Arco', 'segure o esquerdo para tensionar, solte para atirar (a flecha cai com a distância); direito desiste; 3 saca a adaga'],
+    ['Besta', 'descarregada, o clique recarrega (2,6 s); armada, segure para erguer e solte para disparar. O virote fura a placa'],
+    ['Cajado', 'segure o esquerdo para concentrar a brasa, solte para lançar; R é a repulsão (empurra quem está na frente). Gasta essência, que volta sozinha; sem ela, é um bordão'],
+  ] },
+  { title: 'A cavalo', rows: [
+    ['E perto do cavalo', 'montar; de novo desmonta (só devagar)'],
+    ['W A S D montado', 'leva o cavalo (trote) para onde a câmera aponta'],
+    ['Shift montado', 'galopa (gasta o fôlego do cavalo): atropela e o golpe sai com a força do galope'],
+    ['Espaço montado', 'empina e pisoteia'],
+  ] },
+  { title: 'Battle royale', rows: [
+    ['E', 'abrir baú ou revistar corpo (abre o painel de saque) e pegar o que está no chão'],
+    ['I', 'inventário (o que você veste, a bolsa e o chão ao alcance). Arraste entre as colunas; duplo clique ou botão direito pega, veste ou guarda; arraste para a esquerda para largar. E, I, Tab ou Esc fecham'],
+    ['H', 'beber o elixir de ervas (1,3 s andando devagar): fôlego cheio, um pouco de vida aos poucos e 20 s de vigor (fôlego volta mais rápido). Um golpe interrompe sem gastar o frasco'],
+  ] },
+  { title: 'Câmera e tela', rows: [
+    ['Alt (segurar)', 'olhar em volta sem virar o corpo'],
+    ['V', 'trocar o ombro da câmera'],
+    ['Roda do mouse', 'aproxima e afasta a câmera'],
+    ['F3', 'medidor de desempenho'],
+  ] },
 ];
+
+/** Os grupos em <details>: só o primeiro aberto. */
+function controlsHtml(): string {
+  return CONTROLS.map((g, i) => `<details class="ctl"${i ? '' : ' open'}><summary>${g.title}</summary><table>${g.rows.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table></details>`).join('');
+}
 
 /** Ficha da prévia: proteção, alcance, agilidade, força do golpe (1 a 5) e uma dica de jeito de lutar. */
 const CLASS_SHEET: Record<string, { s: [number, number, number, number]; tip: string }> = {
@@ -260,14 +287,15 @@ export class Menu {
           <h3>Dica de mira à distância</h3>
           <div class="cards">${card('lead', 'on', 'Ligada', 'arco, besta e cajado: um losango mostra onde mirar em quem anda')}${card('lead', 'off', 'Desligada', 'antecipar no olho')}</div>
           <h3>Painel de teclas</h3>
-          <div class="cards">${card('keys', 'on', 'Ligado', 'à direita, o que dá para fazer agora')}${card('keys', 'off', 'Desligado', 'tela limpa')}</div>
+          <div class="cards">${card('keys', 'auto', 'Automático', 'só o essencial até você concluir o treino, depois completo')}${card('keys', 'full', 'Completo', 'à direita, tudo o que dá para fazer agora')}${card('keys', 'off', 'Desligado', 'tela limpa')}</div>
           <h3>Cavalos</h3>
           <div class="cards">${card('horses', 'on', 'Com cavalos', 'soltos no mapa: E monta, Shift galopa, Espaço empina')}${card('horses', 'off', 'Sem cavalos', 'só a pé')}</div>
         </section>
         <section class="panel" data-panel="controls">
           <h3>Controles</h3>
-          <table>${CONTROLS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>
+          ${controlsHtml()}
         </section>
+        <div class="menu-foot">câmera livre · ${buildLabel(typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : undefined)} · F3 mostra o desempenho</div>
       </div>
       <aside class="preview hidden">
         <div class="pv-kicker">Sua classe</div>
@@ -276,8 +304,7 @@ export class Menu {
         <div class="pv-stats">${SHEET_LABELS.map((l, i) => `<div class="pv-row"><span>${l}</span><i class="pv-pips" data-i="${i}">${'<b></b>'.repeat(5)}</i></div>`).join('')}</div>
         <p class="pv-tip"></p>
         <span class="pv-load">o cavaleiro vem vindo…</span>
-      </aside>
-      <div class="menu-foot">câmera livre · ${buildLabel(typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : undefined)} · F3 mostra o desempenho</div>`;
+      </aside>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
     r.addEventListener('click', (e) => this.click(e));
@@ -313,6 +340,9 @@ export class Menu {
     try { localStorage.setItem(LESSONS_DONE_KEY, JSON.stringify([...this.lessonsDone])); } catch { /* modo privado */ }
     this.showLessons();
   }
+
+  /** Todas as lições concluídas (o painel de teclas em Automático passa a completo). */
+  get trained() { return this.lessonsDone.size >= LESSONS.length; }
 
   private showLessons() {
     for (const b of this.root.querySelectorAll<HTMLElement>('[data-a="lesson"]')) b.classList.toggle('done', this.lessonsDone.has(b.dataset.l!));

@@ -40,6 +40,7 @@ import { loadJolt } from './sim/physics/jolt.ts';
 import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
 import { LoadingScreen, nextPaint, type LoadStep } from './ui/loading.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
+import { SmallWindowNotice } from './ui/smallwin.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
 import { CLIMB } from './sim/knight/climb.ts';
@@ -262,6 +263,7 @@ async function boot() {
   const ld = new LoadingScreen();
   (window.__juizo as any).loadLog = ld.log; // tempo de cada etapa da última carga (scripts/prof-entrada.ts)
   const keyhints = new KeyHints();
+  new SmallWindowNotice();
   const meInfo = { yaw: 0, state: 'stand', busy: false };
   const brhud = new BrHud();
   // painel de saque/inventário (BR): arrastar vira ação de inventário na entrada do jogador
@@ -1601,7 +1603,7 @@ async function boot() {
     }
     // painel de teclas: o que o jogador pode fazer agora
     const khOn = hud.visible && !!p && !cine.active && !hud.endVisible && !brhud.resultVisible && !paused && !replay && input.enabled && !invPanel.visible;
-    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible && (!p || sim.interactChoice(p) !== 'horse') ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && sim.interactChoice(p) === 'horse', ride: rideHint(sim, p), inv: scene === 'br' } : null);
+    keyhints.update(dt, khOn ? { me: p, foe: hintFoe(p!, m.lockTarget >= 0 ? m.lockTarget : bowTrack), threat: tv, loot: brhud.visible && (!p || sim.interactChoice(p) !== 'horse') ? brHint : null, guardDir: input.guardDir, locked: m.lockTarget >= 0, bowTrack: bowTrack >= 0, freeCam: input.freeCam, horseNear: !!p && sim.interactChoice(p) === 'horse', ride: rideHint(sim, p), inv: scene === 'br', short: menu.settings.keys === 'auto' && !menu.trained, lesson: m.lesson?.def.id } : null);
     // olhando para um obstáculo baixo: o Espaço escala (a sim decide; aqui só a dica abaixo da mira)
     hud.climbPrompt(khOn && p!.climbHint ? (p!.climbHint === 2 ? 'Pular por cima' : 'Escalar') : null, !!p && p.stamina < CLIMB.minStamina);
 

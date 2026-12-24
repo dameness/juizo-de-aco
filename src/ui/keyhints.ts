@@ -11,7 +11,7 @@ export const BOW_TAB_RANGE = 60;
 /** Alcance do Tab montado (m): a galope o alvo está longe quase sempre (a pé são 14 m). */
 export const MOUNT_TAB_RANGE = 45;
 
-interface Row { k: string; t: string; hot?: boolean; /** apagada: existe, mas não serve agora */ off?: boolean; /** grupo (título no painel) */ g?: string }
+export interface Row { k: string; t: string; hot?: boolean; /** apagada: existe, mas não serve agora */ off?: boolean; /** grupo (título no painel) */ g?: string }
 
 export interface HintCtx {
   me: Knight | null;
@@ -31,6 +31,51 @@ export interface HintCtx {
   ride?: { gallop: boolean; stamina: number; slow: boolean } | null;
   /** battle royale: I abre o inventário */
   inv?: boolean;
+  /** painel curto (ver shortRows) */
+  short?: boolean;
+  /** treino guiado: id da lição em curso (o painel curto mostra também a tecla que ela ensina) */
+  lesson?: string;
+}
+
+/** Opção do painel de teclas. 'auto': curto até concluir todas as lições do treino, depois completo. */
+export type KeysMode = 'auto' | 'full' | 'off';
+
+/** Lê a opção salva: 'off' continua desligado; 'on' (o padrão antigo) e o que não se reconhece viram 'auto'. */
+export function keysMode(saved: unknown): KeysMode {
+  return saved === 'off' || saved === 'full' ? saved : 'auto';
+}
+
+/** Teclas que cada lição ensina: entram no painel curto mesmo sem estarem no essencial (ou apagadas). */
+export const LESSON_KEYS: Record<string, string[]> = {
+  passos: ['Tab', 'Esq'], guarda: ['Dir'], aparo: ['Dir'], perfeito: ['Dir'], resposta: ['Dir', 'Esq', 'R'], fresta: ['R'],
+  chute: ['Q'], mordschlag: ['F', 'Esq'], agarrar: ['C', 'Esq'], execucao: ['C', 'Esq', 'E'], bandagem: ['B'],
+};
+
+/** Ações em que keyRows já devolve uma lista própria e curta: passam inteiras. */
+const SPECIAL_ACTS = new Set(['held', 'hold', 'exec', 'loot', 'bandage', 'drink']);
+
+/**
+ * Painel curto: filtra as linhas de keyRows sem mudar a ordem nem os grupos. Fica o essencial da arma na mão, o urgente,
+ * o B quando há o que enfaixar, E e I no battle royale e a tecla da lição em curso.
+ */
+export function shortRows(rows: Row[], c: HintCtx): Row[] {
+  const me = c.me;
+  if (!me || SPECIAL_ACTS.has(me.combat.act)) return rows;
+  const head = me.eq.weapon ? WEAPONS[me.eq.weapon.type]?.head : undefined;
+  const ranged = head === 'bow' || head === 'crossbow' || head === 'staff';
+  const core = new Set(me.mount >= 0 && c.ride ? ['Esq', 'Dir', 'Shift', 'E', 'Tab']
+    : ranged ? ['Esq', 'Soltar Esq', 'Dir', 'Tab']
+    : ['Esq', 'R', 'Dir', 'Espaço', 'Tab', 'Q']);
+  if (c.inv) { core.add('E'); core.add('I'); }
+  if (me.eq.bandages > 0 && me.bleed > 0.05) core.add('B');
+  for (const k of (c.lesson && LESSON_KEYS[c.lesson]) || []) core.add(k);
+  // o 'Mouse' da defesa é a própria guarda (direcional); o do movimento é detalhe
+  return rows.filter((r) => r.hot || core.has(r.k) || (r.k === 'Mouse' && r.g === 'Defesa'));
+}
+
+/** O que o painel mostra: todas as linhas da situação, ou só o essencial. */
+export function panelRows(c: HintCtx): Row[] {
+  return c.short ? shortRows(keyRows(c), c) : keyRows(c);
 }
 
 /**
@@ -262,7 +307,7 @@ export class KeyHints {
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.1;
-    const rows = this.enabled && ctx ? keyRows(ctx) : [];
+    const rows = this.enabled && ctx ? panelRows(ctx) : [];
     const key = rows.map((r) => `${r.g}|${r.k}|${r.t}|${r.hot ? 1 : r.off ? 2 : 0}`).join(';');
     if (key === this.key) return;
     this.key = key;
