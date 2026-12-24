@@ -15,7 +15,7 @@ import { CrossbowObject } from '../crossbow.ts';
 import { StaffObject } from '../staff.ts';
 import { ShieldObject } from '../shield.ts';
 import { shieldMount } from '../../sim/knight/shield.ts';
-import type { ShieldTypeId } from '../../sim/data.ts';
+import { SHIELD_LOOKS, type ShieldTypeId } from '../../sim/data.ts';
 import { SPELL } from '../../sim/data.ts';
 import { smoothstep } from '../../sim/math.ts';
 import { Trails } from '../trail.ts';
@@ -630,14 +630,14 @@ export class KnightsView {
 
   /** Pré-aquece: um triângulo invisível de cada material (com e sem esqueleto, arco, coto) desenhado nos primeiros
    *  quadros, para os shaders compilarem no carregamento e não na primeira troca de armadura ou arma. */
-  private warm: { group: THREE.Group; frames: number; geos: THREE.BufferGeometry[]; bow: BowObject; xbow: CrossbowObject; staff: StaffObject } | null = null;
+  private warm: { group: THREE.Group; frames: number; geos: THREE.BufferGeometry[]; bow: BowObject; xbow: CrossbowObject; staff: StaffObject; shields: ShieldObject[] } | null = null;
   private warmed = false;
   private warmup() {
     if (this.warmed) {
       if (this.warm && --this.warm.frames <= 0) {
         this.group.remove(this.warm.group);
         for (const g of this.warm.geos) g.dispose();
-        this.warm.bow.dispose(); this.warm.xbow.dispose(); this.warm.staff.dispose();
+        this.warm.bow.dispose(); this.warm.xbow.dispose(); this.warm.staff.dispose(); for (const s of this.warm.shields) s.dispose();
         this.warm = null;
       }
       return;
@@ -689,8 +689,18 @@ export class KnightsView {
     staff.group.scale.setScalar(1e-4);
     staff.group.traverse((o) => { o.frustumCulled = false; });
     group.add(staff.group);
+    // os escudos (cada tipo e aparência): sem eles o primeiro escudo que aparecia compilava no meio da partida
+    const shields: ShieldObject[] = [];
+    for (const type of Object.keys(SHIELD_LOOKS) as ShieldTypeId[]) for (let look = 0; look < SHIELD_LOOKS[type].length; look++) {
+      const sh = new ShieldObject(type, look);
+      sh.group.position.copy(p);
+      sh.group.scale.setScalar(1e-4);
+      sh.group.traverse((o) => { o.frustumCulled = false; });
+      group.add(sh.group);
+      shields.push(sh);
+    }
     this.group.add(group);
-    this.warm = { group, frames: 3, geos, bow, xbow, staff };
+    this.warm = { group, frames: 3, geos, bow, xbow, staff, shields };
   }
 
   /** Replay: copia a pose desenhada do cavaleiro `id` (false se ele não tem visual). */
@@ -709,7 +719,7 @@ export class KnightsView {
     return this.views.get(id)?.bones[bone].position ?? null;
   }
 
-  dispose() { if (this.warm) { for (const g of this.warm.geos) g.dispose(); this.warm.bow.dispose(); this.warm.xbow.dispose(); this.warm.staff.dispose(); this.warm = null; } for (const v of this.views.values()) v.dispose(); this.views.clear(); this.group.removeFromParent(); this.trails.dispose(); }
+  dispose() { if (this.warm) { for (const g of this.warm.geos) g.dispose(); this.warm.bow.dispose(); this.warm.xbow.dispose(); this.warm.staff.dispose(); for (const s of this.warm.shields) s.dispose(); this.warm = null; } for (const v of this.views.values()) v.dispose(); this.views.clear(); this.group.removeFromParent(); this.trails.dispose(); }
 }
 
 /** A armadura mudou desde a última malha? Compara os uids das peças e a versão do equipamento (sem montar string por quadro). */

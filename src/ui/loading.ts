@@ -26,6 +26,20 @@ export function overallProgress(steps: readonly LoadStep[], index: number, frac:
   return Math.min(1, (before + steps[Math.max(0, index)].weight * f) / total);
 }
 
+/** Que tipos de partida já compilaram tudo neste preset: a próxima igual só mostra a tela se passar de `delayMs`. Pura (testada). */
+export class WarmModes {
+  private done = new Set<string>();
+  private pending: string | null = null;
+  readonly delayMs: number;
+  constructor(delayMs = 450) { this.delayMs = delayMs; }
+  /** Começou a carregar `key`: atraso (ms) da tela; 0 = é a primeira vez, mostra já. */
+  begin(key: string): number { this.pending = key; return this.done.has(key) ? this.delayMs : 0; }
+  /** O aquecimento da carga em curso terminou (chamado também depois de trocar o preset, quando não há carga: não conta). */
+  finish() { if (this.pending !== null) this.done.add(this.pending); this.pending = null; }
+  /** O preset mudou: os shaders são outros. */
+  reset() { this.done.clear(); this.pending = null; }
+}
+
 export class LoadingScreen {
   readonly el: HTMLDivElement;
   private bar: HTMLElement;
@@ -38,6 +52,7 @@ export class LoadingScreen {
   /** há uma carga em andamento (mesmo que a tela ainda não tenha aparecido: ver o atraso de `begin`) */
   active = false;
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
+  private revealTimer: ReturnType<typeof setTimeout> | null = null;
   /** tempo (ms) de cada etapa da última carga: scripts de medida e o F3 leem daqui */
   readonly log: { id: string; ms: number; at: number }[] = [];
   private stepStart = 0;
@@ -62,17 +77,22 @@ export class LoadingScreen {
   get gone() { return this.el.classList.contains('hidden') && !this.active; }
 
   /** Abre a tela com a lista de etapas desta carga (a barra volta a zero). `delayMs` > 0: só aparece se a carga passar disso
-   *  (recomeçar a mesma partida costuma ser rápido e a tela piscaria à toa). */
+   *  (uma partida que reaproveita os shaders costuma ser rápida e a tela piscaria à toa: ver `WarmModes`). */
   begin(steps: LoadStep[], title = 'Carregando', delayMs = 0) {
     if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
+    this.stopReveal();
     this.steps = steps; this.index = -1; this.log.length = 0;
     this.startedAt = this.stepStart = performance.now();
     this.active = true; this.delayMs = delayMs;
     this.set(0, title + '…');
-    if (delayMs <= 0) this.reveal(); else if (!this.visible) this.el.classList.add('hidden');
+    if (delayMs <= 0) { this.reveal(); return; }
+    if (!this.visible) this.el.classList.add('hidden');
+    // o relógio cobre a espera sem etapa nem progresso novos (ex.: a placa de vídeo terminando)
+    this.revealTimer = setTimeout(() => { this.revealTimer = null; if (this.active && this.delayMs > 0) this.reveal(); }, delayMs);
   }
 
-  private reveal() { this.el.classList.remove('hidden', 'ld-out'); this.delayMs = 0; }
+  private stopReveal() { if (this.revealTimer) { clearTimeout(this.revealTimer); this.revealTimer = null; } }
+  private reveal() { this.stopReveal(); this.el.classList.remove('hidden', 'ld-out'); this.delayMs = 0; }
   private maybeReveal() { if (this.delayMs > 0 && performance.now() - this.startedAt >= this.delayMs) this.reveal(); }
 
   /** Começa a etapa `id`: fecha a anterior (tempo no log) e mostra o nome. Cede ao navegador para a barra desenhar. */
@@ -113,6 +133,7 @@ export class LoadingScreen {
     if (this.index >= 0 && this.index < this.steps.length) this.log.push({ id: this.steps[this.index].id, ms: now - this.stepStart, at: this.stepStart });
     this.index = this.steps.length;
     this.active = false;
+    this.stopReveal();
     if (this.delayMs > 0) { this.delayMs = 0; this.el.classList.add('hidden'); return; } // nunca apareceu
     this.set(1, 'Pronto');
     await nextPaint();

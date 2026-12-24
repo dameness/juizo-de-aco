@@ -33,6 +33,9 @@ export function heightTexture(t: Heightfield): THREE.DataTexture {
   return d;
 }
 
+/** Pedaço ainda sem malha: a mesma geometria vazia para todos (uma por pedaço ficava registrada na GPU a cada partida). */
+const NO_GEO = new THREE.BufferGeometry();
+
 export class TerrainView {
   readonly group = new THREE.Group();
   readonly t: Heightfield;
@@ -69,7 +72,7 @@ export class TerrainView {
     this.farLod = new Uint8Array(n * n);
     const c = cellSize(t);
     for (let cj = 0; cj < n; cj++) for (let ci = 0; ci < n; ci++) {
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+      const mesh = new THREE.Mesh(NO_GEO, this.material);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       mesh.matrixAutoUpdate = false;
