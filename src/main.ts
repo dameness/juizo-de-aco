@@ -54,7 +54,7 @@ import { DIFFICULTIES, type Difficulty } from './sim/ai/duelist.ts';
 import { EXEC } from './sim/combat/execution.ts';
 import { attackLine, strikeReach } from './sim/combat/combat.ts';
 import { AudioEngine } from './audio/engine.ts';
-import { Match, LOADOUT_INFO, saddleLoadout, type MatchCfg } from './game/match.ts';
+import { Match, LOADOUT_INFO, randomFoe, saddleLoadout, type MatchCfg } from './game/match.ts';
 import { grabPilot } from './game/grabpilot.ts';
 import { CHAMPIONS, afterBout, championById, championDiff, currentChampion, newTourney, parseTourney, type TourneyState } from './game/tourney.ts';
 import { TourneyBanner } from './ui/tourneyui.ts';
@@ -512,11 +512,11 @@ async function boot() {
     if (menuReloadPending) { menuReloadPending = false; void reloadMenuPreview(); }
   };
   const duelCfg = (s: Settings, sd: number): MatchCfg => {
-    const names = Object.keys(LOADOUT_INFO).filter((n) => n !== 'gambeson');
-    const foe = params.get('foe') ?? (s.foe === 'random' ? names[(sd * 5 + 1) % names.length] : s.foe);
-    const diff = (params.get('diff') as Difficulty | null) ?? s.difficulty;
+    const want = (params.get('diff') as Difficulty | null) ?? s.difficulty;
+    const diff = want in DIFFICULTIES ? want : 'escudeiro';
+    const foe = params.get('foe') ?? (s.foe === 'random' ? randomFoe(diff, sd) : s.foe);
     const champion = params.get('champion') ?? undefined;
-    return { mode: 'duel', seed: sd, loadout: params.get('loadout') ?? s.loadout, foe, difficulty: diff in DIFFICULTIES ? diff : 'escudeiro', ai: 'bot',
+    return { mode: 'duel', seed: sd, loadout: params.get('loadout') ?? s.loadout, foe, difficulty: diff, ai: 'bot',
       champion: champion && championById(champion) ? champion : undefined,
       // ?mounted: duelo a cavalo direto pela URL (bench/perfil)
       ...(params.has('mounted') && !champion ? { map: 'tiltyard' as const, mounted: true } : {}) };

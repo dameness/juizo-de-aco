@@ -109,6 +109,14 @@ export function isRangedLoadout(lo: string): boolean {
   return w === 'bow' || w === 'crossbow' || w === 'staff';
 }
 
+/** Adversário de "Qualquer um" no duelo, pela seed. No Escudeiro não saem arqueiro nem besteiro (de longe não há golpe
+ *  para ver e aparar, e eram os que mais matavam iniciante); escolhidos à mão continuam valendo. */
+export function randomFoe(difficulty: Difficulty, seed: number): string {
+  const names = Object.keys(LOADOUT_INFO).filter((n) => n !== 'gambeson' && !(difficulty === 'escudeiro' && (n === 'archer' || n === 'crossbowman')));
+  // passo sem divisor comum com o tamanho da lista: seeds seguidas passam por todas as classes
+  return names[(seed * (names.length % 5 ? 5 : 7) + 1) % names.length];
+}
+
 export const DIFFICULTY_ORDER: Difficulty[] = ['escudeiro', 'cavaleiro', 'campeao', 'carrasco'];
 
 const BOT_NAMES = ['Sir Aldric', 'Dom Ermengol', 'Sir Godric', 'Dom Vasco', 'Sir Ulfric', 'Dom Rodrigo', 'Sir Bertrand', 'Dom Fernão'];
@@ -311,6 +319,9 @@ export class Match {
       this.inputs[k.id] = neutralInput(k.yaw);
       this.stats[k.id] = { kills: 0, hits: 0, damage: 0, gaps: 0, parries: 0, perfect: 0, ripostes: 0, ringen: 0, blocks: 0, severs: 0, taken: 0, bled: 0, burned: 0 };
       this.bots[k.id] ??= null;
+      // golpe mais lento do Escudeiro: sai da cfg da partida, igual no servidor e em todo cliente (bot criado depois, para
+      // quem caiu ou no piloto automático, não mexe nisso: o cavaleiro de um humano fica sempre em 1)
+      k.combat.swing = (this.bots[k.id]?.diff ?? this.brBots[k.id]?.duel.diff)?.swing ?? 1;
     }
     if (cfg.seats) this.netFocus = this.seatKnights.filter(Boolean).map((k) => k.id);
     if (this.netFocus && sim.lod) sim.lod.focus = this.netFocus;

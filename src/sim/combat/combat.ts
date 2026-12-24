@@ -236,6 +236,9 @@ export class Combat {
   private swingYaw = 0; private swingPitch = 0;
   /** velocidade de ação (arma, qualidade, peso, vigor) */
   speed = 1;
+  /** fator da dificuldade nessa velocidade, só a pé (bot fácil golpeia mais devagar; humano sempre 1): quem escreve é
+   *  Match.spawn. A cavalo não vale: a passagem é curta e o Escudeiro quase não acertava mais (1,7 → 1 golpe por duelo). */
+  swing = 1;
   /** golpes encadeados nesta sequência (0 = primeiro) */
   chain = 0;
   /** força extra do golpe final do combo */
@@ -420,7 +423,7 @@ export class Combat {
     let w = k.eq.weapon;
     let wt = w ? WEAPONS[w.type] : null;
     const st = k.stamina < 20 ? lerp(0.78, 1, k.stamina / 20) : 1;
-    this.speed = (wt ? wt.speed * QUALITIES[w!.quality].speed : 1.1) * (1 - 0.06 * k.weight) * st * (this.riposte > 0 || this.rip ? 1.15 : 1);
+    this.speed = (wt ? wt.speed * QUALITIES[w!.quality].speed : 1.1) * (1 - 0.06 * k.weight) * st * (this.riposte > 0 || this.rip ? 1.15 : 1) * (k.mount >= 0 ? 1 : this.swing);
     this.riposte = Math.max(0, this.riposte - DT);
     // pausa de impacto: conta mesmo caído ou atordoado (senão sobra e congela o começo do próximo golpe)
     const frozen = this.hitstop > 0;

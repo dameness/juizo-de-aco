@@ -17,15 +17,17 @@ export type NovicePolicy = 'parado' | 'toques' | 'ataca' | 'guarda' | 'guarda+B'
 export interface NoviceVars {
   /** fator do sangramento que o jogador recebe */ bleed?: number;
   /** fator do dano dos golpes que o jogador recebe */ dmg?: number;
-  /** fator da velocidade dos golpes do adversário (0,8 = armado 25% mais longo) */ spd?: number;
+  /** velocidade dos golpes do adversário, no lugar da que a dificuldade dá (0,8 = armado 25% mais longo; 1 = sem o fator) */ spd?: number;
   /** ritmo do adversário (espera entre investidas) */ pace?: number;
+  /** erro do adversário (0..1) */ err?: number;
+  /** o quanto o adversário pune abertura */ pun?: number;
 }
 
 export interface NoviceResult {
   seed: number; foe: string; win: boolean; /** ninguém morreu até o limite */ timeout: boolean;
   /** duração (s), tempo da 1ª ferida até a morte (s; -1 sem ferida) */ t: number; toDeath: number;
   hitsGiven: number; hitsTaken: number; /** dano sofrido e a parte da sangria */ taken: number; bled: number;
-  cause: string; bandagesLeft: number; bandagesUsed: number;
+  cause: string; /** onde foi o golpe que matou */ region: string; bandagesLeft: number; bandagesUsed: number;
 }
 
 export interface NoviceOpts { policy?: NovicePolicy; difficulty?: Difficulty; loadout?: string; vars?: NoviceVars; maxSec?: number }
@@ -35,13 +37,12 @@ export async function runNovice(seed: number, foe: string, o: NoviceOpts = {}): 
   const m = await Match.create({ mode: 'duel', seed, loadout, foe, difficulty, ai: 'bot' });
   const me = m.player!, op = m.foe!, bot = m.bots[op.id]!;
   const rng = new Rng(seed * 7919 + 17);
-  if (vars.spd) {
-    const k = vars.spd; let v = op.combat.speed;
-    Object.defineProperty(op.combat, 'speed', { get: () => v, set: (x: number) => { v = x * k; } });
-  }
+  if (vars.spd) op.combat.swing = vars.spd;
   if (vars.pace) bot.diff = { ...bot.diff, pace: vars.pace };
+  if (vars.pun) bot.diff = { ...bot.diff, punish: vars.pun };
+  if (vars.err) bot.diff = { ...bot.diff, error: vars.err };
   const f = neutralInput(me.yaw);
-  const r: NoviceResult = { seed, foe, win: false, timeout: true, t: maxSec, toDeath: -1, hitsGiven: 0, hitsTaken: 0, taken: 0, bled: 0, cause: 'tempo', bandagesLeft: 0, bandagesUsed: 0 };
+  const r: NoviceResult = { seed, foe, win: false, timeout: true, t: maxSec, toDeath: -1, hitsGiven: 0, hitsTaken: 0, taken: 0, bled: 0, cause: 'tempo', region: '', bandagesLeft: 0, bandagesUsed: 0 };
   let next = 0.6, tap: { b: number; until: number } | null = null, stepUntil = 0, side = 0;
   let seen = -1, guardAt = -1, guardEnd = -1, firstWound = -1, bleed0 = 0, hp0 = me.hp;
   for (let i = 0; i < maxSec * 60; i++) {
@@ -88,7 +89,7 @@ export async function runNovice(seed: number, foe: string, o: NoviceOpts = {}): 
     if (vars.bleed !== undefined && me.bleed > bleed0) me.bleed = bleed0 + (me.bleed - bleed0) * vars.bleed;
     if (vars.dmg !== undefined && !me.dead) { const lost = hp0 - me.hp - me.bleed / 60; if (lost > 0.5) me.hp += lost * (1 - vars.dmg); }
     bleed0 = me.bleed; hp0 = me.hp;
-    if (m.result) { r.t = t; r.timeout = false; r.win = m.result.winner === me.id; r.cause = m.result.cause; break; }
+    if (m.result) { r.t = t; r.timeout = false; r.win = m.result.winner === me.id; r.cause = m.result.cause; r.region = m.result.region; break; }
   }
   const st = m.stats[me.id];
   r.taken = st.taken; r.bled = st.bled; r.bandagesLeft = me.eq.bandages;

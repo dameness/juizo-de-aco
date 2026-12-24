@@ -1,5 +1,6 @@
 // Quanto um iniciante apanha em cada dificuldade: duelos de um jogador roteirizado contra o bot, em paralelo.
-// node scripts/novato.ts [--pol=toques,guarda] [--diff=escudeiro] [--seeds=5] [--foes=duelist,mail] [--byfoe] [--lo=duelist]
+// node scripts/novato.ts [--pol=toques,guarda] [--diff=escudeiro] [--seeds=5] [--foes=duelist,mail] [--byfoe] [--lo=duelist] [--causas[=10]]
+//   --causas: do que são as mortes antes de tantos segundos (causa/região)
 //   [--var=base/spd:0.8/bleed:0.5,dmg:0.7]   variações separadas por "/", só para medir (ver scripts/lib/novato.ts)
 // 13 classes × 5 seeds = 65 lutas por linha, ~20 s em 4 núcleos. Diferença de poucos pontos é ruído (±11 com 65 lutas).
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -34,6 +35,12 @@ if (!isMainThread) {
       wk.on('message', (r: NoviceResult) => rows.push(r)); wk.on('error', rej); wk.on('exit', () => res());
     })));
     console.log(`${`${policy} × ${difficulty} [${v}]`.padEnd(34)} n=${rows.length} ${line(rows)}`);
+    const cut = process.argv.find((a) => a.startsWith('--causas'));
+    if (cut) {
+      const sec = Number(cut.split('=')[1] ?? '10'), early = rows.filter((r) => !r.win && !r.timeout && r.t < sec), by: Record<string, number> = {};
+      for (const r of early) { const key = `${r.cause}/${r.region}`; by[key] = (by[key] ?? 0) + 1; }
+      console.log(`  antes de ${sec} s: ${early.length} (${pct(early.length / rows.length).trim()}) ${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, x]) => `${k} ${x}`).join(', ')}`);
+    }
     if (process.argv.includes('--byfoe')) for (const foe of foes) console.log(`  ${foe.padEnd(32)} ${line(rows.filter((r) => r.foe === foe))}`);
   }
   console.log(`${((performance.now() - t0) / 1000).toFixed(0)} s`);
