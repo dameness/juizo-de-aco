@@ -120,6 +120,7 @@ export function powerOf(lo: string): { bare: number; plate: number } {
     kind, speed: shot ? (w === 'bow' ? ARROW.speedMax : BOLT.speed) * shot.speedScale : DMG.kinds[kind].vRef,
     weapon: shot ? null : w, quality: shot ? 'common' : d.quality, power: shot ? shot.power : 1, grip: 'normal',
     bone: BONES.findIndex((b) => b.region === 'torso'), region: 'torso', t: 0.5, angle: 0, edge: 1, layers: [], roll: 0, roll2: 1, victimWeight: 0, closedHelmet: false,
+    pierce: w === 'crossbow' ? BOLT.pierce : 0,
   };
   const max = shot ? shot.maxDamage : Infinity;
   return { bare: Math.min(max, computeStrike(s).damage), plate: meanDamage(s, plate, max) };

@@ -44,8 +44,8 @@ export type SimEvent =
   /** ação de inventário recusada (motivo R_* de br/inv.ts; src/dst já resolvidos, dst -1 se o automático não achou vaga) */
   | { type: 'invFail'; knight: number; reason: number; src: number; dst: number; uid: number }
   | { type: 'loot'; knight: number; kind: string; dur: number }
-  /** clean: apertou B sem ferida aberta; none: sem bandagens; cut: interrompida sem gastar */
-  | { type: 'bandage'; knight: number; phase: 'start' | 'done' | 'cut' | 'clean' | 'none' }
+  /** clean: apertou B sem ferida aberta; none: sem bandagens; mounted: a cavalo não dá; cut: interrompida sem gastar */
+  | { type: 'bandage'; knight: number; phase: 'start' | 'done' | 'cut' | 'clean' | 'none' | 'mounted' }
   /** elixir: começou a beber, bebeu, foi interrompido (o frasco não se gasta) ou não pôde (vigor ainda ativo, fôlego e vida cheios) */
   | { type: 'drink'; knight: number; phase: 'start' | 'done' | 'cut' | 'vigor' | 'full' }
   | { type: 'reload'; knight: number; done: boolean }

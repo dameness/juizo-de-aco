@@ -59,10 +59,9 @@ const MORD_GUARD: SwordPose = swordPose(v3(-0.1, 0.1, 0.22), v3(0.1, 0.85, 0.4),
 /** Enfaixando: espada baixa, ponta no chão, ao lado do corpo. */
 const BANDAGE_POSE: SwordPose = swordPose(v3(-0.22, -0.42, 0.12), v3(-0.2, -0.9, 0.35), v3(0, 0, 1));
 export const BANDAGE = { dur: 2.4, keep: 0.15 };
-/** B ou H apertado no meio de um golpe fica guardado por este tempo e começa quando o golpe acaba. */
+/** B ou H apertado no meio de um golpe fica guardado por este tempo e começa quando o golpe acaba; rolando, atordoado ou
+ *  levantando, o tempo só corre quando o corpo responde. */
 export const REQUEST_SEC = 1.2;
-/** ações que seguram o pedido (o golpe e o fim dele) */
-const SWINGS: ReadonlySet<string> = new Set(['cut', 'thrust', 'mord', 'kick', 'bash', 'toss', 'wave', 'recoil', 'parried']);
 /** apertar um destes desiste do pedido */
 const GIVE_UP = BTN.ATTACK | BTN.THRUST | BTN.GUARD | BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.SPECIAL;
 /** dano de um golpe que interrompe a bandagem (hits.ts) e desiste do pedido */
@@ -452,8 +451,10 @@ export class Combat {
       }
     }
     if (!can) {
-      // caído ou morto: o pedido guardado não vale mais
-      if (k.state !== 'stand' || k.dead) this.req = 0;
+      // caído ou morto, o pedido guardado não vale mais; rolando, atordoado ou levantando, espera (rolar para longe e
+      // apertar B antes de a rolagem acabar é o jeito natural de se enfaixar)
+      const lost = k.dead || k.state === 'down' || k.state === 'crawl';
+      const req = lost || pressed & GIVE_UP ? 0 : this.req;
       if (k.state !== 'stand' || this.act === 'exec' || this.act === 'grab' || this.act === 'hold') {
         this.interrupt();
         // caído, o aparo acabou (senão volta de pé ainda na pose de aparado)
@@ -465,6 +466,8 @@ export class Combat {
       // a mão esquerda solta o que segurava (agarrão, corda) em vez de ficar estendida no ar
       this.grabAmt *= DM.exp(-DT * 16);
       if (this.grabAmt < 0.01) this.grabAmt = 0;
+      this.req = req;
+      if (!lost) this.careKeys(pressed, true);
       this.restPose(input);
       this.applyAnim();
       return;
@@ -496,9 +499,7 @@ export class Combat {
     }
     const held = this.act === 'none' ? this.req : 0;
     if (held) this.req = 0;
-    if ((pressed | held) & BTN.BANDAGE) this.tryBandage();
-    // B e H juntos no meio de um golpe: vale a bandagem
-    if ((pressed | held) & BTN.DRINK && !(pressed & BTN.BANDAGE && this.req)) this.tryDrink();
+    this.careKeys(pressed | held, false);
     // troca de empunhadura (parado)
     if (pressed & BTN.GRIP && this.act === 'none' && wt && w!.type !== 'dagger' && !wt.head) {
       this.grip = this.grip === 'normal' ? (wt.hands > 1 ? 'half' : 'mordschlag') : this.grip === 'half' ? 'mordschlag' : 'normal';
@@ -579,14 +580,28 @@ export class Combat {
     this.buf = 0; this.bufT = 0;
   }
 
+  /** B e H, apertados ou guardados. `wait`: o corpo ainda não responde (rolando, atordoado), só guarda. */
+  private careKeys(btn: number, wait: boolean) {
+    if (btn & BTN.BANDAGE) this.tryBandage(wait);
+    // os dois juntos: vale a bandagem
+    if (btn & BTN.DRINK && !(btn & BTN.BANDAGE && this.req)) this.tryDrink(wait);
+  }
+
+  /** Dá para começar já? Mirando ou recarregando (dura o quanto se quiser) larga isso; no meio de um golpe, não. */
+  private handsFree(): boolean {
+    if (this.act === 'reload' || ((this.act === 'draw' || this.act === 'toss') && this.phase === 'wind')) this.interrupt();
+    return this.act === 'none';
+  }
+
   /** B: parado, sem golpear, 2,4 s; estanca quase todo o sangramento (na sela não: E e B no mesmo quadro montava e
-   *  enfaixava em cima do cavalo). Sem ferida ou sem bandagem, só avisa. */
-  private tryBandage() {
+   *  enfaixava em cima do cavalo). Sem ferida, sem bandagem ou a cavalo, só avisa. */
+  private tryBandage(wait: boolean) {
     const k = this.k;
-    if (k.mount >= 0 || (this.act !== 'none' && !SWINGS.has(this.act))) return;
+    if (this.act === 'bandage' || this.act === 'drink' || this.act === 'held') return;
     if (k.eq.bandages <= 0) k.host.emit({ type: 'bandage', knight: k.id, phase: 'none' });
     else if (k.bleed <= 0.05) k.host.emit({ type: 'bandage', knight: k.id, phase: 'clean' });
-    else if (this.act !== 'none') this.hold(BTN.BANDAGE);
+    else if (k.mount >= 0) k.host.emit({ type: 'bandage', knight: k.id, phase: 'mounted' });
+    else if (wait || !this.handsFree()) this.hold(BTN.BANDAGE);
     else {
       this.start('bandage', 'recover', BANDAGE.dur);
       k.host.emit({ type: 'bandage', knight: k.id, phase: 'start' });
@@ -594,12 +609,12 @@ export class Combat {
   }
 
   /** H: bebe em ELIXIR.drinkSec, andando devagar; não com o vigor do outro ainda ativo nem com tudo cheio. */
-  private tryDrink() {
+  private tryDrink(wait: boolean) {
     const k = this.k;
-    if (k.mount >= 0 || k.eq.elixirs <= 0 || (this.act !== 'none' && !SWINGS.has(this.act))) return;
+    if (k.mount >= 0 || k.eq.elixirs <= 0 || this.act === 'bandage' || this.act === 'drink' || this.act === 'held') return;
     if (k.vigor > 0) k.host.emit({ type: 'drink', knight: k.id, phase: 'vigor' });
     else if (k.stamina >= ELIXIR.minStamina && k.hp >= ELIXIR.minHp) k.host.emit({ type: 'drink', knight: k.id, phase: 'full' });
-    else if (this.act !== 'none') this.hold(BTN.DRINK);
+    else if (wait || !this.handsFree()) this.hold(BTN.DRINK);
     else { this.start('drink', 'recover', ELIXIR.drinkSec); k.host.emit({ type: 'drink', knight: k.id, phase: 'start' }); }
   }
 

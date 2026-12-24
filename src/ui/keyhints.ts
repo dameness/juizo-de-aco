@@ -149,7 +149,7 @@ export function keyRows(c: HintCtx): Row[] {
     else if (me.stamina >= ELIXIR.minStamina && me.hp >= ELIXIR.minHp) add('H', `elixir (${nx}): fôlego e vida cheios`, false);
     else add('H', `beber o elixir: fôlego e vigor (${nx})`, free, (me.stamina < 30 || me.hp < 50) && !near);
   };
-  // sangrando forte a linha fica acesa sempre (B no meio de um golpe é guardado); de perto, manda se afastar
+  // sangrando forte a linha fica acesa sempre (B no meio de um golpe ou da rolagem é guardado); de perto, manda se afastar
   const bRow = () => add('B', n > 0 ? (bleeding ? (fd < BLEED_NEAR ? `afaste-se e enfaixe (${n})` : `enfaixar: estanca o sangue (${n})`) : `bandagem (${n}): use sangrando`) : 'sem bandagens',
     n > 0 && bleeding && (free || me.bleed > 1), me.bleed > 1);
 
@@ -173,7 +173,8 @@ export function keyRows(c: HintCtx): Row[] {
     add('Shift', r.stamina <= 4 ? 'cavalo sem fôlego' : r.stamina < 20 ? 'galopar (cavalo cansando)' : 'galopar (atropela)', r.stamina > 4, r.gallop && fd < 12);
     // de cara com o outro montado as cabeças dos cavalos ficam no meio: ninguém se alcança, recue e passe ao lado
     add('S', 'recuar o cavalo', true, r.slow && fd < 3.5);
-    add('E', r.slow ? 'desmontar' : 'desmontar (pare antes)', r.slow);
+    // sangrando forte, só a pé se enfaixa: a linha acende
+    add('E', r.slow ? 'desmontar' : 'desmontar (pare antes)', r.slow, me.bleed > 1 && n > 0);
     add('Tab', ranged ? bowTab : c.locked ? 'soltar a trava' : fd < MOUNT_TAB_RANGE ? 'travar no alvo' : 'virar para trás');
     return rows;
   }

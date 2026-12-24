@@ -98,18 +98,18 @@ export const BLEED_WARN = 0.5, BLEED_HEAVY = 2;
  * Aviso de sangramento no meio da tela (`[B]` vira a tecla desenhada); null = nada (pouca sangria, ou sem bandagem:
  * o canto já diz). `foeDist` = inimigo vivo mais perto, m (Infinity se nenhum).
  */
-export function bleedWarning(bleed: number, bandages: number, foeDist: number): { text: string; heavy: boolean } | null {
+export function bleedWarning(bleed: number, bandages: number, foeDist: number, mounted = false): { text: string; heavy: boolean } | null {
   if (bleed < BLEED_WARN || bandages <= 0) return null;
   const heavy = bleed >= BLEED_HEAVY;
-  const what = foeDist < BLEED_NEAR ? `Afaste-se e aperte [B] (${bandages})` : `[B] enfaixa (${bandages})`;
+  const what = mounted ? `Pare e desmonte [E] para enfaixar (${bandages})` : foeDist < BLEED_NEAR ? `Afaste-se e aperte [B] (${bandages})` : `[B] enfaixa (${bandages})`;
   return { text: `${heavy ? 'Sangrando muito' : 'Sangrando'}! ${what}`, heavy };
 }
 
 /** Linha da tela de morte para quem morreu com bandagem sobrando depois de sangrar bastante; '' se não é o caso. */
-export function deathReminder(bandages: number, bled: number): string {
+export function deathReminder(bandages: number, bled: number, mounted = false): string {
   if (bandages <= 0 || Math.round(bled) < 15) return '';
   const left = bandages > 1 ? `Sobraram ${bandages} bandagens` : 'Sobrou 1 bandagem';
-  return `${left}. Sangrando, afaste-se e aperte B: em ${String(BANDAGE.dur).replace('.', ',')} s o sangue para.`;
+  return `${left}. Sangrando, ${mounted ? 'desmonte' : 'afaste-se'} e aperte B: em ${String(BANDAGE.dur).replace('.', ',')} s o sangue para.`;
 }
 
 /** Formas da silhueta (vista de frente; a direita do cavaleiro fica à esquerda de quem olha). viewBox 0 0 100 212. */
@@ -358,6 +358,8 @@ export class Hud {
   private careOn = false;
   /** do jogador, para a tela de fim: bandagens enquanto vivo e se morreu */
   private bandsLeft = 0;
+  /** estava a cavalo da última vez que foi visto vivo */
+  private rode = false;
   private died = false;
   /**
    * Cuidados do jogador, na parte de baixo do meio: o aviso de sangramento e a barra da bandagem ou do elixir.
@@ -366,7 +368,7 @@ export class Hud {
    */
   care(p: Knight | null, show: boolean, warn: boolean) {
     this.died = !!p?.dead;
-    if (p && !p.dead) this.bandsLeft = p.eq.bandages;
+    if (p && !p.dead) { this.bandsLeft = p.eq.bandages; this.rode = p.mount >= 0; }
     const me = show && p && !p.dead ? p : null;
     const act = me?.combat.act;
     const busy = act === 'bandage' || act === 'drink';
@@ -377,10 +379,11 @@ export class Hud {
       setW(bar.querySelector('i') as HTMLElement, clamp(me!.combat.t / me!.combat.dur, 0, 1) * 100);
     }
     let w: ReturnType<typeof bleedWarning> = null;
-    if (me && warn && !busy) {
+    // agarrado ou no chão o B não sai: ali o que vale é se soltar e levantar
+    if (me && warn && !busy && act !== 'held' && me.state !== 'down' && me.state !== 'crawl') {
       let near = Infinity;
       for (const o of me.host.knights) if (o !== me && !o.dead && !me.isAlly(o)) near = Math.min(near, me.distanceTo(o));
-      w = bleedWarning(me.bleed, me.eq.bandages, near);
+      w = bleedWarning(me.bleed, me.eq.bandages, near, me.mount >= 0);
     }
     this.careOn = busy || !!w;
     const key = w ? `${w.text}|${w.heavy}` : '';
@@ -389,7 +392,7 @@ export class Hud {
     const el = this.els['bleed-mid'];
     el.classList.toggle('hidden', !w);
     el.classList.toggle('heavy', !!w?.heavy);
-    if (w) el.innerHTML = w.text.replace('[B]', keyHtml('B'));
+    if (w) el.innerHTML = w.text.replace(/\[(\w)\]/, (_, key: string) => keyHtml(key));
   }
 
   /** Marcador do alvo travado (coordenadas de tela) ou null. */
@@ -698,6 +701,7 @@ export class Hud {
         else if (e.phase === 'done') this.toast('Ferida enfaixada');
         else if (e.phase === 'cut') { if (!me?.dead) this.toast('Interrompido: afaste-se e aperte B de novo', 2.4); }
         else if (e.phase === 'clean') this.toast('Sem ferida aberta', 1.2);
+        else if (e.phase === 'mounted') this.toast('Desmonte para enfaixar', 1.6);
         else this.toast('Sem bandagens', 1.2);
       }
       else if (e.type === 'drink' && e.knight === player) {
@@ -732,7 +736,7 @@ export class Hud {
     const grid = e.querySelector('.end-stats') as HTMLElement;
     grid.style.setProperty('--cols', String(statCols(grid.children.length)));
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
-    const tip = this.died && s ? deathReminder(this.bandsLeft, s.bled) : '';
+    const tip = this.died && s ? deathReminder(this.bandsLeft, s.bled, this.rode) : '';
     this.els['end-tip'].textContent = tip;
     this.els['end-tip'].classList.toggle('hidden', !tip);
     e.classList.remove('hidden');

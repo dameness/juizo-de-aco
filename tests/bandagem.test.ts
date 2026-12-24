@@ -9,9 +9,9 @@ import { bleedWarning, deathReminder } from '../src/ui/hud.ts';
 import { keyRows, type HintCtx } from '../src/ui/keyhints.ts';
 import type { SimEvent } from '../src/sim/events.ts';
 
-async function pair(dist = 30) {
+async function pair(dist = 30, lo = 'duelist') {
   const sim = await Sim.create({ seed: 4, mode: 'sandbox', world: flatWorld() });
-  const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, 'duelist', 'A');
+  const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, lo, 'A');
   const b = sim.addKnight({ x: 0, y: 0, z: dist }, Math.PI, 'duelist', 'B');
   const ia = neutralInput(0), ib = neutralInput(Math.PI);
   const bandages: string[] = [], drinks: string[] = [];
@@ -120,6 +120,70 @@ describe('B e H no meio de um golpe', () => {
     }
   });
 
+  it('rolando ou atordoado, B espera o corpo responder; caído, não', async () => {
+    const roll = await pair();
+    roll.a.eq.bandages = 2; roll.a.bleed = 1;
+    roll.press(BTN.ROLL); roll.step(6);
+    expect(roll.a.state).toBe('roll');
+    roll.press(BTN.BANDAGE);
+    expect(roll.a.combat.act).toBe('none');
+    for (let i = 0; i < 90 && roll.a.state === 'roll'; i++) roll.step();
+    roll.step(2);
+    expect(roll.bandages).toEqual(['start']);
+    roll.sim.dispose();
+
+    const stun = await pair();
+    stun.a.eq.bandages = 2; stun.a.bleed = 1;
+    stun.a.stun = 0.5;
+    stun.press(BTN.BANDAGE);
+    expect(stun.bandages).toEqual([]);
+    stun.step(sec(0.5) + 2);
+    expect(stun.bandages).toEqual(['start']);
+    stun.sim.dispose();
+
+    const down = await pair();
+    down.a.eq.bandages = 2; down.a.bleed = 1;
+    down.a.fall(); down.step(2);
+    expect(down.a.state).toBe('down');
+    down.press(BTN.BANDAGE);
+    expect(down.a.combat.req).toBe(0);
+    down.sim.dispose();
+  });
+
+  it('mirando ou recarregando, larga e começa na hora, sem gastar flecha nem virote', async () => {
+    for (const [lo, loaded, act] of [['archer', false, 'draw'], ['crossbowman', true, 'draw'], ['crossbowman', false, 'reload']] as const) {
+      const g = await pair(30, lo);
+      const e = g.a.eq, name = `${lo} ${act}`;
+      e.bandages = 2; g.a.bleed = 1;
+      if (lo === 'crossbowman') e.weapon!.loaded = loaded;
+      const ammo = [e.arrows, e.bolts];
+      // com o botão do tiro ainda apertado
+      for (let i = 0; i < 20; i++) { g.ia.buttons = BTN.ATTACK; g.step(); }
+      expect(g.a.combat.act, name).toBe(act);
+      for (let i = 0; i < 3; i++) { g.ia.buttons = BTN.ATTACK | BTN.BANDAGE; g.step(); }
+      expect(g.a.combat.act, name).toBe('bandage');
+      g.step(sec(BANDAGE.dur) + 2);
+      expect(g.bandages, name).toEqual(['start', 'done']);
+      expect([e.arrows, e.bolts], name).toEqual(ammo);
+      g.sim.dispose();
+    }
+  });
+
+  it('a cavalo não enfaixa e diz por quê', async () => {
+    const g = await pair();
+    g.a.eq.bandages = 2; g.a.bleed = 1;
+    const h = g.sim.addHorse({ x: 1.2, y: 0, z: 0 }, 0);
+    g.sim.mountHorse(g.a, h);
+    g.step(5);
+    expect(g.a.mount).toBeGreaterThanOrEqual(0);
+    g.press(BTN.BANDAGE);
+    expect(g.bandages).toEqual(['mounted']);
+    g.step(sec(REQUEST_SEC));
+    expect(g.a.combat.act).toBe('none');
+    expect(g.a.eq.bandages).toBe(2);
+    g.sim.dispose();
+  });
+
   it('o pedido vence depois de REQUEST_SEC', async () => {
     const g = await pair();
     g.a.eq.bandages = 2; g.a.bleed = 1;
@@ -142,11 +206,13 @@ describe('o que a tela diz', () => {
     expect(bleedWarning(1, 2, 4.1)!.text).toBe('Sangrando! [B] enfaixa (2)');
     expect(bleedWarning(2, 1, 10)).toEqual({ text: 'Sangrando muito! [B] enfaixa (1)', heavy: true });
     expect(bleedWarning(2.5, 1, 1)!.text).toBe('Sangrando muito! Afaste-se e aperte [B] (1)');
+    expect(bleedWarning(1, 2, 3, true)!.text).toBe('Sangrando! Pare e desmonte [E] para enfaixar (2)');
   });
 
   it('tela de fim: só para quem sobrou bandagem e sangrou bastante', () => {
     expect(deathReminder(2, 28)).toBe('Sobraram 2 bandagens. Sangrando, afaste-se e aperte B: em 2,4 s o sangue para.');
     expect(deathReminder(1, 15)).toMatch(/^Sobrou 1 bandagem\./);
+    expect(deathReminder(2, 28, true)).toBe('Sobraram 2 bandagens. Sangrando, desmonte e aperte B: em 2,4 s o sangue para.');
     expect(deathReminder(0, 40)).toBe('');
     expect(deathReminder(2, 14)).toBe('');
   });

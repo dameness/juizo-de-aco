@@ -457,7 +457,7 @@ async function boot() {
       if (match.sim.br) { brhud.setWorld(w); brOverAt = -1; brWatching = false; brFinal = false; }
       teamHud.show(match.cfg.mode === 'team');
       cine.active = false; slowT = 0; slowScale = 1; redFlash = 0; punch = 0; glow = 0; endAt = -1; cineEndT = -1; restartAt = -1;
-      fxFrozen = false; bolts.length = 0; bowTrack = -1; turnLeft = 0; softId = -1; tiltHits = tiltGallop = 0;
+      fxFrozen = false; bolts.length = 0; bowTrack = -1; wasLocked = false; turnLeft = 0; softId = -1; tiltHits = tiltGallop = 0;
       window.__juizo.sim = match.sim;
       window.__juizo.match = match;
       const p = match.player;
@@ -901,7 +901,7 @@ async function boot() {
     if (p && (scene === 'duel' || scene === 'sandbox' || scene === 'br' || scene === 'lesson' || scene === 'team') && !m.autopiloted && !p.dead) {
       // arco na mão: sem a trava do corpo a corpo (a mira é sempre o centro da tela). Tab segue o alvo: a câmera acompanha
       // o inimigo do centro da tela e o mouse continua mexendo a mira em volta dele (queda, adiantar); sem ninguém, vira para trás
-      if (p.combat.ranged && m.lockTarget >= 0) { m.lockTarget = -1; input.pitch = (0.1 - tp.pitch) * 1.25; }
+      if (p.combat.ranged && m.lockTarget >= 0) m.lockTarget = -1;
       if (!p.combat.ranged || (bowTrack >= 0 && (m.sim.knights[bowTrack].dead || m.sim.knights[bowTrack].distanceTo(p) > BOW_TRACK_MAX))) bowTrack = -1;
       if (input.lockToggle && p.combat.ranged) {
         input.lockToggle = false;
@@ -990,6 +990,8 @@ async function boot() {
   let turnLeft = 0, runFov = 0, softId = -1, lootSeen = false;
   /** arco: alvo seguido pelo Tab (-1 = nenhum) e o desvio da mira em volta dele que o mouse escolhe */
   let bowTrack = -1;
+  /** o último quadro da câmera tinha alvo travado */
+  let wasLocked = false;
   const bowSt: BowTrack = { offYaw: 0, offPitch: 0, setYaw: 0, setPitch: 0 };
   const BOW_TRACK_MAX = BOW_TAB_RANGE;
   /** liça a cavalo (treino): acertos no boneco e quantos a galope (painel de orientação) */
@@ -1379,6 +1381,9 @@ async function boot() {
       if (pel) focus.set(pel.x, downed ? pel.y + 0.5 : py + 1.45, pel.z);
       let lp: THREE.Vector3 | null = null;
       if (m.lockTarget >= 0) { const c = views.kv.bonePos(m.lockTarget, B.Chest); if (c) lp = lockPos.copy(c); }
+      // destravou (Tab, o alvo morreu, arco na mão): a mira livre parte de onde a câmera está, sem salto
+      if (wasLocked && !lp) input.pitch = (0.1 - tp.pitch) / 0.8;
+      wasLocked = !!lp;
       if (turnLeft > 0) {
         // Tab sem inimigo: meia-volta rápida da câmera (e do corpo, que segue a mira); travou em alguém, para
         if (lp) turnLeft = 0;

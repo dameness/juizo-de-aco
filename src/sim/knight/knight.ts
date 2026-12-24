@@ -457,10 +457,11 @@ export class Knight {
   // ---------------- passo ----------------
   /** Antes do passo físico. */
   preStep(input: InputFrame) {
-    // montado: sem rolar, chutar, agarrar, enfaixar ou beber (o Espaço é do cavalo)
+    // montado: sem rolar, chutar, agarrar ou beber (o Espaço é do cavalo); o B passa, só para o combate avisar que na
+    // sela não se enfaixa
     if (this.mount >= 0) {
       Object.assign(this.mountIn, input);
-      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.BANDAGE | BTN.DRINK);
+      this.mountIn.buttons = input.buttons & ~(BTN.ROLL | BTN.KICK | BTN.GRAB | BTN.DRINK);
       input = this.mountIn;
     }
     this.input = input;
