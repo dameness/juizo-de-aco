@@ -801,3 +801,34 @@ e motivos em DECISOES "Jogador novo".
 - **Achados juntos:** botões de gráficos da pausa sem estilo (o escolhido ilegível); `scene=team&allbots` quebrava a tela de
   fim (sem jogador).
 - Visto e não é defeito: o corte da esquerda contra quem segura a arma daquele lado bate na arma (faísca), não no corpo.
+- **Escudeiro, iniciante roteirizado** (13 classes × 8 seeds = 104 lutas por linha, antes → depois):
+
+  | perfil | perde | morre antes de 20 s | mediana até morrer |
+  |---|---|---|---|
+  | só aperta botões | 68% → 47% | 48% → 18% | 16 s → 24 s |
+  | também guarda | 38% → 22% | 24% → 6% | 17 s → 35 s |
+
+  Cavaleiro: 40 duelos idênticos aos de antes. BR (sorteia alguns bots Escudeiro), 8 seeds: fim em 8,4 min antes e depois.
+  Descartado: `pace` 2,8, `error` 0,85/0,95 e golpe 0,75 (não mudam o "também guarda"); menos estocada em fresta (piora: o bot
+  troca pelo mordschlag). Escudeiro × Escudeiro ficou longo (média ~73 s; 4 de 100 não acabam em 180 s).
+- **Shaders recompilados por troca** (WebGL2 por software; antes, na 2ª volta ou na 1ª onde há *; depois, da 2ª em diante):
+
+  | troca | Mínimo | Baixo |
+  |---|---|---|
+  | menu ↔ lição | 17 → 0 | 17 → 0 |
+  | menu → duelo · revanche | 20 → 0 | 23 → 0 ou 1 |
+  | menu → times | 28 → 0 ou 1 | 38* → 0 |
+  | menu → BR | 35* → 0 ou 1 | 79* → 0 a 2 |
+  | duelo, times ou BR → menu | 17 → 0 | 17 → 0 |
+
+  Total vivo estável (Mínimo 86, Baixo 190). Vazava uma geometria vazia por partida no vale; o primeiro escudo que aparecia
+  compilava no meio da luta.
+- **Revisão independente** achou o pulo da câmera ao destravar, o B perdido em recarga, mira, rolagem e atordoamento, o aviso
+  de bandagem a cavalo e o dano do virote na placa sem a perfuração dele (ficha: 21 → 48).
+- **Tela branca no BR** (prints `br-muralha` e `br-fogo-perto`, desde a tela de carregamento): tempo de quadro negativo.
+- **Conferir no PC:** a mira travada (clicar parado acerta o peito) e o ritmo do Escudeiro; tamanho da seta do corte e do
+  "Aparar"; voltar do treino ao menu e a revanche, com e sem `?manter=0` (a tela de carregamento deve sumir ou só piscar);
+  em WebGPU, `?backend=webgpu&manter=1`: menu, duelo, menu, BR com o console aberto. Se estiver bom, ligar por padrão em
+  `Gfx.init`. O painel de teclas curto vale para quem não concluiu as 11 lições (Opções → Completo volta ao de antes).
+- **Sobrou:** escolhidos à mão, besteiro e arqueiro ainda são duros no Escudeiro para quem só aperta botões (morre antes de
+  20 s em 75% e 50%, 16 lutas cada); layout para celular ficou de fora.

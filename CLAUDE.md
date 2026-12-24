@@ -14,10 +14,11 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 - `npm run shots` (prints em `shots/`, Baixo e Ultra; `CHROME=<binário>` usa outro Chromium, ex.: o do @sparticuz na nuvem) · `npm run bench` (ms/quadro em `bench/`; `-- --headed` no PC com GPU)
 - `node scripts/prof-entrada.ts [--modes=duelo,br] [--presets=minimo,baixo] [--dist=<pasta do vite build>]` (travadas do clique no menu até jogar, por modo e preset; separa as atrás da tela de carregamento das visíveis)
 - `npm run server` (online: salas + jogo compilado na porta 8787; `npm run build` antes)
-- Jogador novo: `node scripts/novato.ts [--diff=escudeiro] [--byfoe]` (quanto um iniciante roteirizado apanha; calibrar dificuldade) · `node scripts/playtest.ts licao|bandagem|morte|menu|aparo|pausa [LxA]` (o que ele vê, com prints em `shots/tmp/`) · `node scripts/prof-trocas.ts` (shaders recompilados ao trocar de partida)
+- Jogador novo: `node scripts/novato.ts [--diff=escudeiro] [--byfoe]` (quanto um iniciante roteirizado apanha; calibrar dificuldade) · `node scripts/playtest.ts licao|bandagem|morte|menu|aparo|pausa [LxA]` (o que ele vê, com prints em `shots/tmp/`) · `node scripts/prof-trocas.ts [--preset=minimo] [--modos=licao,duelo,times,br] [--max=2]` (shaders recompilados ao trocar de partida; da 2ª volta em diante tem de dar ~0)
 - `node scripts/video.ts <nome> "<query>" [s]` (clipe + quadros em `videos/`) · `npm run assets` · `npm run assets:fetch` · `npm run icones` (refaz o atlas de ícones do inventário em `public/icons/` depois de mudar modelo de arma/armadura)
 - Parâmetros de URL: `scene=sandbox|duel|br|bench|menu|vale`, `map=valley|courtyard`, `wx=0..1` (clima), `preset=baixo|medio|alto|ultra`, `backend=webgl2|webgpu`,
-  `seed=N`, `stats` (abre o F3), `shot=<cena>`, `allbots`/`zs=0.2` (BR só de bots / zona mais rápida), `off=bloom,lut,...` (desliga nós de pós para depurar).
+  `seed=N`, `stats` (abre o F3), `shot=<cena>`, `allbots`/`zs=0.2` (BR só de bots / zona mais rápida), `off=bloom,lut,...` (desliga nós de pós para depurar),
+  `manter=0|1` (guardar os shaders entre partidas: padrão ligado no WebGL2 e desligado no WebGPU).
 
 ## Arquitetura (regras)
 - `src/sim/`: simulação pura a 60 Hz, sem three.js/DOM/`Math.random` (teste garante). Roda em Node e no browser.

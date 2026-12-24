@@ -102,7 +102,8 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 ## F4 Duelo 1x1
 - **IA de duelo lê o estado da sim com atraso**, não o futuro: um anel de "fotos" do adversário com a reação da
   dificuldade (Escudeiro 0,42 s, Cavaleiro 0,28, Campeão 0,19, Carrasco 0,13). Erro de mira, de altura e de tempo
-  escala com a dificuldade (0,6 / 0,34 / 0,16 / 0,06). Mesmo `InputFrame` do jogador: o bot não tem atalhos.
+  escala com a dificuldade (0,6 / 0,34 / 0,16 / 0,06). Mesmo `InputFrame` do jogador: o bot não tem atalhos. O Escudeiro
+  também golpeia mais devagar e pune menos (ver "Jogador novo").
 - **Escolha do golpe pelo valor esperado**: para cada técnica (cortes alto/médio/baixo/vertical, estocada no visor,
   rosto, garganta, peito, virilha, mordschlag, chute) estima o dano atravessando as camadas de armadura da região
   e as frestas, e pesa pela guarda que ele vê. Contra placa completa estoca nas frestas; contra gibão corta.
@@ -626,6 +627,17 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Tela de carregamento em DOM, com etapas reais.** O progresso é a soma dos pesos das etapas já feitas mais a fração da atual (shaders = compilados/total); os pesos seguem o tempo medido. Nada de barra falsa: a etapa "placa de vídeo" não tem fração e fica parada com o brilho correndo (animação por transform, que continua mesmo com o JS ocupado).
 - **Soltar o jogo só com a GPU ociosa.** O driver compila no primeiro desenho; esperar `gpuIdle()` troca "jogo travado nos primeiros segundos" por "mais um pedaço da barra". No SwiftShader o tempo total de entrada fica parecido ou até maior (o `compileAsync` cede a um rAF lento); o ganho é a página nunca congelada à vista. No PC o rAF é de ~16 ms e o `compileAsync` paraleliza onde há KHR_parallel_shader_compile: conferir lá.
 - **Jolt em pacote dinâmico, o resto não.** O WASM é ~56% do código; o resto dos modos junto não chega a 100 KB, então não se dividiu por modo (mexeria no `main.ts`, que outras frentes editam, sem ganho).
+- **Shaders ficam entre partidas; materiais, geometrias e texturas não** (24/12). Trocar de partida solta tudo o que é dela,
+  menos os programas de shader já compilados: são poucos, iguais de uma partida para outra e caros de refazer (~20 por troca,
+  até ao voltar do treino ao menu). `src/render/shaderkeep.ts` põe um "usuário" a mais na conta de uso do three; é o único
+  lugar que mexe em campo interno dele, confere a forma antes e, se uma versão nova mudar, volta a recompilar. Em vez de
+  guardar os materiais: isso exigiria mudar o descarte de cada vista, e segurar o programa não prende textura nem geometria.
+  Trocar de preset solta todos; no máximo 256 parados. No WebGPU fica desligado até ser conferido num PC com GPU
+  (`?manter=1` liga lá; `?manter=0` desliga em qualquer um, para comparar).
+- **Tela de carregamento só se demorar:** modo que já compilou tudo neste preset a mostra depois de 450 ms, em qualquer troca;
+  a primeira vez de cada modo mostra na hora.
+- **Tempo entre quadros nunca é negativo** (`core/loop.ts`, 24/12): depois de uma carga longa o primeiro quadro pode vir
+  marcado com hora anterior à do `start`; o clarão do aparo crescia em vez de apagar (tela branca) e a sim devia passos.
 - **Regra do projeto mantida:** `src/sim` continua sem three/DOM; o único toque nele é o `import()` do Jolt em `physics/jolt.ts` (resultado idêntico no Node e nos testes).
 
 ## Ritmo do BR (playtest de jogador novo)
@@ -682,8 +694,8 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Câmera do ombro:** o teste de "dentro da copa" usa o raio da copa nova (`canopyRadius`).
 - Prints: `arvore-abeto`, `arvore-pinheiro`, `arvore-morta`, `floresta-longe`. Os do vale (`vale`, `floresta`,
   `arvore-*`) levam `fixo`: no SwiftShader o vigia de desempenho baixava o preset no meio e o print saía com a tela
-  de carregamento (acontecia também com o código antigo). Não vale para todo `shot`: `br-muralha` com gráficos fixos
-  sai branco no SwiftShader (com o código antigo também), e sem `fixo` sai a tela de carregamento; ficou como estava.
+  de carregamento (acontecia também com o código antigo). O `br-muralha` branco era outra coisa: tempo de quadro negativo
+  (24/12, ver "Carregamento").
 
 
 ## Arremesso de lança e golpe de escudo (22/12/2026)
@@ -700,7 +712,8 @@ Um playtest de fora (janela de ~500×684, toques curtos de tecla) travou na liç
 14 s) e morreu com as 2 bandagens na bolsa. Regra geral do que mudou: o jogo diz na hora e com todas as letras o que fazer.
 - **Mira travada no peito:** com Tab e o mouse parado, a altura do golpe saía da inclinação da câmera, que olha de cima
   (desde 19/12): todo corte ia para as pernas ou passava no vazio. Agora sai da reta entre o meu peito e o do alvo mais o
-  ajuste do mouse; no plano é o corte do meio em qualquer classe e distância, e a cavalo ou na ladeira acompanha.
+  ajuste do mouse; no plano é o corte do meio em qualquer classe e distância, e a cavalo ou na ladeira acompanha. Ao
+  destravar, a mira livre parte de onde a câmera está (sem isso ela pulava ~9°).
 - **Seta do lado do corte:** uma marca de um lado da mira mostra de onde o golpe vem: dourada quando A/D (ou a postura)
   escolheu, fraca quando vai só alternar. Usa a mesma função da sim (`nextCut`), então nunca mente. Some quando o clique
   não é corte, agarrado, montado, na pausa, no replay e com "Aviso de golpe: Desligado".
@@ -709,8 +722,15 @@ Um playtest de fora (janela de ~500×684, toques curtos de tecla) travou na liç
   explica por quê: de longe, baixo demais ou sem travar (também em Resposta, Fresta e Mordschlag).
 - **Bandagem:** o aviso vai no meio da tela (sangramento ≥ 0,5 e com bandagem; "muito" a partir de 2; "afaste-se" com
   inimigo a menos de 4 m), com barra enquanto enfaixa ou bebe, e a tela de morte lembra quem morreu com bandagem sobrando
-  e 15 ou mais de vida perdida sangrando. B ou H no meio de um golpe fica guardado 1,2 s em vez de ser ignorado; atacar,
-  guardar, rolar, chutar, agarrar, usar o T ou levar mais de 2 de dano desiste. Vale o último comando; B e H juntos, o B.
+  e 15 ou mais de vida perdida sangrando. Com o aviso aceso o B nunca se perde calado: no meio de um golpe, rolando,
+  atordoado ou levantando, B e H ficam guardados (1,2 s depois que o corpo responde); mirando ou recarregando, largam isso e
+  começam na hora; a cavalo, o jogo manda desmontar. Atacar, guardar, rolar, chutar, agarrar, usar o T, cair ou levar mais de
+  2 de dano desiste. Vale o último comando; B e H juntos, o B.
+- **Escudeiro: golpe mais lento e menos castigo.** Só nele o bot golpeia a 0,8 da velocidade (a pé) e pune metade das
+  aberturas; a tabela de dano não muda. Tempo para ver e aparar ensina mais do que dano menor, mas só o golpe lento não
+  bastou para quem anda, clica e guarda: o bot emendava um golpe em cada erro, fora do ritmo dele, e por isso `pace` e
+  `error` não mudavam nada. O fator sai da cfg da partida (`Match.spawn`), nunca do bot, senão o online divergiria. A cavalo
+  não vale: os golpes caíam de 1,7 para 1,0 por luta. "Qualquer um" no Escudeiro não sorteia arqueiro nem besteiro.
 - **Começo:** sem lição concluída e com menos de 3 duelos, o Treino ganha o selo "Comece aqui" e o Duelo uma linha com a
   lição 1. A dificuldade fica no pé fixo do Duelo e de Times, junto do botão: no meio das cartas ninguém a via.
 - **Ficha da classe com números, tirados dos dados** (`src/ui/classsheet.ts`). Proteção: fração do dano que a armadura

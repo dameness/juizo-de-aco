@@ -22,6 +22,9 @@ Ponto de partida de uma sessão nova. Leia inteiro antes de mexer em código.
   em `docs/DIARIO.md`. Falta só tirar os prints `agarrao` e `derrubada` e conferir no browser (`npm run shots -- agarrao`
   no PC): a sessão que fechou o agarrão não tinha Chromium na nuvem.
 - **Treino guiado: pronto** (11 lições, `src/game/lessons.ts`; DECISOES "Treino guiado"). Print `treino` para o PC.
+- **Jogador novo: pronto** (24/12/2026; DECISOES "Jogador novo", DIARIO "Playtest de jogador novo"): seta do corte, avisos de
+  bandagem, Escudeiro mais lento, menu e ficha das classes, painel de teclas curto, shaders guardados entre partidas. O que
+  conferir no PC está no fim da seção do DIARIO.
 - **Replay da morte: pronto** (`src/render/replay.ts`; DECISOES "Replay da morte"). Conferir no browser do PC.
 - **Torneio: pronto** (7 campeões em `data/tourney.json`; DECISOES "Torneio"). Print `torneio` para o PC.
 - **Batalha em times: pronta** (4×4 a 8×8 na esplanada do castelo; DECISOES "Batalha em times"). Print `times` para o PC.
@@ -57,4 +60,4 @@ Ponto de partida de uma sessão nova. Leia inteiro antes de mexer em código.
   do passo (por isso `Knight.thrown` guarda o impulso até lá).
 - Render em TSL com MRT: material transparente/efeito usa `mrtNode = effectOutputs()` (`src/render/gfx.ts`).
 - Na nuvem: WebGL2/SwiftShader. `npm run shots -- <nome> --presets=baixo` roda um print só; olhe as imagens.
-- `npm test` leva ~35 s; `npm run duelos -- --n=100` ~25 s.
+- `npm test` leva ~3 min na nuvem; `npm run duelos -- --n=100` ~25 s.
