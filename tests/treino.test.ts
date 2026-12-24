@@ -114,7 +114,7 @@ describe('treino guiado', () => {
     const clicker: Student = (me2, foe2, t, out, mm) => { walker(true)(me2, foe2, t, out, mm); out.moveX = 0; };
     for (let i = 0; i < 60 * 20; i++) { clicker(me, foe, m.simT, frame, mem); m.step({ ...frame }); m.pending.length = 0; }
     expect(run.count).toBe(3);
-    expect(run.tip ?? '').toMatch(/A ou D/);
+    expect(run.tip ?? '').toMatch(/Segure [AD] enquanto clica/);
     const tab = walker(true);
     for (let i = 0; i < 60 * 20 && !run.done; i++) { tab(me, foe, m.simT, frame, mem); m.step({ ...frame }); m.pending.length = 0; }
     expect(run.done).toBe(true);

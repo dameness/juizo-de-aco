@@ -37,7 +37,7 @@ import { StatsOverlay } from './ui/stats.ts';
 import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
 import { loadJolt } from './sim/physics/jolt.ts';
-import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
+import { Hud, threatLead, staminaRefused, cutMark } from './ui/hud.ts';
 import { LoadingScreen, nextPaint, type LoadStep } from './ui/loading.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
@@ -1583,6 +1583,9 @@ async function boot() {
       hud.threat(tv, menu.settings.warn);
       const dirOn = input.picking() && !!p && !p.dead && p.state === 'stand' && !cine.active && !hud.endVisible && !brhud.resultVisible;
       hud.stance(dirOn ? input.stance : null, tv, shown ? lx : undefined, shown ? ly : undefined);
+      // seta do lado do corte (com a guarda direcional travada, as cunhas acima já mostram)
+      const cutOn = hudOk && !dirOn && !paused && !replay && !m.result && menu.settings.warn !== 'off';
+      hud.cutSide(cutOn ? cutMark(p!, m.inputs[p!.id]) : null, !xhair);
     }
     if (brhud.visible && sim.br) {
       brHintT -= dt;

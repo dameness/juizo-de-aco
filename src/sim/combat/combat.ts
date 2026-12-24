@@ -167,6 +167,26 @@ export const bowPitch = (input: InputFrame) => clamp(input.pitch, -1.1, 1.2);
 const ACT_IDX: Record<ActKind, number> = { none: 0, cut: 1, thrust: 2, mord: 3, kick: 4, recoil: 5, parried: 6, exec: 7, bandage: 8, loot: 9, grab: 10, hold: 11, held: 12, draw: 13, reload: 14, wave: 15, drink: 16, toss: 17, bash: 18 };
 const CUT_IDX: Record<CutDir, number> = { hr: 0, hl: 1, mr: 2, ml: 3, lr: 4, ll: 5, v: 6 };
 
+/** O próximo corte: o lado de quem ataca (+1 = o golpe vem da esquerda dele, -1 = da direita), a direção (`v`:
+ *  vertical, por cima) e se o lado foi escolhido (A/D ou a postura da guarda direcional) ou se só alternou. */
+export interface NextCut { side: -1 | 1; cut: CutDir; chosen: boolean }
+
+/**
+ * O corte que sai se começar agora, com esta entrada. É a regra de `startCut`, e o HUD (a seta do lado) usa a mesma.
+ * `c`: o combate de quem golpeia; `head`: a cabeça da arma na mão (machado e maça têm golpe final por cima).
+ */
+export function nextCut(c: { readonly side: -1 | 1; readonly chain: number; readonly act: ActKind }, head: string | undefined, input: { readonly buttons: number; readonly moveX: number; readonly pitch: number }): NextCut {
+  const st = stanceOf(input.buttons);
+  // guarda direcional: o corte sai do lado da postura (alto = vertical); senão A/D escolhe o lado, ou alterna
+  const key: -1 | 0 | 1 = st === 1 ? 1 : st === 3 ? -1 : input.moveX > 0.3 ? -1 : input.moveX < -0.3 ? 1 : 0;
+  const side: -1 | 1 = key || (c.side === 1 ? -1 : 1);
+  // machado: o 3º golpe da sequência desce de cima, mais pesado; maça: um sim, um não
+  const chain = c.act === 'cut' || c.act === 'thrust' || c.act === 'mord' ? c.chain + 1 : 0;
+  const fin = head === 'axe' ? chain % 3 === 2 : head === 'mace' ? chain % 2 === 1 : false;
+  const cut: CutDir = fin || st === 2 ? 'v' : pickCut(st ? Math.min(input.pitch, 0.5) : input.pitch, side);
+  return { side, cut, chosen: key !== 0 || st === 2 };
+}
+
 export class Combat {
   readonly k: Knight;
   act: ActKind = 'none';
@@ -753,22 +773,24 @@ export class Combat {
     this.finisher = 1;
   }
 
+  /** o lado do corte em curso veio de tecla ou postura (o HUD e o treino leem; não muda a sim) */
+  cutChosen = false;
+
   private startCut(input: InputFrame) {
     const k = this.k;
     const wt = WEAPONS[k.eq.weapon!.type];
     const dash = k.anim.sprint && this.act === 'none';
     if (!this.cost(10 * wt.stamina + (dash ? DASH.stamina : 0))) return;
-    const st = this.stance;
-    // guarda direcional: o corte sai do lado da postura (alto = vertical); senão A/D escolhe o lado, ou alterna
-    const side: -1 | 1 = st === 1 ? 1 : st === 3 ? -1 : input.moveX > 0.3 ? -1 : input.moveX < -0.3 ? 1 : (this.side === 1 ? -1 : 1);
-    this.side = side;
-    this.cut = st === 2 ? 'v' : pickCut(st ? Math.min(input.pitch, 0.5) : input.pitch, side);
+    const next = nextCut(this, wt.head, input);
+    this.side = next.side;
+    this.cut = next.cut;
+    this.cutChosen = next.chosen;
     // combo (ou saindo da cambalhota): armado mais curto; contra-golpe logo depois do parry: mais curto ainda
     const combo = this.act !== 'none' || this.rollT > 0;
     this.chainStep(combo);
-    // machado: o 3º golpe da sequência desce de cima, mais pesado; maça: um sim, um não
+    // o golpe final do machado e da maça (nextCut já o pôs por cima) pesa mais
     const fin = wt.head === 'axe' ? this.chain % 3 === 2 : wt.head === 'mace' ? this.chain % 2 === 1 : false;
-    if (fin) { this.cut = 'v'; this.finisher = wt.head === 'axe' ? COMBO_FINISH.axe : COMBO_FINISH.mace; }
+    if (fin) this.finisher = wt.head === 'axe' ? COMBO_FINISH.axe : COMBO_FINISH.mace;
     const rip = this.riposte > 0 && this.act === 'none';
     this.start('cut', 'wind', (rip ? DMG.parry.riposteWind : combo ? 0.22 : dash ? 0.28 : 0.34) / this.speed);
     this.dash = dash;

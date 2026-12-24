@@ -59,9 +59,8 @@ export class LessonHud {
   update(run: LessonRun | null, next: number, dist = -1) {
     if (!run) { this.show(false); return; }
     const d = run.def, i = LESSONS.indexOf(d);
-    const tipOn = run.tip && run.t - run.tipAt < 4.5;
     const showD = !!d.showDist && !run.done && dist >= 0;
-    const key = `${d.id}|${run.count}|${run.done}|${tipOn ? run.tip : ''}|${Math.ceil(next)}|${showD ? Math.round(dist * 10) : ''}`;
+    const key = `${d.id}|${run.count}|${run.goal}|${run.keys}|${run.done}|${run.tip ?? ''}|${Math.ceil(next)}|${showD ? Math.round(dist * 10) : ''}`;
     if (key === this.last) return;
     this.last = key;
     this.el.n.textContent = `Lição ${i + 1} de ${LESSONS.length}`;
@@ -69,7 +68,7 @@ export class LessonHud {
     this.el.goal.textContent = run.goal;
     this.el.keys.textContent = run.keys + (showD ? ` · distância ${dist.toFixed(1).replace('.', ',')} m` : '');
     this.el.pips.innerHTML = Array.from({ length: d.need }, (_, k) => `<i class="${k < run.count ? 'on' : ''}"></i>`).join('') + `<span>${run.count}/${d.need}</span>`;
-    this.el.tip.textContent = tipOn ? run.tip! : '';
+    this.el.tip.textContent = run.tip ?? '';
     this.el.done.textContent = run.done ? (next >= 0 ? `Lição concluída. Próxima em ${Math.max(1, Math.ceil(next))}…` : 'Treino completo. Agora é com você.') : '';
     this.root.classList.toggle('done', run.done);
     this.root.classList.remove('scored');

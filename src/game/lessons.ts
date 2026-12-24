@@ -29,9 +29,9 @@ export interface LessonDef {
   need: number;
   /** mostra a distância até o boneco no painel (lição de alcance curto) */
   showDist?: boolean;
-  /** lição em passos: objetivo e teclas de cada passo (índice = quantos já contaram) */
-  goals?: string[];
-  stepKeys?: string[];
+  /** lição em passos: objetivo e teclas de cada passo (índice = quantos já contaram), fixos ou do andamento */
+  goals?: StepText[];
+  stepKeys?: StepText[];
   /** começa sem a trava do Tab (a lição ensina a travar) */
   unlocked?: boolean;
   /** o boneco fica de mãos vazias (nada no caminho do corte) */
@@ -47,9 +47,13 @@ export interface LessonDef {
   drive(c: LessonCtx, out: InputFrame): void;
   /** este evento conta para o objetivo? */
   counts(e: SimEvent, c: LessonCtx): boolean;
-  /** dica quando algo dá errado (ou null) */
+  /** dica quando algo dá errado (ou null); fica na tela até o próximo lance ou até acertar */
   tip?(e: SimEvent, c: LessonCtx): string | null;
+  /** a dica que está na tela deixou de valer antes disso (a janela fechou, o passo foi feito) */
+  tipStale?(tip: string, c: LessonCtx, age: number): boolean;
 }
+
+export type StepText = string | ((c: LessonCtx) => string);
 
 const PITCHES = [0, 0.4, -0.3, 0.4, 0];
 
@@ -92,6 +96,18 @@ function post(c: LessonCtx, out: InputFrame) {
 
 const myCut = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'cut' && !e.deflected && e.damage > 1;
 
+/** Lado de onde o golpe veio, na tela de quem ataca (+1 esquerda, -1 direita, 0 por cima). */
+const cutFrom = (c: LessonCtx): -1 | 0 | 1 => c.me.combat.cut === 'v' ? 0 : c.me.combat.side;
+const FROM = { [1]: 'da esquerda', [-1]: 'da direita', [0]: 'de cima' } as const;
+/** O lado que falta no passo 4: o contrário do primeiro corte (se ele veio de cima, o da esquerda). */
+const wanted = (c: LessonCtx): -1 | 1 => c.mem.side === 1 ? -1 : 1;
+/** Como escolher o lado que falta: a tecla, ou o puxão do mouse na guarda direcional (a postura manda no lado). */
+const holdFor = (c: LessonCtx) => {
+  const left = wanted(c) > 0;
+  return c.me.combat.stance ? `puxe o mouse para a ${left ? 'esquerda' : 'direita'}` : `segure ${left ? 'A' : 'D'}`;
+};
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
 const hitOnMe = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.victim === c.me.id && !e.deflected && e.damage > 2;
 
 export const LESSONS: LessonDef[] = [
@@ -100,22 +116,27 @@ export const LESSONS: LessonDef[] = [
     goals: [
       'Ande até o boneco: W A S D movem, o mouse vira a câmera.',
       'Aperte Tab para travar a mira nele (Tab de novo solta).',
-      'Corte com o botão esquerdo. Segure A ou D ao clicar: a tecla escolhe de que lado o golpe vem.',
-      'Agora um corte do outro lado: segure a outra tecla (A ou D) e clique.',
+      'Corte com o botão esquerdo. A seta junto da mira mostra de que lado o golpe vem; segure A (esquerda) ou D (direita) para escolher.',
+      (c) => `Esse veio ${FROM[c.mem.side as -1 | 0 | 1]}. Agora um ${FROM[wanted(c)]}: ${holdFor(c)} e clique.`,
     ],
-    stepKeys: ['W A S D, mouse', 'Tab', 'Botão esquerdo (+ A ou D)', 'Botão esquerdo (+ a outra tecla)'],
+    stepKeys: ['W A S D, mouse', 'Tab', 'Botão esquerdo (+ A ou D)', (c) => `${holdFor(c)} + botão esquerdo`],
     unlocked: true, foeUnarmed: true, loadout: 'duelist', foe: 'gambeson', dist: 7, drive: post,
     check: (c) => c.step === 0 ? c.me.distanceTo(c.foe) < 2.6 : c.step === 1 ? c.input?.lockTarget === c.foe.id : false,
     counts: (e, c) => {
       if (c.step < 2 || !myCut(e, c)) return false;
-      const side = c.me.combat.side;
-      if (c.step === 2) { c.mem.side = side; return true; }
+      if (c.step === 2) { c.mem.side = cutFrom(c); return true; }
       // o lado tem de vir da tecla (ou da postura da guarda direcional): sem ela os cortes só alternam sozinhos
-      return side !== c.mem.side && c.mem.keyed === 1;
+      return cutFrom(c) === wanted(c) && c.me.combat.cutChosen;
     },
-    tip: (e, c) => c.step === 3 && myCut(e, c) ? (c.me.combat.side !== c.mem.side ? 'Esse trocou de lado sozinho (sem tecla os cortes alternam). Segure A ou D enquanto clica.' : 'Esse veio do mesmo lado. Segure a outra tecla (A ou D) enquanto clica.')
-      : c.step >= 2 && e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust' ? 'Isso foi estocada (R). O corte é o botão esquerdo.'
-        : c.step < 2 && myCut(e, c) ? (c.step === 0 ? 'Boa! Mas primeiro chegue perto dele.' : 'Boa! Agora trave a mira: Tab.') : null,
+    tip: (e, c) => {
+      if (c.step === 3 && myCut(e, c)) {
+        const from = cutFrom(c), how = c.me.combat.stance ? `${cap(holdFor(c))} antes de clicar.` : `${cap(holdFor(c))} enquanto clica: é para segurar, não só tocar.`;
+        if (from === 0) return `Esse veio de cima (a câmera está alta). Baixe a mira. ${how}`;
+        return from !== wanted(c) ? `Esse veio ${FROM[from]}. ${how}` : `Esse trocou de lado sozinho (sem tecla os cortes alternam). ${how}`;
+      }
+      if (c.step >= 2 && e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust') return 'Isso foi estocada (R). O corte é o botão esquerdo.';
+      return c.step < 2 && myCut(e, c) ? (c.step === 0 ? 'Boa! Mas primeiro chegue perto dele.' : 'Boa! Agora trave a mira: Tab.') : null;
+    },
   },
   {
     id: 'guarda', title: 'Guarda', goal: 'Segure o botão direito e pare 4 golpes na guarda.', keys: 'Botão direito', need: 4,
@@ -141,6 +162,8 @@ export const LESSONS: LessonDef[] = [
     loadout: 'duelist', foe: 'mail', dist: 2.6, drive: attacker(2.4),
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && !!e.riposte && !e.deflected,
     tip: (e, c) => e.type === 'parry' && e.knight === c.me.id ? 'Agora! Golpeie enquanto ele está aberto.' : null,
+    // o "agora" só vale enquanto a janela da resposta está aberta
+    tipStale: (_tip, c) => c.me.combat.riposte <= 0,
   },
   {
     id: 'fresta', title: 'Estocada na fresta', goal: 'Mire com a câmera e entre 3 estocadas numa fresta da placa: axila, virilha ou visor.', keys: 'R (a altura da câmera mira)', need: 3,
@@ -161,6 +184,7 @@ export const LESSONS: LessonDef[] = [
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region === 'head' && c.me.combat.grip === 'mordschlag',
     tip: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region !== 'head' ? 'Pegou, mas não na cabeça. Mire mais alto.'
       : e.type === 'hit' && e.attacker === c.me.id && e.kind !== 'blunt' ? 'Ainda com o fio. Segure F até a espada virar.' : null,
+    tipStale: (tip, c) => tip.startsWith('Ainda com o fio') && c.me.combat.grip === 'mordschlag',
   },
   {
     id: 'agarrar', title: 'Agarrar', goal: 'Agarrar vence a guarda. C agarra; segurando, o esquerdo derruba. Derrube 2 vezes.', keys: 'C, depois esquerdo', need: 2,
@@ -174,6 +198,8 @@ export const LESSONS: LessonDef[] = [
     loadout: 'duelist', foe: 'mail', dist: 2.2, drive: stander(false),
     counts: (e, c) => e.type === 'execution' && e.knight === c.me.id,
     tip: (e, c) => e.type === 'grapple' && e.knight === c.me.id && e.move === 'throw' && e.ok ? 'Caiu! Chegue perto e aperte E.' : null,
+    // ele se levantou (a folga é o tempo de a queda começar)
+    tipStale: (_tip, c, age) => age > 0.5 && c.foe.state !== 'down' && c.foe.state !== 'crawl',
   },
   {
     id: 'bandagem', title: 'Bandagem', goal: 'Leve um corte que sangre (ele recua depois). Aperte B uma vez e fique longe até a barra encher.', keys: 'B (um toque, 2,4 s)', need: 1,
@@ -220,8 +246,13 @@ export class LessonRun {
 
   get done() { return this.doneAt >= 0; }
   /** objetivo e teclas do passo atual */
-  get goal() { const g = this.def.goals; return g ? g[Math.min(this.count, g.length - 1)] : this.def.goal; }
-  get keys() { const k = this.def.stepKeys; return k ? k[Math.min(this.count, k.length - 1)] : this.def.keys; }
+  get goal() { return this.stepText(this.def.goals, this.def.goal); }
+  get keys() { return this.stepText(this.def.stepKeys, this.def.keys); }
+  private stepText(list: StepText[] | undefined, fallback: string) {
+    if (!list) return fallback;
+    const s = list[Math.min(this.count, list.length - 1)];
+    return typeof s === 'string' ? s : s(this.ctx);
+  }
   get t() { return this.ctx.t; }
 
   /** Entrada do boneco neste passo (antes de `sim.step`). */
@@ -234,10 +265,6 @@ export class LessonRun {
   onEvents(events: readonly SimEvent[], input: InputFrame | null = null) {
     const c = this.ctx;
     c.input = input;
-    // começo de cada corte: o lado foi escolhido (A/D ou a postura da guarda direcional) ou só alternou?
-    const cb = c.me.combat, wind = cb.act === 'cut' && cb.phase === 'wind';
-    if (wind && !c.mem.wind) c.mem.keyed = (input && Math.abs(input.moveX) > 0.3) || cb.stance !== 0 ? 1 : 0;
-    c.mem.wind = wind ? 1 : 0;
     for (const e of events) {
       c.step = this.count;
       // o aviso antigo não fica na tela depois de um acerto novo: qualquer lance de combate novo o apaga (a dica nova, se houver, entra abaixo)
@@ -248,6 +275,7 @@ export class LessonRun {
     }
     c.step = this.count;
     if (!this.done && this.def.check?.(c)) this.score();
+    if (this.tip && this.def.tipStale?.(this.tip, c, c.t - this.tipAt)) this.tip = null;
     c.tick++; c.t = c.tick / 60;
   }
 
