@@ -24,9 +24,12 @@ export const LOCK_AIM = { min: -0.8, max: 1.0 };
 export function lockAimStep(aim: number, dy: number, sensitivity: number, invertY: boolean): number {
   return Math.max(LOCK_AIM.min, Math.min(LOCK_AIM.max, aim - dy * sensitivity * (invertY ? -1 : 1)));
 }
-/** Altura do golpe travado: a da câmera (que olha o peito do alvo) mais o ajuste do mouse. */
-export function lockedPitch(camPitch: number, aim: number): number {
-  return Math.max(-1.2, Math.min(1.1, (0.1 - camPitch) / 0.8 + aim));
+/**
+ * Altura do golpe travado: a reta do meu peito ao do alvo (`rise` m mais alto, a `dist` m; no plano 0, golpe no meio)
+ * mais o ajuste do mouse. Não sai do ângulo da câmera: ela olha de mais alto e mandava todo corte para as pernas.
+ */
+export function lockedPitch(rise: number, dist: number, aim: number): number {
+  return Math.max(-1.2, Math.min(1.1, Math.atan2(rise, Math.max(dist, 1)) + aim));
 }
 
 export class PlayerInput {

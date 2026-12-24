@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/sim.ts';
 import { BTN, neutralInput, type InputFrame } from '../src/sim/input.ts';
 import { flatWorld } from '../src/sim/world/arenas.ts';
+import { LOADOUTS } from '../src/sim/data.ts';
+import { B } from '../src/sim/skeleton.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import type { Knight } from '../src/sim/knight/knight.ts';
 import { FreeControl } from '../src/ui/freecam.ts';
@@ -224,18 +226,34 @@ describe('modo duelo (travado): mouse vertical mexe a mira', () => {
     const { lockAimStep, lockedPitch, LOCK_AIM } = await import('../src/ui/input.ts');
     const { pickCut } = await import('../src/sim/combat/moves.ts');
     const sens = 0.0015;
-    // câmera travada olhando o peito: pitch da câmera ~0,1 → golpe no meio
-    expect(pickCut(lockedPitch(0.1, 0), 1)).toBe('ml');
+    // no plano, sem mexer no mouse: golpe no meio (o peito), colado ou longe
+    for (const d of [0.9, 1.5, 2.4, 8]) expect(pickCut(lockedPitch(0, d, 0), 1)).toBe('ml');
+    // alvo bem mais baixo (caído, ladeira) ou mais alto (a cavalo): a mira acompanha
+    expect(pickCut(lockedPitch(-0.9, 1.3, 0), 1)).toBe('ll');
+    expect(lockedPitch(0.9, 1.5, 0)).toBeGreaterThan(0.4);
     let a = 0;
     for (let i = 0; i < 10; i++) a = lockAimStep(a, -40, sens, false); // mouse para cima
     expect(a).toBeGreaterThan(0.55);
-    expect(pickCut(lockedPitch(0.1, a), 1)).toBe('v');
+    expect(pickCut(lockedPitch(0, 1.5, a), 1)).toBe('v');
     a = 0;
     for (let i = 0; i < 10; i++) a = lockAimStep(a, 40, sens, false); // para baixo
-    expect(pickCut(lockedPitch(0.1, a), 1)).toBe('ll');
+    expect(pickCut(lockedPitch(0, 1.5, a), 1)).toBe('ll');
     expect(lockAimStep(0, -40, sens, true)).toBeLessThan(0); // eixo invertido
     for (let i = 0; i < 200; i++) a = lockAimStep(a, 100, sens, false);
     expect(a).toBe(LOCK_AIM.min);
+  });
+  it('travado e sem mexer no mouse, o golpe vai no peito de qualquer classe em guarda, em toda distância de luta', async () => {
+    const { lockedPitch } = await import('../src/ui/input.ts');
+    const { pickCut } = await import('../src/sim/combat/moves.ts');
+    const sim = await Sim.create({ seed: 4, mode: 'sandbox', world: flatWorld() });
+    const classes = Object.keys(LOADOUTS);
+    const all = classes.map((lo, i) => sim.addKnight({ x: i * 3, y: 0, z: 0 }, 0, lo, lo));
+    for (let i = 0; i < 90; i++) sim.step(all.map(() => neutralInput(0)));
+    for (const me of all) for (const foe of all) for (const d of [0.95, 1.3, 1.8, 2.4]) {
+      const pitch = lockedPitch(foe.body.pos[B.Chest].y - me.body.pos[B.Chest].y, d, 0);
+      expect(pickCut(pitch, 1), `${me.name} contra ${foe.name} a ${d} m: ${pitch.toFixed(2)}`).toBe('ml');
+    }
+    sim.dispose();
   });
 });
 

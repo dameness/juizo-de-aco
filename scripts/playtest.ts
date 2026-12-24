@@ -20,7 +20,8 @@ const aim = (page: Page) => page.evaluate(() => {
     const m = J.match, p = m?.player, f = m?.sim.knights.find((k: any) => k !== p);
     if (!p || p.dead || !f || !J.input) return;
     const c = J.gfx.camera.position;
-    J.input.yaw = Math.atan2(f.pos.x - c.x, f.pos.z - c.z); J.input.pitch = 0; J.input.lockAim = 0; // o headless empurra a altura travada a cada move
+    // travado, a altura da mira é a do jogo (forçá-la aqui escondeu um defeito); só o empurrão do mouse do headless sai
+    if (m.lockTarget < 0) { J.input.yaw = Math.atan2(f.pos.x - c.x, f.pos.z - c.z); J.input.pitch = 0; } J.input.lockAim = 0;
     w.__d = Math.hypot(f.pos.x - p.pos.x, f.pos.z - p.pos.z);
   }, 30);
 });

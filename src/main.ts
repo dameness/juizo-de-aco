@@ -1421,7 +1421,8 @@ async function boot() {
       tp.update(focus, lp, dt, downed);
       // travado: a câmera enquadra o alvo e o mouse vertical sobe/desce a mira por cima disso
       if (lp) {
-        input.yaw = tp.yaw; input.pitch = lockedPitch(tp.pitch, input.lockAim);
+        const mc = views.kv.bonePos(camK.id, B.Chest);
+        input.yaw = tp.yaw; input.pitch = lockedPitch(mc ? lp.y - mc.y : 0, Math.hypot(lp.x - camK.pos.x, lp.z - camK.pos.z), input.lockAim);
         // arco travado: mira reta no peito do alvo (o mouse vertical sobe e desce a mira para compensar a queda)
         if (camK.combat.ranged) {
           // a queda é compensada até o zero da arma (como na mira livre)

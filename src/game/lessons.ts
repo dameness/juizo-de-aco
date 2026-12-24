@@ -51,6 +51,8 @@ export interface LessonDef {
   tip?(e: SimEvent, c: LessonCtx): string | null;
   /** a dica que está na tela deixou de valer antes disso (a janela fechou, o passo foi feito) */
   tipStale?(tip: string, c: LessonCtx, age: number): boolean;
+  /** dica quando um golpe meu acaba sem tocar em nada (ou null) */
+  miss?(c: LessonCtx): string | null;
 }
 
 export type StepText = string | ((c: LessonCtx) => string);
@@ -108,20 +110,26 @@ const holdFor = (c: LessonCtx) => {
 };
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** Por que o golpe passou no vazio: solto e virado para outro lado, baixo demais ou de longe. */
+const missTip = (c: LessonCtx) => c.input?.lockTarget !== c.foe.id ? 'Passou no vazio. Trave nele (Tab), chegue mais perto e golpeie de novo.'
+  : c.me.combat.act === 'cut' && (c.me.combat.cut === 'll' || c.me.combat.cut === 'lr') ? 'O corte passou baixo demais. Suba a mira com o mouse, até "meio · peito".'
+    : 'Passou no vazio. Chegue mais perto (W) e golpeie de novo.';
+
 const hitOnMe = (e: SimEvent, c: LessonCtx) => e.type === 'hit' && e.victim === c.me.id && !e.deflected && e.damage > 2;
 
 export const LESSONS: LessonDef[] = [
   {
     id: 'passos', title: 'Primeiros passos', goal: 'Ande até o boneco, trave a mira com Tab e corte dos dois lados.', keys: 'W A S D, Tab, botão esquerdo', need: 4,
     goals: [
-      'Ande até o boneco: W A S D movem, o mouse vira a câmera.',
+      'Chegue bem perto do boneco: W A S D movem, o mouse vira a câmera.',
       'Aperte Tab para travar a mira nele (Tab de novo solta).',
       'Corte com o botão esquerdo. A seta junto da mira mostra de que lado o golpe vem; segure A (esquerda) ou D (direita) para escolher.',
       (c) => `Esse veio ${FROM[c.mem.side as -1 | 0 | 1]}. Agora um ${FROM[wanted(c)]}: ${holdFor(c)} e clique.`,
     ],
     stepKeys: ['W A S D, mouse', 'Tab', 'Botão esquerdo (+ A ou D)', (c) => `${holdFor(c)} + botão esquerdo`],
     unlocked: true, foeUnarmed: true, loadout: 'duelist', foe: 'gambeson', dist: 7, drive: post,
-    check: (c) => c.step === 0 ? c.me.distanceTo(c.foe) < 2.6 : c.step === 1 ? c.input?.lockTarget === c.foe.id : false,
+    // perto o bastante para o corte parado alcançar
+    check: (c) => c.step === 0 ? c.me.distanceTo(c.foe) < 1.9 : c.step === 1 ? c.input?.lockTarget === c.foe.id : false,
     counts: (e, c) => {
       if (c.step < 2 || !myCut(e, c)) return false;
       if (c.step === 2) { c.mem.side = cutFrom(c); return true; }
@@ -137,6 +145,7 @@ export const LESSONS: LessonDef[] = [
       if (c.step >= 2 && e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust') return 'Isso foi estocada (R). O corte é o botão esquerdo.';
       return c.step < 2 && myCut(e, c) ? (c.step === 0 ? 'Boa! Mas primeiro chegue perto dele.' : 'Boa! Agora trave a mira: Tab.') : null;
     },
+    miss: (c) => c.step >= 2 ? missTip(c) : null,
   },
   {
     id: 'guarda', title: 'Guarda', goal: 'Segure o botão direito e pare 4 golpes na guarda.', keys: 'Botão direito', need: 4,
@@ -163,7 +172,8 @@ export const LESSONS: LessonDef[] = [
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && !!e.riposte && !e.deflected,
     tip: (e, c) => e.type === 'parry' && e.knight === c.me.id ? 'Agora! Golpeie enquanto ele está aberto.' : null,
     // o "agora" só vale enquanto a janela da resposta está aberta
-    tipStale: (_tip, c) => c.me.combat.riposte <= 0,
+    tipStale: (tip, c) => tip.startsWith('Agora') && c.me.combat.riposte <= 0,
+    miss: missTip,
   },
   {
     id: 'fresta', title: 'Estocada na fresta', goal: 'Mire com a câmera e entre 3 estocadas numa fresta da placa: axila, virilha ou visor.', keys: 'R (a altura da câmera mira)', need: 3,
@@ -171,6 +181,7 @@ export const LESSONS: LessonDef[] = [
     counts: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust' && e.gap,
     tip: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'thrust' && !e.gap ? 'Resvalou na placa. Baixe a mira para a virilha ou suba para o visor.'
       : e.type === 'hit' && e.attacker === c.me.id && e.kind === 'cut' ? 'Corte não entra na placa. Use a estocada (R).' : null,
+    miss: missTip,
   },
   {
     id: 'chute', title: 'Chute', goal: 'Ele não larga a guarda. Chegue perto e quebre a guarda com o chute, 2 vezes.', keys: 'Q', need: 2,
@@ -185,6 +196,7 @@ export const LESSONS: LessonDef[] = [
     tip: (e, c) => e.type === 'hit' && e.attacker === c.me.id && e.kind === 'blunt' && e.region !== 'head' ? 'Pegou, mas não na cabeça. Mire mais alto.'
       : e.type === 'hit' && e.attacker === c.me.id && e.kind !== 'blunt' ? 'Ainda com o fio. Segure F até a espada virar.' : null,
     tipStale: (tip, c) => tip.startsWith('Ainda com o fio') && c.me.combat.grip === 'mordschlag',
+    miss: missTip,
   },
   {
     id: 'agarrar', title: 'Agarrar', goal: 'Agarrar vence a guarda. C agarra; segurando, o esquerdo derruba. Derrube 2 vezes.', keys: 'C, depois esquerdo', need: 2,
@@ -248,6 +260,8 @@ export class LessonRun {
   /** objetivo e teclas do passo atual */
   get goal() { return this.stepText(this.def.goals, this.def.goal); }
   get keys() { return this.stepText(this.def.stepKeys, this.def.keys); }
+  /** meu golpe estava no meio do caminho no passo anterior */
+  private striking = false;
   private stepText(list: StepText[] | undefined, fallback: string) {
     if (!list) return fallback;
     const s = list[Math.min(this.count, list.length - 1)];
@@ -275,6 +289,13 @@ export class LessonRun {
     }
     c.step = this.count;
     if (!this.done && this.def.check?.(c)) this.score();
+    // golpe meu que acabou sem tocar em nada: a lição diz por quê
+    const cb = c.me.combat, attack = cb.act === 'cut' || cb.act === 'thrust' || cb.act === 'mord', strike = attack && cb.phase === 'strike';
+    if (this.striking && attack && cb.phase === 'recover' && !cb.hitVictims.size && !this.done) {
+      const tip = this.def.miss?.(c);
+      if (tip) { this.tip = tip; this.tipAt = c.t; }
+    }
+    this.striking = strike;
     if (this.tip && this.def.tipStale?.(this.tip, c, c.t - this.tipAt)) this.tip = null;
     c.tick++; c.t = c.tick / 60;
   }

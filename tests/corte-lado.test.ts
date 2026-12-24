@@ -109,4 +109,40 @@ describe('lição 1: a tecla exata', () => {
       m.sim.dispose();
     }, 60_000);
   }
+
+  it('golpe no vazio: diz se foi de longe ou baixo demais, e a dica sai quando o golpe acerta', async () => {
+    const m = await create();
+    const run = m.lesson!, me = m.player!, foe = run.foe, frame = neutralInput(me.yaw);
+    const aim = () => { frame.yaw = Math.atan2(foe.pos.x - me.pos.x, foe.pos.z - me.pos.z); };
+    const walkTo = (d: number, lock: boolean) => {
+      for (let i = 0; i < 60 * 20; i++) {
+        aim(); frame.buttons = 0; frame.moveX = 0; frame.lockTarget = lock ? foe.id : -1;
+        const x = me.distanceTo(foe); frame.moveZ = x > d + 0.02 ? Math.min(1, (x - d) * 1.5 + 0.12) : x < d - 0.06 ? -0.3 : 0;
+        m.step({ ...frame }); m.pending.length = 0;
+        if (Math.abs(x - d) < 0.05 && i > 30) break;
+      }
+    };
+    const cut = (moveX: number, pitch: number) => {
+      for (let i = 0; i < 90; i++) { aim(); frame.lockTarget = foe.id; frame.moveZ = 0; frame.moveX = i < 4 ? moveX : 0; frame.pitch = pitch; frame.buttons = i < 2 ? BTN.ATTACK : 0; m.step({ ...frame }); m.pending.length = 0; }
+    };
+    // o passo de chegar perto só fecha onde o corte parado alcança
+    walkTo(2.3, false);
+    expect(run.count).toBe(0);
+    walkTo(1.7, false);
+    expect(run.count).toBe(1);
+    walkTo(2.45, true);
+    expect(run.count).toBe(2);
+    cut(1, 0);
+    expect(run.count).toBe(2);
+    expect(run.tip).toMatch(/Passou no vazio\. Chegue mais perto/);
+    walkTo(1.75, true);
+    cut(-1, -0.45);
+    expect(run.count).toBe(2);
+    expect(run.tip).toMatch(/baixo demais\. Suba a mira/);
+    walkTo(1.6, true);
+    cut(1, 0);
+    expect(run.count).toBe(3);
+    expect(run.tip).toBeNull();
+    m.sim.dispose();
+  }, 60_000);
 });
