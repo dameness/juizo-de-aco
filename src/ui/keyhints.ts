@@ -8,6 +8,8 @@ import { CLIMB } from '../sim/knight/climb.ts';
 
 /** Alcance do Tab com arco, besta ou cajado (m). */
 export const BOW_TAB_RANGE = 60;
+/** Inimigo mais perto que isto (m): antes de enfaixar, afaste-se (painel de teclas e aviso no meio da tela). */
+export const BLEED_NEAR = 4;
 /** Alcance do Tab montado (m): a galope o alvo está longe quase sempre (a pé são 14 m). */
 export const MOUNT_TAB_RANGE = 45;
 
@@ -102,7 +104,9 @@ export function keyRows(c: HintCtx): Row[] {
     else if (me.stamina >= ELIXIR.minStamina && me.hp >= ELIXIR.minHp) add('H', `elixir (${nx}): fôlego e vida cheios`, false);
     else add('H', `beber o elixir: fôlego e vigor (${nx})`, free, (me.stamina < 30 || me.hp < 50) && !near);
   };
-  const bRow = () => add('B', n > 0 ? (bleeding ? `enfaixar: estanca o sangue (${n})` : `bandagem (${n}): use sangrando`) : 'sem bandagens', n > 0 && bleeding && free, me.bleed > 1 && !near);
+  // sangrando forte a linha fica acesa sempre (B no meio de um golpe é guardado); de perto, manda se afastar
+  const bRow = () => add('B', n > 0 ? (bleeding ? (fd < BLEED_NEAR ? `afaste-se e enfaixe (${n})` : `enfaixar: estanca o sangue (${n})`) : `bandagem (${n}): use sangrando`) : 'sem bandagens',
+    n > 0 && bleeding && (free || me.bleed > 1), me.bleed > 1);
 
   if (me.mount >= 0 && c.ride) {
     const r = c.ride;

@@ -1538,6 +1538,7 @@ async function boot() {
       const humanFoe = !!m.cfg.seats && !!m.foe && m.seatKnights.includes(m.foe);
       const diff = m.cfg.mode !== 'duel' || humanFoe ? null : ch ? (ch.boss ? null : championDiff(ch).name) : DIFFICULTIES[m.cfg.difficulty].name;
       hud.update(dt, camK, scene === 'br' || scene === 'team' ? brFoe(camK) : m.foe, diff);
+      hud.care(p, camK === p && !cine.active && !replay && !paused && !m.result && !hud.endVisible && !brhud.resultVisible && !invPanel.visible, !m.lesson || m.lesson.def.id === 'bandagem');
       // tecla recusada por falta de fôlego: aviso e a barra pisca (antes o clique sumia sem resposta)
       const pb = p && !p.dead ? m.inputs[p.id]?.buttons ?? 0 : 0;
       if (p && !p.dead && staminaRefused(pb & ~lastBtns, p.stamina, p.canAct() && p.combat.act === 'none', p.mount >= 0)) hud.tired(t);

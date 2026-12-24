@@ -161,7 +161,7 @@ async function run(kind: Kind, seed: number, seconds: number, check = true): Pro
       if (kn && deadSince[kn.id] >= 0 && tick - deadSince[kn.id] > 2 && ['swing', 'arrowShot', 'kick', 'roll', 'cast', 'bandage', 'drink', 'reload', 'loot', 'grab', 'parry', 'riposte', 'pickup', 'execution'].includes(e.type))
         bad(`morto-age:${e.type}`, `${kn.name} morto há ${tick - deadSince[kn.id]} passos emitiu ${e.type}`, seed, scen, tick);
       if (e.type === 'pickup' || e.type === 'loot') if (kn && kn.mount >= 0) bad(`montado:${e.type}`, `${kn.name} ${e.type} montado`, seed, scen, tick);
-      if (e.type === 'bandage' && kn && kn.mount >= 0 && !e.done) bad('montado:bandagem', `${kn.name} enfaixa montado`, seed, scen, tick);
+      if (e.type === 'bandage' && kn && kn.mount >= 0 && e.phase === 'start') bad('montado:bandagem', `${kn.name} enfaixa montado`, seed, scen, tick);
       if (e.type === 'drink' && kn && kn.mount >= 0 && e.phase === 'start') bad('montado:elixir', `${kn.name} bebe montado`, seed, scen, tick);
     }
     for (const k of sim.knights) {

@@ -586,8 +586,8 @@ export class AudioEngine {
         case 'bandage': {
           const k = sim.knights[e.knight];
           if (!k) break;
-          if (!e.done && k.combat.act === 'bandage') this.actLoop(k, 'bandage', 'cloth', 0.5);
-          else if (e.done) this.sfx('mail', k.body.pos[B.Chest], 0.2, { rate: 0.6 });
+          if (e.phase === 'start' && k.combat.act === 'bandage') this.actLoop(k, 'bandage', 'cloth', 0.5);
+          else if (e.phase === 'done') this.sfx('mail', k.body.pos[B.Chest], 0.2, { rate: 0.6 });
           break;
         }
         case 'drink': {
