@@ -206,6 +206,16 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .bleed { color: #e2463f; }
 .bleed.pulse { animation: pulse 0.8s infinite; }
 .band { color: var(--dim); font-size: 14.5px; }
+/* sangramento no meio da tela e a barra da bandagem ou do elixir: o mesmo lugar, abaixo do agarrão e acima do cinto */
+#hud .bleed-mid, #hud .act-bar { position: absolute; left: 50%; top: min(76%, calc(100% - 134px)); transform: translateX(-50%); pointer-events: none; text-align: center; white-space: nowrap; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+#hud .bleed-mid { padding: 6px 28px; font-size: 19px; color: #ff8a80; background: radial-gradient(ellipse at center, rgba(0,0,0,0.6), rgba(0,0,0,0) 72%); animation: pulse 1.2s infinite; }
+#hud .bleed-mid.heavy { font-size: 23px; font-weight: 600; color: #ff5a50; animation: bleedheavy 0.55s ease-in-out infinite alternate; }
+#hud .bleed-mid kbd { margin: 0 3px; }
+@keyframes bleedheavy { from { opacity: 0.6; transform: translateX(-50%) scale(1); } to { opacity: 1; transform: translateX(-50%) scale(1.08); } }
+#hud .act-bar span { display: block; font-family: var(--font); font-size: 15px; letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 6px; }
+#hud .act-bar div { width: 220px; height: 7px; background: rgba(0,0,0,0.6); border: 1px solid rgba(200,185,160,0.35); }
+#hud .act-bar i { display: block; height: 100%; width: 0; background: #e2d9c6; }
+body.paused #hud .bleed-mid, body.paused #hud .act-bar, body.inv-on #hud .bleed-mid, body.inv-on #hud .act-bar { visibility: hidden; }
 .hud-foe { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: 380px; text-align: center; }
 .foe-name { font-family: var(--font); font-size: 16px; letter-spacing: 0.12em; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 .foe-hp { height: 6px; margin: 6px 22px 0; }
@@ -238,6 +248,8 @@ body.hud-end #teamhud, body.hud-end #tourney-intro, body.hud-end #lesson { visib
   color: #a01414; text-shadow: 0 3px 0 #000, 0 0 46px rgba(150,0,0,0.55); }
 .end.won h1, .pause h1 { color: #e2d9c6; text-shadow: 0 3px 0 #000, 0 0 40px rgba(255,200,140,0.2); }
 .end h2 { font-weight: 400; font-style: italic; font-size: 25px; margin: 6px 0 28px; color: var(--ink); }
+/* lembrete da bandagem (morreu sangrando com ela no cinto), na tela de fim e no resultado do BR */
+.end-tip { margin: -12px 0 24px; max-width: 90vw; text-align: center; font-size: 18px; color: #e6b86a; }
 /* números da tela de fim: linhas cheias e a última centralizada (--cols vem do hud.ts conforme quantos são) */
 .end-stats { --cols: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 22px; margin-bottom: 32px;
   width: calc(var(--cols) * 150px + (var(--cols) - 1) * 22px); max-width: 96vw; }

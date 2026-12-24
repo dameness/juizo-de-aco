@@ -1,5 +1,6 @@
 // HUD do battle royale (por cima do HUD do duelo): vivos e abates, a muralha (tempo e direção), mapa, o que E faz,
 // armas no cinto, saque em andamento, abates no canto, anúncios, espectador e a tela de resultado. Só lê a sim.
+import { deathReminder } from './hud.ts';
 import { invFailText } from './invpanel.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { Knight } from '../sim/knight/knight.ts';
@@ -55,6 +56,8 @@ export class BrHud {
   private announceT = 0;
   private shown = false;
   private resultShown = false;
+  /** bandagens do jogador enquanto vivo (na morte elas passam para o corpo) */
+  private bandsLeft = 0;
   private last: Record<string, string> = {};
   onNew: () => void = () => {};
   onMenu: () => void = () => {};
@@ -76,7 +79,7 @@ export class BrHud {
       <div class="br-belt"><div data-s="0"><kbd>1</kbd><span></span></div><div data-s="1"><kbd>2</kbd><span></span></div><div data-s="2"><kbd>3</kbd><span></span></div></div>
       <div class="br-spec"></div>
       <div class="br-result hidden">
-        <h1></h1><h2></h2><h3></h3>
+        <h1></h1><h2></h2><h3></h3><p class="end-tip hidden"></p>
         <div class="end-stats"></div>
         <div class="br-regions"></div>
         <div class="end-buttons"><button data-a="new">Nova partida <kbd>R</kbd></button><button data-a="watch">Assistir <kbd>Espaço</kbd></button><button data-a="menu">Menu <kbd>Esc</kbd></button></div>
@@ -239,6 +242,7 @@ export class BrHud {
 
     // prompt de E (só o jogador vivo; com o painel de saque aberto, o painel mostra tudo)
     const pl = player && !player.dead ? player : null;
+    if (pl) this.bandsLeft = pl.eq.bandages;
     if (hint && pl && !sim.br?.panel(pl)) {
       this.els['br-prompt'].classList.remove('hidden');
       this.els['br-prompt'].classList.toggle('dim', !hint.useful);
@@ -385,6 +389,10 @@ export class BrHud {
     }
     r.querySelector('h2')!.textContent = h2;
     r.querySelector('h3')!.textContent = !won && br.winner >= 0 ? `${sim.knights[br.winner].name} foi o último de pé` : '';
+    const me = sim.knights[id], tip = me.dead ? deathReminder(this.bandsLeft, me.bled) : '';
+    const tipEl = r.querySelector('.end-tip') as HTMLElement;
+    tipEl.textContent = tip;
+    tipEl.classList.toggle('hidden', !tip);
     const t = pl?.time ?? sim.time;
     const hits = br.regionsHit[id] ?? {};
     const total = Object.values(hits).reduce((a, b) => a + b, 0);

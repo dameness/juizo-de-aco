@@ -115,7 +115,7 @@ describe('IA: armas e ameaças', () => {
       for (let i = 0; i < 60 * 8 && closeAt < 0 && !v.dead && !a.dead; i++) {
         v.bleed = Math.max(v.bleed, 2);
         ba.think(v, ia); bv.think(a, iv); sim.step([ia, iv]);
-        for (const e of sim.events) if (e.type === 'bandage' && e.knight === v.id && !e.done && a.eq.weapon?.type === 'bow') bandageUnderFire++;
+        for (const e of sim.events) if (e.type === 'bandage' && e.knight === v.id && (e.phase === 'start' || e.phase === 'cut') && a.eq.weapon?.type === 'bow') bandageUnderFire++;
         if (a.distanceTo(v) < 3) closeAt = i / 60;
       }
       expect(bandageUnderFire).toBe(0);

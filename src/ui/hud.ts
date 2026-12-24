@@ -1,9 +1,9 @@
 // HUD do duelo: silhueta do corpo com as regiões feridas, vigor, vida, sangramento; adversário no topo; mira do alvo;
 // avisos curtos; tela de fim com revanche; pausa. Só lê o estado da sim.
 import { HORSE } from '../sim/horse.ts';
-import { keyHtml } from './keyhints.ts';
+import { BLEED_NEAR, keyHtml } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
-import { ELIXIR, PIECES, SLOTS, SPELL } from '../sim/data.ts';
+import { PIECES, SLOTS, SPELL } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
 import type { Knight } from '../sim/knight/knight.ts';
 import type { GrappleMove, SimEvent } from '../sim/events.ts';
@@ -33,6 +33,7 @@ export function grappleToast(move: GrappleMove, i: number, weapon?: string): str
 }
 import { deathText, type KnightStats, type MatchResult } from '../game/match.ts';
 import { DMG } from '../sim/combat/damage.ts';
+import { BANDAGE } from '../sim/combat/combat.ts';
 import { BTN } from '../sim/input.ts';
 
 /** Golpe vindo na direção do jogador, como o HUD o mostra (posição de tela do atacante, linha e tempo até chegar). */
@@ -68,6 +69,27 @@ export function staminaRefused(edge: number, stamina: number, idle: boolean, mou
 export function threatLead(eta: number, delayMs: number): number {
   const lead = delayMs > 0 ? Math.min(0.25, delayMs / 1000) : 0;
   return Math.max(0, eta - lead);
+}
+
+/** Sangria (vida por segundo) a partir da qual o meio da tela avisa, e a partir da qual é "muito". */
+export const BLEED_WARN = 0.5, BLEED_HEAVY = 2;
+
+/**
+ * Aviso de sangramento no meio da tela (`[B]` vira a tecla desenhada); null = nada (pouca sangria, ou sem bandagem:
+ * o canto já diz). `foeDist` = inimigo vivo mais perto, m (Infinity se nenhum).
+ */
+export function bleedWarning(bleed: number, bandages: number, foeDist: number): { text: string; heavy: boolean } | null {
+  if (bleed < BLEED_WARN || bandages <= 0) return null;
+  const heavy = bleed >= BLEED_HEAVY;
+  const what = foeDist < BLEED_NEAR ? `Afaste-se e aperte [B] (${bandages})` : `[B] enfaixa (${bandages})`;
+  return { text: `${heavy ? 'Sangrando muito' : 'Sangrando'}! ${what}`, heavy };
+}
+
+/** Linha da tela de morte para quem morreu com bandagem sobrando depois de sangrar bastante; '' se não é o caso. */
+export function deathReminder(bandages: number, bled: number): string {
+  if (bandages <= 0 || Math.round(bled) < 15) return '';
+  const left = bandages > 1 ? `Sobraram ${bandages} bandagens` : 'Sobrou 1 bandagem';
+  return `${left}. Sangrando, afaste-se e aperte B: em ${String(BANDAGE.dur).replace('.', ',')} s o sangue para.`;
 }
 
 /** Formas da silhueta (vista de frente; a direita do cavaleiro fica à esquerda de quem olha). viewBox 0 0 100 212. */
@@ -200,8 +222,10 @@ export class Hud {
       <div class="parry-flash"></div>
       <div class="ringen hidden"><b class="rg-title"></b><div class="rg-opts"></div><div class="rg-bar"><i></i></div></div>
       <div class="toast"></div>
+      <div class="bleed-mid hidden"></div>
+      <div class="act-bar hidden"><span></span><div><i></i></div></div>
       <div class="end hidden">
-        <h1></h1><h2></h2>
+        <h1></h1><h2></h2><p class="end-tip hidden"></p>
         <div class="end-stats"></div>
         <div class="end-buttons"><button data-a="rematch">Revanche <kbd>R</kbd></button><button data-a="menu">Menu <kbd>Esc</kbd></button></div>
       </div>
@@ -218,7 +242,7 @@ export class Hud {
       </div>`;
     document.getElementById('ui')!.appendChild(r);
     this.root = r;
-    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
+    for (const k of ['hp', 'st', 'hhp', 'hst', 'ess', 'bleed', 'band', 'weapon', 'toast', 'end', 'pause', 'lock', 'aim', 'aim-dot', 'aim-label', 'threat', 'th-ring', 'th-arc', 'th-lbl', 'parry-flash', 'ringen', 'rg-title', 'rg-opts', 'stance', 's-left', 's-top', 's-right', 'xhair', 'xh-label', 'xh-st', 'xh-st-fill', 'xh-hit', 'xh-drop', 'xh-ticks', 'softmark', 'leadmark', 'climb-prompt', 'bleed-mid', 'act-bar', 'end-tip']) this.els[k] = r.querySelector(`.${k}`) as HTMLElement;
     this.els.hpFill = r.querySelector('.hud-me .hp i') as HTMLElement;
     this.els.stFill = r.querySelector('.hud-me .st i') as HTMLElement;
     this.els.hstFill = r.querySelector('.hud-me .hst i') as HTMLElement;
@@ -306,6 +330,42 @@ export class Hud {
     }
     this.ringen(me);
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.els.toast.classList.remove('on'); }
+  }
+
+  private careKey = '';
+  /** do jogador, para a tela de fim: bandagens enquanto vivo e se morreu */
+  private bandsLeft = 0;
+  private died = false;
+  /**
+   * Cuidados do jogador, na parte de baixo do meio: o aviso de sangramento e a barra da bandagem ou do elixir.
+   * `show` = há o que mostrar (vivo, sem replay, câmera de execução nem fim); `warn` = o aviso vale (nas lições, só na
+   * de bandagem). Chamado todo quadro, mesmo escondido: guarda as bandagens para a tela de fim.
+   */
+  care(p: Knight | null, show: boolean, warn: boolean) {
+    this.died = !!p?.dead;
+    if (p && !p.dead) this.bandsLeft = p.eq.bandages;
+    const me = show && p && !p.dead ? p : null;
+    const act = me?.combat.act;
+    const busy = act === 'bandage' || act === 'drink';
+    const bar = this.els['act-bar'];
+    bar.classList.toggle('hidden', !busy);
+    if (busy) {
+      setText(bar.querySelector('span') as HTMLElement, act === 'bandage' ? 'Enfaixando' : 'Bebendo');
+      setW(bar.querySelector('i') as HTMLElement, clamp(me!.combat.t / me!.combat.dur, 0, 1) * 100);
+    }
+    let w: ReturnType<typeof bleedWarning> = null;
+    if (me && warn && !busy) {
+      let near = Infinity;
+      for (const o of me.host.knights) if (o !== me && !o.dead && !me.isAlly(o)) near = Math.min(near, me.distanceTo(o));
+      w = bleedWarning(me.bleed, me.eq.bandages, near);
+    }
+    const key = w ? `${w.text}|${w.heavy}` : '';
+    if (key === this.careKey) return;
+    this.careKey = key;
+    const el = this.els['bleed-mid'];
+    el.classList.toggle('hidden', !w);
+    el.classList.toggle('heavy', !!w?.heavy);
+    if (w) el.innerHTML = w.text.replace('[B]', keyHtml('B'));
   }
 
   /** Marcador do alvo travado (coordenadas de tela) ou null. */
@@ -543,6 +603,8 @@ export class Hud {
     this.toastT = sec;
   }
 
+  private clearToast() { this.toastT = 0; this.els.toast.classList.remove('on'); }
+
   /** Painel do agarrão: segurando, as técnicas com a chance de cada uma e o tempo; preso, a luta para se soltar. */
   private ringen(me: Knight | null) {
     const c = me?.combat;
@@ -590,10 +652,16 @@ export class Hud {
       else if (e.type === 'stagger' && e.knight === player && e.strength > 0.85) this.toast('Guarda quebrada');
       else if (e.type === 'disarm' && e.knight === player) this.toast(me?.eq.weapon?.type === 'dagger' ? 'Desarmado: adaga' : 'Desarmado');
       else if (e.type === 'disarm' && e.by === player) this.toast('Desarmou!');
-      else if (e.type === 'bandage' && e.knight === player && e.done) this.toast('Ferida enfaixada');
-      else if (e.type === 'bandage' && e.knight === player && !e.done) this.toast('Enfaixando…', 2.4);
+      else if (e.type === 'bandage' && e.knight === player) {
+        // começando, a barra diz: o aviso anterior (interrompido...) sai da tela
+        if (e.phase === 'start') this.clearToast();
+        else if (e.phase === 'done') this.toast('Ferida enfaixada');
+        else if (e.phase === 'cut') { if (!me?.dead) this.toast('Interrompido: afaste-se e aperte B de novo', 2.4); }
+        else if (e.phase === 'clean') this.toast('Sem ferida aberta', 1.2);
+        else this.toast('Sem bandagens', 1.2);
+      }
       else if (e.type === 'drink' && e.knight === player) {
-        if (e.phase === 'start') this.toast('Bebendo…', ELIXIR.drinkSec);
+        if (e.phase === 'start') this.clearToast();
         else if (e.phase === 'done') this.toast('Revigorado');
         else if (e.phase === 'vigor') this.toast('Ainda revigorado', 1.2);
         else if (e.phase === 'full') this.toast('Fôlego e vida cheios', 1.2);
@@ -623,6 +691,9 @@ export class Hud {
     const grid = e.querySelector('.end-stats') as HTMLElement;
     grid.style.setProperty('--cols', String(statCols(grid.children.length)));
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
+    const tip = this.died ? deathReminder(this.bandsLeft, s.bled) : '';
+    this.els['end-tip'].textContent = tip;
+    this.els['end-tip'].classList.toggle('hidden', !tip);
     e.classList.remove('hidden');
     this.endShown = true;
     document.body.classList.add('hud-end');

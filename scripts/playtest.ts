@@ -55,8 +55,11 @@ try {
     const { page, errors } = await open('scene=duel&loadout=duelist&foe=mail&diff=escudeiro');
     await aim(page);
     const st = () => page.evaluate(() => {
-      const J = (window as any).__juizo, p = J.match.player, row = [...document.querySelectorAll('#keyhints .kh')].find((e) => /bandage|enfaixar/.test(e.textContent ?? '')), to = document.querySelector('#hud .toast')!;
-      return { acao: p.combat.act, sangra: p.bleed.toFixed(2), bandagens: p.eq.bandages, inimigo: (window as any).__d?.toFixed(1), painel: row ? `${row.className} | ${row.textContent}` : 'sem linha', aviso: to.classList.contains('on') ? to.textContent : '(nenhum)' };
+      const J = (window as any).__juizo, p = J.match.player, row = [...document.querySelectorAll('#keyhints .kh')].find((e) => /bandage|enfaix/.test(e.textContent ?? '')), to = document.querySelector('#hud .toast')!;
+      // o aviso do meio e a barra (bandagem e elixir)
+      const q = (c: string) => document.querySelector(`#hud .${c}:not(.hidden)`);
+      const meio = q('bleed-mid')?.textContent ?? '(nenhum)', barra = q('act-bar');
+      return { meio, barra: barra ? `${barra.textContent} ${(barra.querySelector('i') as HTMLElement).style.width}` : '(nenhuma)', acao: p.combat.act, sangra: p.bleed.toFixed(2), bandagens: p.eq.bandages, inimigo: (window as any).__d?.toFixed(1), painel: row ? `${row.className} | ${row.textContent}` : 'sem linha', aviso: to.classList.contains('on') ? to.textContent : '(nenhum)' };
     });
     // o adversário fica parado; a interrupção sai dentro do passo da sim, como a de um golpe que fere (hits.ts)
     await page.evaluate(() => {
@@ -76,10 +79,16 @@ try {
     await wait(page, 3.2); await page.evaluate(() => { (window as any).__juizo.match.player.bleed = 3; }); await wait(page, 0.3); log('sangrando 3/s, longe', await st());
     await page.keyboard.down('KeyW'); await near(page, 3.5); await page.keyboard.up('KeyW');
     await page.evaluate(() => { (window as any).__juizo.match.player.bleed = 3; }); await wait(page, 0.3); log('sangrando 3/s, perto', await st()); await shot(page, 'bandagem-4');
+    await page.evaluate(() => { (window as any).__juizo.match.player.bleed = 0; }); await wait(page, 0.2);
+    await page.keyboard.press('KeyB'); await wait(page, 0.2); log('B sem ferida', await st());
+    await page.evaluate(() => { const p = (window as any).__juizo.match.player; p.bleed = 1; p.eq.bandages = 0; }); await wait(page, 0.2);
+    await page.keyboard.press('KeyB'); await wait(page, 0.2); log('B sem bandagens', await st());
     bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
   } else if (which === 'morte') {
     const { page, errors } = await open('scene=duel&loadout=duelist&foe=mail&diff=escudeiro');
     await aim(page); await wait(page, 0.5); await shot(page, 'luta');
+    await page.evaluate(() => { (window as any).__juizo.match.player.bleed = 1; }); await wait(page, 0.2);
+    log('antes de morrer, aviso no meio:', await page.evaluate(() => document.querySelector('#hud .bleed-mid:not(.hidden)')?.textContent ?? '(nenhum)'));
     await page.evaluate(() => { const m = (window as any).__juizo.match, p = m.player; p.bleed = 3; p.bled = 28; p.hp = 1; p.killer = m.foe.id; });
     await page.waitForFunction(() => (window as any).__juizo.match.player.dead, null, { timeout: 60_000, polling: 50 });
     for (let i = 0; i < 30; i++) {
@@ -88,6 +97,7 @@ try {
       if (i > 2) await page.keyboard.press('Space'); // pula o replay
     }
     await page.waitForTimeout(1500); log((await page.evaluate(() => document.querySelector('#hud .end')?.textContent))?.replace(/\s+/g, ' ')); await shot(page, 'morte');
+    log('lembrete:', await page.evaluate(() => document.querySelector('#hud .end-tip:not(.hidden)')?.textContent ?? '(nenhum)'), '| aviso no meio:', await page.evaluate(() => document.querySelector('#hud .bleed-mid:not(.hidden)')?.textContent ?? '(nenhum)'));
     bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
   } else if (which === 'menu') {
     const { page, errors } = await open('scene=menu');
