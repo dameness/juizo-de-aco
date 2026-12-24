@@ -49,6 +49,9 @@ nav.main button.on::before { width: 20px; height: 2px; margin-top: -1px; backgro
 nav.main button.nav-sep { margin-top: 14px; }
 nav.main button:disabled { color: #4a4540; cursor: default; }
 nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 0; text-transform: none; color: #6b6158; margin-left: 8px; }
+/* selo "Comece aqui" no Treino, para quem nunca jogou */
+nav.main button em.start-badge { font-size: 13.5px; font-style: italic; white-space: nowrap; color: #e8c983; border: 1px solid rgba(216,183,122,0.55); background: rgba(150,110,40,0.18); padding: 1px 7px 2px; margin-left: 10px; vertical-align: 2px; text-shadow: 0 1px 2px #000; }
+nav.main button em.start-badge.hidden { display: none; }
 /* moldura com cantos dourados (fica presa à caixa mesmo rolando) */
 .panel, .preview, .pause-box {
   --c: rgba(196,160,98,0.75);
@@ -71,6 +74,9 @@ nav.main button em { font-family: var(--body); font-size: 15px; letter-spacing: 
 .panel h3:first-child { margin-top: 0; }
 .panel p { font-size: 17px; line-height: 1.4; color: var(--ink); margin: 6px 0; }
 .panel p.hint { font-size: 15px; color: var(--dim); font-style: italic; }
+.panel p.first-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 14px; padding: 8px 12px; font-size: 16px; color: #e8c983; border: 1px solid rgba(216,183,122,0.4); background: rgba(150,110,40,0.13); }
+.panel p.first-time.hidden { display: none; }
+.panel .first-time .go { margin: 0; font-size: 13px; letter-spacing: 0.1em; padding: 7px 14px; }
 .cards { display: flex; flex-wrap: wrap; gap: 7px; }
 /* grade fixa (as 11 classes, os tamanhos), a última fica do tamanho das outras em vez de esticar a linha toda */
 .cards.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
@@ -122,7 +128,8 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .preview .pv-kicker { font-family: var(--font); font-size: 11.5px; letter-spacing: 0.32em; text-transform: uppercase; color: #b8955a; }
 .preview .pv-name { font-family: var(--font); font-weight: 700; font-size: 28px; letter-spacing: 0.06em; margin: 4px 0 2px; color: #efe6d4; text-shadow: 0 2px 0 #000, 0 0 20px rgba(160,20,10,0.35); }
 .preview .pv-desc { margin: 0 0 12px; font-style: italic; color: var(--dim); font-size: 15.5px; line-height: 1.25; }
-.preview .pv-row { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; font-family: var(--font); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: #a8987f; }
+.preview .pv-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 6px 0; font-family: var(--font); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: #a8987f; }
+.preview .pv-val { margin-left: auto; font-style: normal; font-size: 12.5px; letter-spacing: 0.03em; text-transform: none; white-space: nowrap; color: #efe6d4; }
 .preview .pv-pips { display: flex; gap: 7px; padding-right: 3px; }
 .preview .pv-pips b { width: 9px; height: 9px; transform: rotate(45deg); background: rgba(255,255,255,0.07); border: 1px solid rgba(200,185,160,0.28); transition: background 0.2s, box-shadow 0.2s; }
 .preview .pv-pips b.on { background: linear-gradient(135deg, #e0503a, #7a0d0d); border-color: #e46a50; box-shadow: 0 0 7px rgba(210,50,30,0.55); }
@@ -142,6 +149,8 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
   .menu-side { width: min(420px, 33vw); }
   #menu.with-preview .panel { width: min(500px, 37vw, calc(100vw - min(420px, 33vw) - 3vw - 4vw - min(290px, 24vw) - 1.5vw)); }
   nav.main button { font-size: 18px; }
+  .preview .pv-row { letter-spacing: 0.06em; font-size: 11.5px; }
+  .preview .pv-pips { gap: 5px; }
   .panel .stick-go .go { font-size: 17px; letter-spacing: 0.18em; padding: 10px 22px; }
   .panel .stick-go .go.quiet { font-size: 14px; padding: 9px 14px; }
 }
@@ -450,6 +459,24 @@ body.paused .ls-mark, body.hud-end .ls-mark { visibility: hidden; }
   box-shadow: 0 28px 0 0 rgba(10,8,8,0.98); }
 .panel .stick-go .go { margin-top: 0; }
 .panel .stick-go .go.quiet { font-size: 16px; padding: 10px 22px; }
+/* dificuldade em fileira, na linha de cima do pé do painel */
+.panel .diff-row { flex: 1 0 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.panel .diff-row .card { min-width: 0; padding: 6px 2px; text-align: center; }
+.panel .diff-row .card b { font-size: 13px; letter-spacing: 0.02em; }
+.panel .diff-row .card.on { box-shadow: inset 0 -2px 0 var(--blood-hi); }
+.panel .diff-row .diff-desc { grid-column: 1 / -1; margin: 0; font-size: 14.5px; line-height: 1.2; font-style: italic; color: var(--dim); }
+/* janela estreita: a fonte do texto é mais fina que a dos títulos, e os quatro nomes cabem numa linha */
+@media (max-width: 1180px) {
+  .panel .diff-row { gap: 4px; }
+  .panel .diff-row .card b { font-family: var(--body); font-size: 14px; letter-spacing: 0; }
+}
+/* muito estreita: dificuldade em duas linhas, sem a descrição; o selo e os losangos descem para a linha de baixo */
+@media (max-width: 800px) {
+  .panel .diff-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel .diff-row .diff-desc { display: none; }
+  nav.main button em.start-badge { display: block; width: max-content; margin: 2px 0 0; }
+  .preview .pv-row { flex-wrap: wrap; row-gap: 3px; }
+}
 .go.quiet { background: rgba(0,0,0,0.35); border-color: rgba(255,255,255,0.22); box-shadow: none; }
 .go.quiet:hover { background: rgba(60,10,10,0.5); }
 .end.champion h1 { color: #ead3a0; text-shadow: 0 3px 0 #000, 0 0 50px rgba(255,190,90,0.35); }

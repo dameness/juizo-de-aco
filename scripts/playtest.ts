@@ -1,7 +1,7 @@
 // O que um jogador novo vê, num roteiro no navegador: registra textos e estados e tira prints em shots/tmp/playtest-*.png.
 // node scripts/playtest.ts <caso> [LxA] [porta]     casos: licao, bandagem, morte, menu   (padrão 1280x720)
 //   licao: lição 1 com corte sem tecla, toque em A/D e tecla segurada · bandagem: início, golpe que interrompe, B no meio
-//   de um golpe, painel de teclas perto e longe do inimigo · morte: tela de fim · menu: Duelo, fichas das classes, Controles
+//   de um golpe, painel de teclas perto e longe do inimigo · morte: tela de fim · menu: Duelo, fichas das classes (números e losangos), Times, Controles
 import { mkdirSync } from 'node:fs';
 import { startSession, openGame, waitReady } from './lib/browser.ts';
 
@@ -108,9 +108,11 @@ try {
     const classes = await page.evaluate(() => [...document.querySelectorAll('[data-panel="duel"] .card[data-g="loadout"]')].map((e) => (e as HTMLElement).dataset.v!));
     for (const c of classes) {
       await press(`[data-panel="duel"] .card[data-g="loadout"][data-v="${c}"]`); await page.waitForTimeout(150);
-      log(c.padEnd(13), await page.evaluate(() => [...document.querySelectorAll('.preview .pv-pips')].map((r) => `${r.parentElement?.textContent?.replace(/\s+/g, ' ').trim()} ${r.querySelectorAll('b.on').length}/5`).join(' · ') + ' | ' + (document.querySelector('.preview .pv-tip')?.textContent ?? '')));
+      log(c.padEnd(13), await page.evaluate(() => [...document.querySelectorAll('.preview .pv-row')].map((r) => `${r.querySelector('span')?.textContent} ${r.querySelector('.pv-val')?.textContent} ${r.querySelectorAll('b.on').length}/5`).join(' · ') + ' | ' + (document.querySelector('.preview .pv-tip')?.textContent ?? '')));
     }
     await press('[data-panel="duel"] .card[data-g="loadout"][data-v="shieldbearer"]'); await page.waitForTimeout(800); await shot(page, 'menu-ficha');
+    await press('[data-p="team"]'); await page.waitForTimeout(600); await shot(page, 'menu-times');
+    log('times: à vista', await page.evaluate(() => [...document.querySelectorAll('[data-panel="team"] [data-a="team"], [data-panel="team"] [data-g="difficulty"]')].map((e) => { const r = e.getBoundingClientRect(); return `${(e.textContent ?? '').trim()} ${r.top.toFixed(0)}–${r.bottom.toFixed(0)}`; }).concat(`janela ${innerHeight}`)));
     await press('[data-p="controls"]'); await page.waitForTimeout(500); await shot(page, 'menu-controles');
     bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
   } else throw new Error(`caso desconhecido: ${which}`);
