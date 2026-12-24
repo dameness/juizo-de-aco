@@ -784,3 +784,20 @@ Pedido do dono: objetos "mais duros" (atravessar o cavalo, arma passando pela ro
   altura no mundo (árvores no alto balançavam mais no pé). Agora `positionGeometry`.
 - Verificar no PC: ms/quadro na floresta (Baixo e Médio, WebGL2 e WebGPU), se as agulhas cintilam de longe e se a
   troca perto/longe (50 m no Baixo) aparece andando.
+
+## Playtest de jogador novo (24/12/2026)
+Relato de quem nunca tinha jogado; plano aprovado pelo dono e feito em seis frentes paralelas, revisadas e juntadas. Regras
+e motivos em DECISOES "Jogador novo".
+- **Ferramentas:** `scripts/novato.ts` (iniciante roteirizado contra cada classe: quanto apanha, em quanto tempo morre),
+  `scripts/playtest.ts` (o que ele vê: lição 1, bandagem, morte, menu, aviso de aparo, pausa), `scripts/prof-trocas.ts`
+  (shaders recompilados ao trocar de partida).
+- **Bug da mira travada** (de 19/12, `43c6b68`): o foco da câmera subiu para 1,45 m e a altura do golpe, tirada do ângulo
+  dela, desceu junto: −0,26 a −0,45 com o mouse parado ("baixo · virilha"). `lockedPitch` agora recebe a diferença de altura
+  dos peitos; medido em 19 mil instantes de luta, 100% no corte do meio. O teste antigo conferia a conta com um ângulo de
+  câmera que o jogo não usava; o novo parte do corpo de cada classe.
+- **Lição 1:** alcance do corte parado contra o boneco medido (~2,0 m); o passo 1 fechava a 2,6 m.
+- **Bandagem:** o evento `bandage` ganhou fases (a interrupção saía igual ao começo e o HUD dizia "Enfaixando…" de novo).
+- **Ficha:** as duas classes de escudo apareciam zeradas; os losangos escritos à mão não batiam com os dados.
+- **Achados juntos:** botões de gráficos da pausa sem estilo (o escolhido ilegível); `scene=team&allbots` quebrava a tela de
+  fim (sem jogador).
+- Visto e não é defeito: o corte da esquerda contra quem segura a arma daquele lado bate na arma (faísca), não no corpo.

@@ -10,7 +10,7 @@ git checkout main
 npm install
 npm run dev
 ```
-Abra http://localhost:5173 (abre no menu). O anel que aparece em volta de quem te ataca fecha até o golpe chegar: dourado = hora de aparar, branco = aparo perfeito (Opções → Aviso de golpe). Menu → Torneio: sete campeões em sequência até o Juiz de Aço (o progresso fica salvo). Menu → Treino tem 9 lições curtas (guarda, aparo, resposta, fresta, chute, mordschlag, agarrar, execução). Ao morrer (fora a execução) vem um replay em câmera lenta; Espaço pula. Atalhos por URL: `?scene=duel`, `?scene=lesson&lesson=aparo`, `?scene=br` (battle royale), `?scene=team&size=8` (batalha em times), `?scene=sandbox`, `?scene=vale` (câmera livre no vale: WASD, Shift, mouse), `?preset=baixo`, `?stats`, `?wx=0.8` (fixa o clima: 0 entardecer → 1 noite de chuva).
+Abra http://localhost:5173 (abre no menu). O anel que aparece em volta de quem te ataca fecha até o golpe chegar: dourado = hora de aparar, branco = aparo perfeito (Opções → Aviso de golpe). Menu → Torneio: sete campeões em sequência até o Juiz de Aço (o progresso fica salvo). Quem nunca jogou começa em Menu → Treino: 11 lições curtas (primeiros passos, guarda, aparo, resposta, fresta, chute, mordschlag, agarrar, execução, bandagem). Ao morrer (fora a execução) vem um replay em câmera lenta; Espaço pula. Atalhos por URL: `?scene=duel`, `?scene=lesson&lesson=aparo`, `?scene=br` (battle royale), `?scene=team&size=8` (batalha em times), `?scene=sandbox`, `?scene=vale` (câmera livre no vale: WASD, Shift, mouse), `?preset=baixo`, `?stats`, `?wx=0.8` (fixa o clima: 0 entardecer → 1 noite de chuva).
 
 ## Versões
 - Principal (Pages na raiz e em `/livre/`, branch `main`): câmera livre estilo
@@ -35,7 +35,7 @@ Abra http://localhost:5173 (abre no menu). O anel que aparece em volta de quem t
 | C | agarrar (vence a guarda). Segurando: esquerdo derruba, direito desarma, R pomo no rosto, Q empurra. Agarrado: aperte tudo para se soltar |
 | F | empunhadura: normal → meia-espada → mordschlag |
 | E | executar quem está no chão ou atordoado |
-| B | enfaixar (estanca o sangue) |
+| B | enfaixar: um toque, 2,4 s parado (estanca o sangue); no meio de um golpe, começa quando ele acaba |
 | Tab / botão do meio | travar no adversário (modo duelo: mouse ↑ ↓ sobe e desce a mira, puxão ← → troca de alvo) |
 | E (battle royale) | revistar baú, armeiro, carroça, cadáver; pegar arma do chão |
 | 1 / 2 / 3 · G | trocar entre as duas espadas e a adaga · largar a arma |
@@ -50,7 +50,7 @@ estocada seguida vai mais longe). Escudos (classes Espada e broquel e Espada e e
 uma mão, o botão direito ergue o escudo; o golpe e a flecha que batem nele param, apertar em cima da hora apara, e ele
 gasta até rachar. Com arma de duas mãos ele vai nas costas. Cavalos de várias pelagens (negro, branco, castanho, pampa e outras) ficam soltos no mapa (Opções → Cavalos).
 
-Na direita da tela fica o painel com as teclas do momento (contra-golpe, executar, saquear, agarrão, combo); desliga em Opções → Painel de teclas.
+Na direita da tela fica o painel com as teclas do momento: só o essencial até você concluir o treino, depois tudo (contra-golpe, executar, saquear, agarrão, combo). Opções → Painel de teclas muda para Completo ou Desligado.
 
 ## Online com amigos
 ```bash

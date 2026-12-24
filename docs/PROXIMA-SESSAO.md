@@ -21,7 +21,7 @@ Ponto de partida de uma sessão nova. Leia inteiro antes de mexer em código.
 - **Agarrão: pronto** (também em `claude/clever-davinci-nlvxls`). Regras em `docs/DECISOES.md` ("Agarrão"), números
   em `docs/DIARIO.md`. Falta só tirar os prints `agarrao` e `derrubada` e conferir no browser (`npm run shots -- agarrao`
   no PC): a sessão que fechou o agarrão não tinha Chromium na nuvem.
-- **Treino guiado: pronto** (9 lições, `src/game/lessons.ts`; DECISOES "Treino guiado"). Print `treino` para o PC.
+- **Treino guiado: pronto** (11 lições, `src/game/lessons.ts`; DECISOES "Treino guiado"). Print `treino` para o PC.
 - **Replay da morte: pronto** (`src/render/replay.ts`; DECISOES "Replay da morte"). Conferir no browser do PC.
 - **Torneio: pronto** (7 campeões em `data/tourney.json`; DECISOES "Torneio"). Print `torneio` para o PC.
 - **Batalha em times: pronta** (4×4 a 8×8 na esplanada do castelo; DECISOES "Batalha em times"). Print `times` para o PC.

@@ -110,8 +110,8 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   janelas sorteadas por estilo (agressão, gosto por estocada, chute, finta). Pune golpe que errou (recuo do outro),
   cancela o próprio armado para defender, finta (arma e cancela), rola para fora de golpe pesado, apara no tempo
   quando lê o golpe vindo; mantém a guarda escolhida por um tempo (sem tremer de quadro em quadro).
-- **Enfaixar** (B): 2,4 s parado-lento, corta 85% do sangramento (zera se já é pouco), 2 bandagens. Dano maior
-  que 2 interrompe. O bot recua para fora do alcance e enfaixa quando sangra muito.
+- **Enfaixar** (B, um toque): 2,4 s parado-lento, corta 85% do sangramento (zera se já é pouco), 2 bandagens. Dano maior
+  que 2 interrompe sem gastar. No meio de um golpe o pedido espera (ver "Jogador novo"). O bot recua para fora do alcance e enfaixa quando sangra muito.
 - **Fenda do visor só aceita ponta**: corte que passava pela fenda matava placa completa com um golpe; agora só
   estocada entra (`point` no `armor.json`).
 - **Garganta furada**: crítico do pescoço 45 → 58. Abaixo disso a estocada na garganta não matava e o duelo virava
@@ -259,18 +259,18 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   demais. Valores acima deixam 26% (13% sem agarrão), duelos de 30,5 s e vitórias 50 × 49.
 
 ## Treino guiado
-- **Nove lições, nesta ordem:** guarda (segure 4 golpes), aparo (3), aparo perfeito (2), resposta (2 que entram),
-  estocada na fresta (3 na placa completa), chute que quebra a guarda (2), mordschlag na cabeça (2), agarrar e derrubar
-  (2), execução (1). Menu → Treino; cada lição também abre por `?scene=lesson&lesson=<id>`.
+- **Onze lições, nesta ordem:** primeiros passos (andar, Tab, corte dos dois lados), guarda (segure 4 golpes), aparo (3),
+  aparo perfeito (2), resposta (2 que entram), estocada na fresta (3 na placa completa), chute que quebra a guarda (2),
+  mordschlag na cabeça (2), agarrar e derrubar (2), execução (1), bandagem (1). Menu → Treino; cada lição também abre por `?scene=lesson&lesson=<id>`.
 - **Ninguém morre de golpe** (`Knight.training`): a vida para em 1 e volta 6/s, sangramento some, nada é decepado.
-  Só a execução mata (é a última lição). A física, o equilíbrio, a queda e o atordoamento são os de verdade.
+  Só a execução mata. A física, o equilíbrio, a queda e o atordoamento são os de verdade.
 - **O boneco segue roteiro** (`src/game/lessons.ts`), só por `InputFrame`: corta a cada 1,6–2,4 s alternando a altura
   e nunca se defende (guarda, aparo, resposta); parado de guarda baixa (fresta, mordschlag, execução) ou de guarda
   fechada (chute, agarrar). Previsível de propósito: a lição é a sua técnica, não ler o adversário.
 - **Contagem pelos eventos da sim:** `clash` com você bloqueando, `parry` (e `perfect`), `hit` com `riposte`, `hit`
   de estocada com `gap`, `kick` que deixou `guardBreak`, `hit` contundente na cabeça em mordschlag, `grapple` de
   derrubada que deu certo, `execution`. Erros comuns viram dica no painel ("Tarde. Olhe o anel…", "Resvalou na placa…").
-- **Concluída, a próxima entra em 3,5 s;** a última volta ao menu. Painel no canto superior esquerdo: lição n de 9,
+- **Concluída, a próxima entra em 3,5 s;** a última volta ao menu. Painel no canto superior esquerdo: lição n de 11,
   objetivo, teclas, losangos do progresso, dica.
 - **Teste:** um aluno roteirizado (só InputFrame, sem tocar na sim) completa cada lição; ninguém morre de golpe; a
   execução mata. Chute só encosta a ~1 m (o aluno de 1,07 m errava todos), por isso o texto diz "chegue perto".
@@ -369,7 +369,8 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   segurando, saque/bandagem (Q cancela), contra-golpe, executar, golpe vindo (aparar ou golpear o agarrão), rolamento,
   encaixe do combo, luta perto (cortar, investida, estocada, guarda, chute se o outro guarda, agarrar a menos de
   1,8 m, travar), fora de luta (saquear, enfaixar, travar, correr, rolar, empunhadura). As urgentes acendem em dourado.
-  Só lê o estado da sim; muda o DOM no máximo 10 vezes por segundo. Desliga nas Opções.
+  Só lê o estado da sim; muda o DOM no máximo 10 vezes por segundo. Opções: Automático (só o essencial até concluir o
+  treino), Completo ou Desligado (ver "Jogador novo").
 - **Comandos simples (sem sequência longa para decorar):** cada um é uma tecla só no momento certo.
   - Fila de golpes: esquerdo, R ou Q apertados durante um golpe ficam guardados 0,35 s e saem no encaixe do combo.
   - Investida: golpe correndo (Shift) sai com 25% mais força, passo longo e o cavaleiro não freia; +6 de fôlego.
@@ -505,7 +506,7 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
   `STEP_IN` (combat.ts): no preparo e no início do golpe, alvo em pé no cone de ±34° até `reach + 0,8` → anda até
   `reach − 0,1` (4,2 m/s) e gira 1,6× mais rápido para ele. `strikeReach = reach + 0,6` é a borda da mira dourada.
   `HIT_SLACK` 5 cm só nos cortes. `tests/alcance.test.ts` garante acerto na borda e erro 0,7 m além.
-- **Anel do aviso:** rótulo "Dir quando fechar" → "Dir: aparar" → "Dir: AGORA" (agarrão: "Esq: golpe vence").
+- **Anel do aviso:** o rótulo diz o que apertar, com o desenho do mouse (texto atual em "Jogador novo").
 
 ## Fôlego mais generoso (17/12/2026)
 - Pedido do dono. `STAMINA` em knight.ts: gasto ×0,75, recupera 26/s menos 6×peso, pausa 0,5 s. Vale para todos
@@ -693,3 +694,34 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 - **Golpe de escudo:** alcance 1,55 m à frente, empurra, tira equilíbrio e quebra a guarda (o escudo grande mais forte e
   mais lento). Contra escudo erguido vale metade. Números em `data/damage.json` (`spearThrow`, `shieldBash`).
 - Os bots ainda **não usam** nenhum dos dois.
+
+## Jogador novo (24/12/2026)
+Um playtest de fora (janela de ~500×684, toques curtos de tecla) travou na lição 1, perdeu duas vezes no Escudeiro (uma em
+14 s) e morreu com as 2 bandagens na bolsa. Regra geral do que mudou: o jogo diz na hora e com todas as letras o que fazer.
+- **Mira travada no peito:** com Tab e o mouse parado, a altura do golpe saía da inclinação da câmera, que olha de cima
+  (desde 19/12): todo corte ia para as pernas ou passava no vazio. Agora sai da reta entre o meu peito e o do alvo mais o
+  ajuste do mouse; no plano é o corte do meio em qualquer classe e distância, e a cavalo ou na ladeira acompanha.
+- **Seta do lado do corte:** uma marca de um lado da mira mostra de onde o golpe vem: dourada quando A/D (ou a postura)
+  escolheu, fraca quando vai só alternar. Usa a mesma função da sim (`nextCut`), então nunca mente. Some quando o clique
+  não é corte, agarrado, montado, na pausa, no replay e com "Aviso de golpe: Desligado".
+- **Lição 1:** o passo de chegar perto fecha a 1,9 m (a 2,6 m o corte parado não alcança); o último passo diz de que lado
+  veio o primeiro corte e qual tecla falta; a dica de erro fica até o próximo lance. Golpe que termina sem tocar em nada
+  explica por quê: de longe, baixo demais ou sem travar (também em Resposta, Fresta e Mordschlag).
+- **Bandagem:** o aviso vai no meio da tela (sangramento ≥ 0,5 e com bandagem; "muito" a partir de 2; "afaste-se" com
+  inimigo a menos de 4 m), com barra enquanto enfaixa ou bebe, e a tela de morte lembra quem morreu com bandagem sobrando
+  e 15 ou mais de vida perdida sangrando. B ou H no meio de um golpe fica guardado 1,2 s em vez de ser ignorado; atacar,
+  guardar, rolar, chutar, agarrar, usar o T ou levar mais de 2 de dano desiste. Vale o último comando; B e H juntos, o B.
+- **Começo:** sem lição concluída e com menos de 3 duelos, o Treino ganha o selo "Comece aqui" e o Duelo uma linha com a
+  lição 1. A dificuldade fica no pé fixo do Duelo e de Times, junto do botão: no meio das cartas ninguém a via.
+- **Ficha da classe com números, tirados dos dados** (`src/ui/classsheet.ts`). Proteção: fração do dano que a armadura
+  segura (corte, estocada e pancada, frestas incluídas; escudo à parte). Alcance: o da arma; arco e besta, até onde a mira
+  compensa a queda; cajado, até onde a brasa vai. Agilidade: kg de armadura, arma e escudo. Força: vida tirada de um peito
+  nu e, ao lado, quanto passa numa couraça de placa (sem isso o machado parecia melhor que a maça contra placa).
+- **Painel de teclas curto:** em Automático (o padrão) mostra só o essencial da arma na mão, o urgente, o B quando há o que
+  enfaixar, E e I no battle royale e a tecla da lição; fica completo depois do treino. Controles em sete grupos, com só "O
+  básico" aberto.
+- **Aviso de aparo:** um texto só do começo ao fim do golpe ("Aparar" ou "Golpeie!", com o botão do mouse), 18 a 25 px, em
+  fundo escuro e parado abaixo do anel: o golpe leva ~0,6 s e não dá tempo de reler. Quem muda é cor, tamanho e brilho.
+- **Tela de fim e janela pequena:** no fim só a tela de fim (nada do HUD por trás). Abaixo de 960×540 uma faixa pede janela
+  maior e a ficha da classe sai em vez de ser cortada. Não há layout de celular: o jogo é de teclado e mouse.
+- **De fora, de propósito:** sangramento mais lento. É a identidade do jogo, e quem morria não sabia do B.
