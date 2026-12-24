@@ -38,7 +38,7 @@ import { PlayerInput, lockPointer, lockedPitch } from './ui/input.ts';
 import { Menu, previewFrame, noRoomServerHere, type Settings } from './ui/menu.ts';
 import { loadJolt } from './sim/physics/jolt.ts';
 import { Hud, threatLead, staminaRefused } from './ui/hud.ts';
-import { LoadingScreen, nextPaint, type LoadStep } from './ui/loading.ts';
+import { LoadingScreen, WarmModes, nextPaint, type LoadStep } from './ui/loading.ts';
 import { KeyHints, BOW_TAB_RANGE, MOUNT_TAB_RANGE } from './ui/keyhints.ts';
 import { FixedLoop } from './core/loop.ts';
 import { BTN, neutralInput, type InputFrame } from './sim/input.ts';
@@ -339,7 +339,7 @@ async function boot() {
   const tuner = new PerfTuner(gfx, !presetParam && savedPreset() === null && !shot && !demo && scene !== 'bench');
   // o ajuste automático desceu o preset: sempre avisa (a escolha gravada do jogador não muda; ver autoSavePreset)
   // preset mudou: todos os shaders mudam; o quadro de pré-aquecimento compila tudo de uma vez (não aos poucos, a cada coisa que aparece)
-  tuner.onPresetChange = (p) => { warmPending = true; env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
+  tuner.onPresetChange = (p) => { warmPending = true; warmModes.reset(); env.applyShadowPreset(); views?.applyPreset(gfx); menu.setPreset(p); hud.toast(`Gráficos: ${PRESETS[p].label} (estava lento; muda em Opções)`, 3); };
   let audio: AudioEngine | null = null;
 
   const applySettings = (s: Settings) => {
@@ -365,6 +365,8 @@ async function boot() {
   let warmPending = false;
   /** o aquecimento que vem aí é o da prévia do menu: sem tela de carregamento */
   let warmSilent = false;
+  /** modos que já compilaram tudo neste preset (a tela de carregamento só aparece neles se demorar) */
+  const warmModes = new WarmModes();
   let fxFrozen = false;
   let endAt = -1, cineEndT = -1, restartAt = -1;
   let paused = false, pausedAt = 0, everLocked = false;
@@ -409,6 +411,7 @@ async function boot() {
       if (!ld.active && !warmSilent) ld.begin([{ id: 'shaders', label: 'Aplicando os gráficos', weight: 2 }, { id: 'gpu', label: 'Aquecendo a placa de vídeo', weight: 1 }], 'Aplicando os gráficos');
       await ld.enter('shaders');
       await gfx.prewarmAsync(views.horses.hiddenRoots(), (done, total) => ld.progress(total ? done / total : 1, total ? `${done}/${total}` : ''), () => ld.enter('gpu'));
+      warmModes.finish();
       tuner.settle(performance.now());
     } finally {
       loading = false; warmSilent = false;
@@ -421,14 +424,17 @@ async function boot() {
   const load = async (cfg: MatchCfg) => {
     loading = true;
     warmPending = true;
-    // trocar a classe da prévia do menu é rápido e já tem o seu aviso; recomeçar a mesma partida (outro boneco, revanche) só mostra a tela se demorar
+    // trocar a classe da prévia do menu é rápido e já tem o seu aviso; recomeçar a mesma partida (outro boneco, revanche) ou
+    // voltar a um modo que já compilou os shaders só mostra a tela se demorar
     const preview = cfg.mode === 'menu' && !!match && match.cfg.mode === 'menu';
     const again = !!match && match.cfg.mode === cfg.mode;
-    if (!preview) ld.begin(LOAD_STEPS, cfg.mode === 'menu' ? 'Abrindo o pátio' : 'Preparando a partida', again ? 450 : 0);
+    const warm = warmModes.begin(`${cfg.mode}|${cfg.map ?? ''}|${cfg.mounted ? 'cavalo' : ''}`);
+    if (!preview) ld.begin(LOAD_STEPS, cfg.mode === 'menu' ? 'Abrindo o pátio' : 'Preparando a partida', again ? warmModes.delayMs : warm);
     const enter = (id: string, d?: string) => (preview ? Promise.resolve() : ld.enter(id, d));
     try {
       // a tela aparece (e desenha) antes de qualquer trabalho pesado, inclusive soltar a partida anterior
       await enter('mapa');
+      gfx.keepShaders(); // os shaders da partida anterior ficam para esta (senão o three apaga e compila tudo de novo)
       if (views) views.dispose();
       if (match) match.dispose();
       // cavalos: a opção do menu (ou ?horses=0/1); online e prints ficam sem, para não mudar a partida dos outros nem as fotos
@@ -833,7 +839,7 @@ async function boot() {
   brhud.onNew = rematch;
   brhud.onMenu = () => void toMenu();
   brhud.onWatch = brWatch;
-  menu.onPreset = (p) => { warmPending = true; tuner.cancel(); choosePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
+  menu.onPreset = (p) => { warmPending = true; warmModes.reset(); tuner.cancel(); choosePreset(p); gfx.setPreset(p); env.applyShadowPreset(); views?.applyPreset(gfx); };
   menu.onSettings = (st) => {
     applySettings(st);
     // prévia: o cavaleiro ao fundo passa a ser a classe escolhida

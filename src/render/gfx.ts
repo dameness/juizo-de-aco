@@ -13,6 +13,7 @@ import { lut3D } from 'three/addons/tsl/display/Lut3DNode.js';
 import { motionBlur } from 'three/addons/tsl/display/MotionBlur.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { PRESETS, type Preset, type PresetName } from './presets.ts';
+import { ShaderKeep } from './shaderkeep.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
 
@@ -79,6 +80,10 @@ export class Gfx {
         const u = new URL(location.href); u.searchParams.set('backend', 'webgl2'); location.replace(u.toString());
       });
     }
+    // WebGPU não roda na nuvem (sem GPU), então lá fica como sempre foi até ser conferido no PC: ?manter=1 liga, ?manter=0
+    // desliga (também no WebGL2, para comparar)
+    const manter = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('manter') : null;
+    if (manter !== '0' && (this.backend === 'webgl2' || manter === '1')) this.keep = new ShaderKeep(this.renderer);
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
@@ -94,7 +99,13 @@ export class Gfx {
   /** Redimensionar limpa o canvas: só acontece logo antes de desenhar (senão pisca um quadro preto). */
   private needResize = false;
 
+  /** shaders segurados entre partidas (só no WebGL2 por padrão: ver `init`); null = cada troca recompila tudo */
+  private keep: ShaderKeep | null = null;
+  /** Chamar ao trocar de partida, antes de descartar a anterior: os shaders dela ficam para a próxima. */
+  keepShaders() { this.keep?.keep(true); }
+
   setPreset(name: PresetName) {
+    this.keep?.drop();
     this.preset = PRESETS[name];
     this.renderScale = this.preset.renderScale;
     this.resize();
@@ -284,6 +295,11 @@ export class Gfx {
       const td = performance.now();
       this.lastWarm.drawMs = td - tc;
       this.lastWarm.progsAsync = p1 - p0; this.lastWarm.progsFrame = this.info().progs - p1;
+      this.keep?.keep();
+      // a tela de carregamento pode estar escondida (troca curta): o quadro com tudo à mostra não pode ficar no canvas
+      // enquanto a GPU termina; o de verdade, desenhado antes de ceder ao navegador, cobre
+      restore();
+      this.render();
       await onGpu?.();
       // o driver só compila de fato no primeiro desenho (SwiftShader/ANGLE, e vários drivers de GPU de verdade): sem esperar
       // aqui o jogo seria solto com a GPU ainda ocupada e os primeiros quadros demorariam segundos
@@ -335,7 +351,10 @@ export class Gfx {
       }
       o.visible = true; o.frustumCulled = false;
     });
+    let undone = false;
     return () => {
+      if (undone) return;
+      undone = true;
       for (let i = 0; i < saved.length; i++) { saved[i].visible = (flags[i] & 1) !== 0; saved[i].frustumCulled = (flags[i] & 2) !== 0; }
       for (const o of [...tmp.children]) tmp.remove(o);
       this.scene.remove(tmp);

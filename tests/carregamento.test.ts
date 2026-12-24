@@ -112,6 +112,19 @@ describe('LoadingScreen', () => {
     await ld.done();
   });
 
+  it('carga com atraso aparece pelo relógio, mesmo sem etapa nova; se acabou antes, não aparece mais', async () => {
+    const { ld, root } = makeScreen();
+    root.classList.add('hidden');
+    ld.begin(STEPS, 'Espera', 5);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(root.has('hidden')).toBe(false);
+    root.classList.add('hidden');
+    ld.begin(STEPS, 'Curta', 20);
+    await ld.done();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(root.has('hidden')).toBe(true);
+  });
+
   it('uma carga nova zera a anterior (log e barra)', async () => {
     const { ld, kids } = makeScreen();
     ld.begin(STEPS); await ld.enter('a'); await ld.enter('b'); await ld.done();
