@@ -1691,7 +1691,7 @@ async function boot() {
         head: 'Liça a cavalo · treino livre',
         title: 'Golpe a galope',
         goal: 'Galope até o boneco (o losango dourado), passe ao lado dele e golpeie na passagem.',
-        keys: `W anda · Shift galopa · o mouse vira e mira · Esq ${spear ? 'estoca' : 'golpeia'}: aperte uns 4 m antes de chegar · Tab trava no boneco · Espaço empina · E desmonta parado`,
+        keys: `W anda · Shift galopa · o mouse vira e mira · botão esquerdo ${spear ? 'estoca' : 'golpeia'}: aperte uns 4 m antes de chegar · Tab trava no boneco · Espaço empina · E desmonta parado`,
         tip: `Arma: ${wt ? wt.name.toLowerCase() : 'nenhuma'}.${swapped ? ' A sua classe não luta a cavalo: aqui vai de Duelista.' : ''}`,
         done: tiltHits ? `Acertos: ${tiltHits} · a galope: ${tiltGallop}` : '',
       });

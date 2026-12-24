@@ -231,5 +231,7 @@ describe('painel: teclas em HTML', () => {
     expect(h).toContain('<kbd>Shift</kbd>');
     expect(h).toContain('botão esquerdo');
     expect(keyHtml('Esq / R')).toContain('<kbd>R</kbd>');
+    // com o arco tenso a tecla não aparece abreviada: a palavra e o desenho do mouse
+    expect(keyHtml('Soltar Esq')).toMatch(/^<i>soltar<\/i><svg class="mouse"/);
   });
 });

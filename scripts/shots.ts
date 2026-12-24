@@ -33,13 +33,13 @@ export const SCENES: Record<string, string> = {
   gore: 'scene=sandbox&shot=gore&foe=gambeson&foe2=mail',
   exec: 'scene=sandbox&shot=exec&foe=fullplate&loadout=duelist',
   'exec-decap': 'scene=sandbox&shot=exec&foe=duelist&loadout=brute&at=0.6',
-  duelo: 'scene=duel&shot=duelo&loadout=duelist&foe=fullplate&diff=campeao&seed=3&min=4',
+  duelo: 'scene=duel&shot=duelo&loadout=duelist&foe=fullplate&diff=campeao&seed=10&min=4',
   castelo: 'shot=castelo&seed=2',
   'castelo-raio': 'shot=castelo&flash=0.9&oy=2.6&op=0.12&od=9&oh=1.8',
   menu: 'shot=menu',
   'menu-opcoes': 'shot=menu&panel=options',
   'menu-br': 'shot=menu&panel=br',
-  pausa: 'scene=duel&shot=duelo&loadout=duelist&foe=mail&diff=campeao&seed=3&min=3&pause',
+  pausa: 'scene=duel&shot=duelo&loadout=duelist&foe=mail&diff=campeao&seed=2&min=3&pause',
   // cavalo montado visto de lado: pelagem (look 0..15) e andadura (gait 0 parado, 1 passo, 2 trote, 3 galope)
   cavalo: 'shot=cavalo&look=1&gait=0&seed=2',
   'cavalo-galope': 'shot=cavalo&look=5&gait=3&seed=2',
@@ -68,17 +68,17 @@ export const SCENES: Record<string, string> = {
   lica: 'scene=sandbox&mounted&seed=2',
   'cav-hud': 'shot=cavalo&look=0&gait=3&seed=2&play&at=5&atk=1.2',
   'cav-golpe': 'shot=cavalo&look=2&gait=2&seed=2&dy=-0.6&od=3.6&oh=0.2&atk=0.5',
-  'duelo-lanca': 'scene=duel&shot=duelo&loadout=spearman&foe=fullplate&diff=campeao&seed=3&min=4',
-  'duelo-machado': 'scene=duel&shot=duelo&loadout=axeman&foe=mail&diff=campeao&seed=3&min=4',
-  'duelo-maca': 'scene=duel&shot=duelo&loadout=maceman&foe=fullplate&diff=campeao&seed=3&min=4',
+  'duelo-lanca': 'scene=duel&shot=duelo&loadout=spearman&foe=fullplate&diff=campeao&seed=2&min=4',
+  'duelo-machado': 'scene=duel&shot=duelo&loadout=axeman&foe=mail&diff=campeao&seed=8&min=4',
+  'duelo-maca': 'scene=duel&shot=duelo&loadout=maceman&foe=fullplate&diff=campeao&seed=2&min=4',
   // arqueiro: tensionando o arco contra a malha, a flecha que entra, e o duelista caçando um arqueiro
-  'arco-tenso': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=3&min=3&stop=draw',
+  'arco-tenso': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=10&min=3&stop=draw',
   'arco-acerto': 'scene=duel&shot=duelo&loadout=archer&foe=gambeson&diff=campeao&seed=3&min=2',
-  'arco-perto-lado': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=3&min=3&stop=draw&cam=orbit&oy=1.57&od=2.2',
-  'arco-perto-frente': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=3&min=3&stop=draw&cam=orbit&oy=2.6&od=2.4',
+  'arco-perto-lado': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=10&min=3&stop=draw&cam=orbit&oy=1.57&od=2.2',
+  'arco-perto-frente': 'scene=duel&shot=duelo&loadout=archer&foe=mail&diff=campeao&seed=10&min=3&stop=draw&cam=orbit&oy=2.6&od=2.4',
   // besteiro: mirando no ombro (de lado e de frente) e girando a manivela
-  'besta-mira': 'scene=duel&shot=duelo&loadout=crossbowman&foe=mail&diff=campeao&seed=3&min=2&stop=draw',
-  'besta-mira-lado': 'scene=duel&shot=duelo&loadout=crossbowman&foe=mail&diff=campeao&seed=3&min=2&stop=draw&cam=orbit&oy=1.57&od=2.2',
+  'besta-mira': 'scene=duel&shot=duelo&loadout=crossbowman&foe=mail&diff=campeao&seed=3&min=0.2&stop=draw',
+  'besta-mira-lado': 'scene=duel&shot=duelo&loadout=crossbowman&foe=mail&diff=campeao&seed=3&min=0.2&stop=draw&cam=orbit&oy=1.57&od=2.2',
   'besta-recarga': 'scene=duel&shot=duelo&loadout=crossbowman&foe=mail&diff=campeao&seed=3&min=2&stop=reload&cam=orbit&oy=2.2&od=2.4',
   'besta-br': 'shot=br&seed=7&at=150&zs=0.3',
   'mago-conjura': 'scene=duel&shot=duelo&loadout=sorcerer&foe=mail&diff=campeao&seed=3&min=2&stop=draw&cam=orbit&oy=2.4&od=2.6',
@@ -107,7 +107,7 @@ export const SCENES: Record<string, string> = {
   'menu-duelo': 'shot=menu&panel=duel',
   // defesa: aviso do golpe (anel do tempo do parry) e o instante de um aparo perfeito
   aviso: 'scene=duel&shot=aviso&loadout=duelist&foe=mail&diff=campeao&seed=5',
-  aparo: 'scene=duel&shot=aparo&loadout=duelist&foe=fullplate&diff=campeao&seed=5',
+  aparo: 'scene=duel&shot=aparo&loadout=duelist&foe=fullplate&diff=campeao&seed=3',
   // agarrão: segurando pelo colarinho (painel de técnicas) e um instante depois da derrubada
   agarrao: 'scene=duel&shot=agarrao&loadout=duelist&foe=fullplate&diff=campeao&seed=5',
   derrubada: 'scene=duel&shot=derrubada&loadout=duelist&foe=fullplate&diff=campeao&seed=2',
@@ -140,7 +140,7 @@ export const SCENES: Record<string, string> = {
   'montado-sorcerer-34': 'shot=cavalo&loadout=sorcerer&look=6&gait=2&seed=2&dy=-0.7&od=3.6',
   'montado-spearman-perna': 'shot=cavalo&loadout=spearman&look=3&gait=0&seed=2&od=2.8&oh=-0.3',
   // câmera de cinema (replay/execução) atrás do muro do pátio: com clear ela fica do lado de dentro
-  'cine-muro': 'scene=duel&shot=duelo&loadout=duelist&foe=mail&diff=campeao&seed=3&min=4&cam=orbit&od=30&op=0.15&clear',
+  'cine-muro': 'scene=duel&shot=duelo&loadout=duelist&foe=mail&diff=campeao&seed=2&min=4&cam=orbit&od=30&op=0.15&clear',
   // HUD do BR em 1280×720 com você vivo, no meio dos outros
   'hud-br': 'shot=br&seed=4&at=70',
   // armeiros do BR de perto: armas de ponta para baixo (lança, besta, montante)

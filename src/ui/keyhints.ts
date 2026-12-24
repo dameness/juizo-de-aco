@@ -354,9 +354,9 @@ export function mouseIcon(btn: 'l' | 'r' | 'm'): string {
     + `<path class="body" d="M2 12.6h16V19c0 4.6-3.6 7.8-8 7.8S2 23.6 2 19z"/></svg>`;
 }
 
-/** Tecla do painel em HTML: 'Esq' e 'Dir' viram o mouse; 'A / B' e 'A+B' viram teclas separadas. */
+/** Tecla do painel em HTML: 'Esq' e 'Dir' viram o mouse; 'A / B' e 'A+B' viram teclas separadas; 'Soltar X', a palavra e a tecla. */
 export function keyHtml(k: string): string {
-  const one = (t: string) => (t === 'Esq' ? mouseIcon('l') : t === 'Dir' ? mouseIcon('r') : t === 'Mouse' ? mouseIcon('m') : `<kbd>${esc(t)}</kbd>`);
+  const one = (t: string): string => (t.startsWith('Soltar ') ? `<i>soltar</i>${one(t.slice(7))}` : t === 'Esq' ? mouseIcon('l') : t === 'Dir' ? mouseIcon('r') : t === 'Mouse' ? mouseIcon('m') : `<kbd>${esc(t)}</kbd>`);
   return k.split(' / ').map((alt) => alt.split('+').map(one).join('<i>+</i>')).join('<i>/</i>');
 }
 
