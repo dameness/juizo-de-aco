@@ -354,6 +354,8 @@ export class Hud {
   }
 
   private careKey = '';
+  /** o aviso de sangramento ou a barra está na tela (o rótulo do aparo fica acima) */
+  private careOn = false;
   /** do jogador, para a tela de fim: bandagens enquanto vivo e se morreu */
   private bandsLeft = 0;
   private died = false;
@@ -380,6 +382,7 @@ export class Hud {
       for (const o of me.host.knights) if (o !== me && !o.dead && !me.isAlly(o)) near = Math.min(near, me.distanceTo(o));
       w = bleedWarning(me.bleed, me.eq.bandages, near);
     }
+    this.careOn = busy || !!w;
     const key = w ? `${w.text}|${w.heavy}` : '';
     if (key === this.careKey) return;
     this.careKey = key;
@@ -603,8 +606,9 @@ export class Hud {
     this.els['th-ring'].style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
     const lbl = this.els['th-lbl'];
     // parado abaixo do anel no tamanho máximo (~100 px de raio): o anel não passa por cima e o texto não anda enquanto
-    // se lê; perto do pé da tela, sobe o quanto precisar para caber
-    lbl.style.top = `${Math.round(Math.max(36, Math.min(108, innerHeight - t.y - 48)))}px`;
+    // se lê; sobe o quanto precisar para caber acima do pé da tela, ou do aviso de sangramento e da barra (CSS .bleed-mid)
+    const floor = this.careOn ? Math.min(innerHeight * 0.76, innerHeight - 134) - 4 : innerHeight - 8;
+    lbl.style.top = `${Math.round(Math.max(36, Math.min(108, floor - t.y - 40)))}px`;
     // um texto só do começo ao fim do golpe (quem muda é a cor, o tamanho e o brilho, pelo CSS do estado)
     const kind = t.grab ? 'grab' : 'parry';
     if (lbl.dataset.kind !== kind) {
