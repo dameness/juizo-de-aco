@@ -1,6 +1,6 @@
 // Ficha da classe no menu (números tirados dos dados) e a condição do "Comece aqui".
 import { describe, expect, it } from 'vitest';
-import { classSheet } from '../src/ui/classsheet.ts';
+import { classSheet, powerOf } from '../src/ui/classsheet.ts';
 import { showStartHint } from '../src/ui/menu.ts';
 import { LOADOUT_INFO } from '../src/game/match.ts';
 import { ARROW, BOLT, LOADOUTS, SPELL, WEAPONS } from '../src/sim/data.ts';
@@ -31,6 +31,18 @@ describe('ficha das classes', () => {
     expect(p('mail')).toBeLessThan(p('duelist'));
     expect(p('duelist')).toBeLessThan(p('fullplate'));
     expect(p('fullplate')).toBeLessThan(100);
+  });
+  it('a força mostra o que muda na placa: o corte resvala, a maça e o virote passam', () => {
+    const p = (lo: string) => powerOf(lo);
+    for (const lo of Object.keys(LOADOUT_INFO)) expect(p(lo).plate, lo).toBeLessThan(p(lo).bare);
+    expect(p('duelist').plate).toBeLessThan(p('duelist').bare * 0.25);
+    expect(p('maceman').plate).toBeGreaterThan(p('duelist').plate * 2);
+    expect(p('crossbowman').plate).toBeGreaterThan(p('archer').plate);
+    expect(classSheet('duelist').power.text).toMatch(/^\d+ · na placa \d+$/);
+    // os losangos separam as classes (não ficam todas no máximo)
+    const pips = Object.keys(LOADOUT_INFO).map((lo) => classSheet(lo).power.pips);
+    expect(pips.filter((n) => n === 5).length).toBeLessThanOrEqual(2);
+    expect(new Set(pips).size).toBe(5);
   });
 });
 

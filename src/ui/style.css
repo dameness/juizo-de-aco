@@ -129,7 +129,7 @@ label.row:has(input[type=checkbox]) { justify-content: flex-start; cursor: point
 .preview .pv-name { font-family: var(--font); font-weight: 700; font-size: 28px; letter-spacing: 0.06em; margin: 4px 0 2px; color: #efe6d4; text-shadow: 0 2px 0 #000, 0 0 20px rgba(160,20,10,0.35); }
 .preview .pv-desc { margin: 0 0 12px; font-style: italic; color: var(--dim); font-size: 15.5px; line-height: 1.25; }
 .preview .pv-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 6px 0; font-family: var(--font); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: #a8987f; }
-.preview .pv-val { margin-left: auto; font-style: normal; font-size: 12.5px; letter-spacing: 0.03em; text-transform: none; white-space: nowrap; color: #efe6d4; }
+.preview .pv-val { margin-left: auto; font-family: var(--body); font-style: normal; font-size: 15px; letter-spacing: 0; text-transform: none; white-space: nowrap; color: #efe6d4; }
 .preview .pv-pips { display: flex; gap: 7px; padding-right: 3px; }
 .preview .pv-pips b { width: 9px; height: 9px; transform: rotate(45deg); background: rgba(255,255,255,0.07); border: 1px solid rgba(200,185,160,0.28); transition: background 0.2s, box-shadow 0.2s; }
 .preview .pv-pips b.on { background: linear-gradient(135deg, #e0503a, #7a0d0d); border-color: #e46a50; box-shadow: 0 0 7px rgba(210,50,30,0.55); }
