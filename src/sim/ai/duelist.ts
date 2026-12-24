@@ -29,13 +29,19 @@ export interface DiffDef {
   walk?: boolean;
   /** só executa quem está caído: quem está de pé atordoado leva golpe, não a adaga no visor */
   mercy?: boolean;
+  /** velocidade dos golpes (< 1 = armado mais longo, dá tempo de ver e aparar; padrão 1). Quem aplica é Match.spawn, pela
+   *  cfg da partida, nunca o bot: no online o servidor cria bots que os clientes não têm. */
+  swing?: number;
+  /** o quanto pune abertura (golpe errado, recuo, aparado): multiplica a chance de golpear na hora, e abaixo de 1 a
+   *  abertura não apressa a investida, que vem só no ritmo dele (padrão 1) */
+  punish?: number;
 }
 
 /** A dificuldade muda o tempo de reação (s) e o erro (0..1: mira, tempo do parry, leitura); o Escudeiro, o mais fácil,
  *  também chega andando, ataca bem menos, quase não agarra e não executa quem está de pé (era quase igual ao Cavaleiro:
  *  cruzava o pátio correndo em 2 s, agarrava, desarmava e executava; arqueiro, besteiro e feiticeiro morriam em segundos). */
 export const DIFFICULTIES: Record<Difficulty, DiffDef> = {
-  escudeiro: { name: 'Escudeiro', desc: 'chega andando, ataca pouco, erra muito', reaction: 0.48, error: 0.72, pace: 2.2, grab: 0.12, walk: true, mercy: true },
+  escudeiro: { name: 'Escudeiro', desc: 'ataca pouco e devagar: dá tempo de ver e aparar', reaction: 0.48, error: 0.72, pace: 2.2, grab: 0.12, walk: true, mercy: true, swing: 0.8, punish: 0.5 },
   cavaleiro: { name: 'Cavaleiro', desc: 'duelista honesto', reaction: 0.28, error: 0.34, pace: 1.15, grab: 0.75 },
   campeao: { name: 'Campeão', desc: 'lê a guarda e pune', reaction: 0.19, error: 0.16 },
   carrasco: { name: 'Carrasco', desc: 'quase não erra', reaction: 0.13, error: 0.06 },
@@ -309,9 +315,9 @@ export class DuelBot {
       return out;
     }
     const oppBusy = ATTACKS.has(s.act) && s.phase !== 'recover';
-    const opening = this.opening(s);
+    const opening = this.opening(s), punish = this.diff.punish ?? 1;
     // pune na hora: inimigo aberto e alguma técnica já ao alcance
-    if (ready && opening >= 0.85 && !lowStamina && this.rng.chance((0.3 - this.diff.error * 0.15) / pace)) {
+    if (ready && opening >= 0.85 && !lowStamina && this.rng.chance((0.3 - this.diff.error * 0.15) * punish / pace)) {
       const t = this.pickTech(target, s, dist, scale, false);
       if (t && t.kind !== 'mord' && Math.abs(dist - t.dist * scale) < t.tol + 0.12) {
         this.strike(out, t, this.chargeWanted(s));
@@ -321,7 +327,7 @@ export class DuelBot {
       }
     }
     // espreita -> pressão: o bot decide entrar quando vê abertura ou quando perde a paciência
-    if (this.mode === 'watch' && ready && !lowStamina && !oppBusy && (opening >= 0.7 || this.tick >= this.pressAt)) {
+    if (this.mode === 'watch' && ready && !lowStamina && !oppBusy && ((opening >= 0.7 && punish >= 1) || this.tick >= this.pressAt)) {
       this.plan = this.pickTech(target, s, dist, scale, false);
       this.aimErr = this.rng.gauss() * this.diff.error * 0.12;
       if (this.plan) { this.mode = 'press'; this.planUntil = this.tick + Math.round(this.rng.range(1.0, 2.0) / DT); this.commitAt = this.tick + Math.round(this.rng.range(0.05, 0.45) / DT); }

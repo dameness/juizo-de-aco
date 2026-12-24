@@ -2,7 +2,7 @@
 import { Sim } from '../../src/sim/sim.ts';
 import { neutralInput } from '../../src/sim/input.ts';
 import { courtyardWorld } from '../../src/sim/world/arenas.ts';
-import { DuelBot, type Difficulty } from '../../src/sim/ai/duelist.ts';
+import { DIFFICULTIES, DuelBot, type Difficulty } from '../../src/sim/ai/duelist.ts';
 
 export interface DuelResult {
   seed: number; loA: string; loB: string; dur: number; winner: -1 | 0 | 1; cause: string; nan: boolean;
@@ -19,6 +19,8 @@ export async function runDuel(seed: number, loA: string, loB: string, dA: Diffic
   const a = sim.addKnight(sa.pos, sa.yaw, loA, 'A');
   const b = sim.addKnight(sb.pos, sb.yaw, loB, 'B');
   const bots = [new DuelBot(a, dA, seed * 2 + 1), new DuelBot(b, dB, seed * 2 + 2)];
+  // golpe mais lento do Escudeiro (na partida quem aplica é Match.spawn)
+  a.combat.swing = DIFFICULTIES[dA].swing ?? 1; b.combat.swing = DIFFICULTIES[dB].swing ?? 1;
   const ins = [neutralInput(sa.yaw), neutralInput(sb.yaw)];
   const r: DuelResult = { seed, loA, loB, dur: maxSec, winner: -1, cause: 'tempo', nan: false, hits: 0, gaps: 0, parries: 0, blocks: 0, severs: 0, executions: 0, rolls: 0, kicks: 0, grabs: 0, grabbed: 0, techs: {} };
   let end = -1;
