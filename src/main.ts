@@ -1610,6 +1610,7 @@ async function boot() {
       endAt = t;
       // torneio: conta na hora (sair antes da tela de fim não apaga a derrota)
       tEnd = null;
+      if (scene === 'duel' && !shot) menu.duelDone();
       const cid = m.cfg.champion;
       if (scene === 'duel' && inTourney && cid && tourney && !tourney.over && cid === currentChampion(tourney)?.id) {
         const c = championById(cid)!, won = !!p && m.result.winner === p.id;

@@ -8,6 +8,7 @@ import type { WarnMode } from './hud.ts';
 import { LESSONS, LESSONS_DONE_KEY, parseLessonsDone } from '../game/lessons.ts';
 import { CHAMPIONS, TOURNEY_CHANCES, type TourneyState } from '../game/tourney.ts';
 import { ladderHtml } from './tourneyui.ts';
+import { classSheet } from './classsheet.ts';
 import type { LobbyState } from '../net/client.ts';
 
 export interface Settings { volume: number; sensitivity: number; invertY: boolean; loadout: string; foe: string; difficulty: Difficulty; warn: WarnMode; /** times: por lado ('4', '6', '8') */ teamSize: string;
@@ -65,21 +66,11 @@ const CONTROLS: [string, string][] = [
   ['F3', 'medidor de desempenho'],
 ];
 
-/** Ficha da prévia: proteção, alcance, agilidade, força do golpe (1 a 5) e uma dica de jeito de lutar. */
-const CLASS_SHEET: Record<string, { s: [number, number, number, number]; tip: string }> = {
-  gambeson: { s: [1, 1, 5, 1], tip: 'Leve e rápido, mas cada golpe que entra machuca.' },
-  mail: { s: [2, 3, 4, 3], tip: 'A malha segura cortes; estocadas e pancadas passam.' },
-  duelist: { s: [4, 3, 3, 3], tip: 'Equilibrado: apare e estoque nas frestas da placa.' },
-  fullplate: { s: [5, 3, 2, 3], tip: 'Cortes resvalam na placa. Tema maças e frestas.' },
-  brute: { s: [3, 4, 2, 5], tip: 'Montante de golpes largos e pesados, lento para voltar.' },
-  axeman: { s: [2, 3, 3, 5], tip: 'Corta fundo e decepa o que não tem placa.' },
-  maceman: { s: [4, 2, 3, 4], tip: 'Amassa a placa e atordoa; precisa chegar perto.' },
-  spearman: { s: [3, 5, 3, 3], tip: 'Segura o inimigo na ponta da lança e estoca.' },
-  archer: { s: [1, 5, 4, 2], tip: 'Segure para tensionar; a flecha cai com a distância.' },
-  crossbowman: { s: [3, 5, 2, 4], tip: 'Um tiro que fura a placa, depois 2,6 s girando a manivela. Escolha bem a hora.' },
-  sorcerer: { s: [1, 4, 4, 3], tip: 'Segure para concentrar a brasa; R empurra quem chega perto. A essência volta sozinha.' },
-};
-const SHEET_LABELS = ['Proteção', 'Alcance', 'Agilidade', 'Força'];
+const SHEET_LINES = [['protection', 'Proteção'], ['reach', 'Alcance'], ['agility', 'Agilidade'], ['power', 'Força']] as const;
+/** Duelos terminados (salvo no navegador), para o "Comece aqui". */
+export const DUELS_DONE_KEY = 'juizo.duels';
+/** "Comece aqui" (selo no Treino e linha no Duelo): nenhuma lição concluída e menos de 3 duelos terminados. */
+export const showStartHint = (lessonsDone: number, duelsDone: number) => lessonsDone === 0 && duelsDone < 3;
 /** Painéis em que a classe escolhida vale (a prévia aparece só neles). */
 const PREVIEW_PANELS = new Set(['duel', 'tourney', 'team', 'online', 'training']);
 
@@ -140,6 +131,8 @@ export class Menu {
     const lo = Object.keys(LOADOUTS).filter((k) => LOADOUT_INFO[k]);
     const card = (group: string, k: string, name: string, desc: string) =>
       `<button class="card" data-g="${group}" data-v="${k}"><b>${name}</b><span>${desc}</span></button>`;
+    // dificuldade no pé do painel, junto do botão de começar (no meio das cartas ficava fora da vista)
+    const diffRow = (label: string) => `<div class="diff-row">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}<p class="diff-desc" data-label="${label}"></p></div>`;
     r.innerHTML = `
       <div class="menu-side">
         <h1 class="title">Juízo<br>de Aço</h1>
@@ -147,7 +140,7 @@ export class Menu {
         <nav class="main">
           <button data-p="duel">Duelo</button>
           <button data-p="tourney">Torneio</button>
-          <button data-p="training">Treino</button>
+          <button data-p="training">Treino<em class="start-badge hidden">Comece aqui</em></button>
           <button data-p="br">Battle royale</button>
           <button data-p="team">Batalha em times</button>
           <button data-p="online">Online</button>
@@ -155,15 +148,14 @@ export class Menu {
           <button data-p="controls">Controles</button>
         </nav>
         <section class="panel" data-panel="duel">
+          <p class="first-time hidden">Primeira vez? Faça a lição 1 antes. <button class="go quiet" data-a="firstlesson">Abrir a lição 1</button></p>
           <h3>Sua armadura e arma</h3>
           <div class="cards grid">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, LOADOUT_INFO[k].desc)).join('')}</div>
           <h3>O adversário</h3>
           <div class="cards grid compact">${card('foe', 'random', 'Qualquer um', 'a sorte escolhe')}${lo.map((k) => card('foe', k, LOADOUT_INFO[k].name, '')).join('')}</div>
-          <h3>Dificuldade</h3>
-          <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, DIFFICULTIES[d].desc)).join('')}</div>
           <h3>A cavalo · a liça</h3>
           <p>Os dois montados num campo cercado e largo: galope, investida, atropelo. Mesmo adversário e dificuldade.</p>
-          <div class="row-go stick-go"><button class="go" data-a="fight">Lutar</button><button class="go quiet" data-a="horsefight">A cavalo</button></div>
+          <div class="row-go stick-go">${diffRow('Dificuldade')}<button class="go" data-a="fight">Lutar</button><button class="go quiet" data-a="horsefight">A cavalo</button></div>
         </section>
         <section class="panel" data-panel="tourney">
           <h3>Torneio · o pátio</h3>
@@ -194,10 +186,8 @@ export class Menu {
           <div class="cards grid compact">${['4', '6', '8'].map((n) => card('teamSize', n, `${n} contra ${n}`, '')).join('')}</div>
           <h3>Sua armadura e arma</h3>
           <div class="cards grid compact">${lo.map((k) => card('loadout', k, LOADOUT_INFO[k].name, '')).join('')}</div>
-          <h3>Dificuldade de todos</h3>
-          <div class="cards">${DIFFICULTY_ORDER.map((d) => card('difficulty', d, DIFFICULTIES[d].name, '')).join('')}</div>
           <p class="hint"><kbd>Tab</kbd> trava só em inimigos · losango vermelho sobre os aliados · morto, <kbd>Espaço</kbd> troca quem você assiste</p>
-          <div class="row-go stick-go"><button class="go" data-a="team">Para a batalha</button></div>
+          <div class="row-go stick-go">${diffRow('Dificuldade de todos')}<button class="go" data-a="team">Para a batalha</button></div>
         </section>
         <section class="panel" data-panel="online">
           <h3>Online · salas por código</h3>
@@ -273,7 +263,7 @@ export class Menu {
         <div class="pv-kicker">Sua classe</div>
         <h2 class="pv-name"></h2>
         <p class="pv-desc"></p>
-        <div class="pv-stats">${SHEET_LABELS.map((l, i) => `<div class="pv-row"><span>${l}</span><i class="pv-pips" data-i="${i}">${'<b></b>'.repeat(5)}</i></div>`).join('')}</div>
+        <div class="pv-stats">${SHEET_LINES.map(([k, l]) => `<div class="pv-row" data-k="${k}"><span>${l}</span><em class="pv-val"></em><i class="pv-pips">${'<b></b>'.repeat(5)}</i></div>`).join('')}</div>
         <p class="pv-tip"></p>
         <span class="pv-load">o cavaleiro vem vindo…</span>
       </aside>
@@ -300,6 +290,7 @@ export class Menu {
     });
     this.refresh();
     this.showLessons();
+    this.showStart();
     this.open('duel');
   }
 
@@ -312,6 +303,21 @@ export class Menu {
     this.lessonsDone.add(id);
     try { localStorage.setItem(LESSONS_DONE_KEY, JSON.stringify([...this.lessonsDone])); } catch { /* modo privado */ }
     this.showLessons();
+    this.showStart();
+  }
+
+  private duelsDone = (() => { try { return Number(localStorage.getItem(DUELS_DONE_KEY)) || 0; } catch { return 0; } })();
+
+  /** Um duelo chegou ao fim (vencido ou perdido): conta para o "Comece aqui". */
+  duelDone() {
+    this.duelsDone++;
+    try { localStorage.setItem(DUELS_DONE_KEY, String(this.duelsDone)); } catch { /* modo privado */ }
+    this.showStart();
+  }
+
+  private showStart() {
+    const on = showStartHint(this.lessonsDone.size, this.duelsDone);
+    for (const el of this.root.querySelectorAll('.start-badge, .first-time')) el.classList.toggle('hidden', !on);
   }
 
   private showLessons() {
@@ -337,6 +343,7 @@ export class Menu {
     if (b.dataset.a === 'horsefight') this.onDuel(this.settings, true);
     if (b.dataset.a === 'horsetrain') this.onTraining(this.settings, true);
     if (b.dataset.a === 'lesson') this.onLesson(b.dataset.l!);
+    if (b.dataset.a === 'firstlesson') this.onLesson(LESSONS[0].id);
     if (b.dataset.a === 'br') this.onBr(this.settings);
     if (b.dataset.a === 'team') this.onTeam(this.settings);
     if (b.dataset.a === 'tcont') this.onTourney(false);
@@ -449,15 +456,23 @@ export class Menu {
       else i.value = String(this.settings[k]);
       if (i.type === 'range') fillRange(i);
     }
-    const lo = this.settings.loadout, info = LOADOUT_INFO[lo], sh = CLASS_SHEET[lo];
+    const diff = DIFFICULTIES[this.settings.difficulty];
+    for (const d of this.root.querySelectorAll<HTMLElement>('.diff-desc')) d.textContent = `${d.dataset.label}: ${diff?.desc ?? ''}`;
+    // no Escudeiro a sorte não sorteia quem atira de longe
+    const any = this.root.querySelector('[data-g="foe"][data-v="random"] span');
+    if (any) any.textContent = this.settings.difficulty === 'escudeiro' ? 'a sorte escolhe, sem arco nem besta' : 'a sorte escolhe';
+    const lo = this.settings.loadout, info = LOADOUT_INFO[lo];
     const pv = this.root.querySelector('.preview');
     if (pv && info) {
+      const sh = classSheet(lo);
       (pv.querySelector('.pv-name') as HTMLElement).textContent = info.name;
       (pv.querySelector('.pv-desc') as HTMLElement).textContent = info.desc;
-      (pv.querySelector('.pv-tip') as HTMLElement).textContent = sh?.tip ?? '';
-      for (const r of pv.querySelectorAll<HTMLElement>('.pv-pips')) {
-        const v = sh ? sh.s[Number(r.dataset.i)] : 0;
-        r.querySelectorAll('b').forEach((b, k) => b.classList.toggle('on', k < v));
+      (pv.querySelector('.pv-tip') as HTMLElement).textContent = sh.tip;
+      for (const r of pv.querySelectorAll<HTMLElement>('.pv-row')) {
+        const line = sh[r.dataset.k as (typeof SHEET_LINES)[number][0]];
+        r.title = line.help;
+        (r.querySelector('.pv-val') as HTMLElement).textContent = line.text;
+        r.querySelectorAll('b').forEach((b, k) => b.classList.toggle('on', k < line.pips));
       }
     }
     const sv = this.root.querySelector('.sens-v');
