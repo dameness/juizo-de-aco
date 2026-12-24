@@ -1,7 +1,8 @@
 // O que um jogador novo vê, num roteiro no navegador: registra textos e estados e tira prints em shots/tmp/playtest-*.png.
-// node scripts/playtest.ts <caso> [LxA] [porta]     casos: licao, bandagem, morte, menu   (padrão 1280x720)
+// node scripts/playtest.ts <caso> [LxA] [porta]     casos: licao, bandagem, morte, menu, aparo, pausa   (padrão 1280x720)
 //   licao: lição 1 com corte sem tecla, toque em A/D e tecla segurada · bandagem: início, golpe que interrompe, B no meio
 //   de um golpe, painel de teclas perto e longe do inimigo · morte: tela de fim · menu: Duelo, fichas das classes (números e losangos), Times, Controles
+//   aparo: painel de teclas e o aviso de aparo em cada estado · pausa: a tela de pausa e os botões de gráficos
 import { mkdirSync } from 'node:fs';
 import { startSession, openGame, waitReady } from './lib/browser.ts';
 
@@ -118,6 +119,29 @@ try {
     await press('[data-p="team"]'); await page.waitForTimeout(600); await shot(page, 'menu-times');
     log('times: à vista', await page.evaluate(() => [...document.querySelectorAll('[data-panel="team"] [data-a="team"], [data-panel="team"] [data-g="difficulty"]')].map((e) => { const r = e.getBoundingClientRect(); return `${(e.textContent ?? '').trim()} ${r.top.toFixed(0)}–${r.bottom.toFixed(0)}`; }).concat(`janela ${innerHeight}`)));
     await press('[data-p="controls"]'); await page.waitForTimeout(500); await shot(page, 'menu-controles');
+    bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
+  } else if (which === 'aparo') {
+    const { page, errors } = await open('scene=duel&loadout=duelist&foe=mail&diff=escudeiro');
+    await aim(page); log('painel de teclas', await page.evaluate(() => [...document.querySelectorAll('#keyhints .kh')].map((e) => (e.textContent ?? '').trim()).join(' · ')));
+    await page.keyboard.down('KeyW'); await near(page, 2.4); await page.keyboard.up('KeyW');
+    // congela a sim no instante em que o aviso entra em cada estado, para o print pegar o que se vê
+    for (const [n, q] of [['armando', '.threat:not(.hidden):not(.win):not(.perfect)'], ['janela', '.threat.win:not(.perfect)'], ['perfeito', '.threat.perfect']]) {
+      await page.waitForFunction((sel: string) => {
+        const w = window as any, sim = w.__juizo.match.sim;
+        sim.knights[0].hp = 100; sim.knights[0].bleed = 0;
+        if (!document.querySelector(`#hud ${sel}`)) return false;
+        w.__step = sim.step; sim.step = () => {};
+        return true;
+      }, q, { timeout: 60_000, polling: 'raf' });
+      log(n, await page.evaluate(() => { const l = document.querySelector('#hud .th-lbl')!, r = l.getBoundingClientRect(); return `"${l.textContent}" ${getComputedStyle(l).fontSize}, x ${r.left.toFixed(0)}–${r.right.toFixed(0)}, y ${r.top.toFixed(0)}–${r.bottom.toFixed(0)} de ${innerHeight}`; }));
+      await shot(page, `aparo-${n}`);
+      await page.evaluate(() => { const w = window as any; w.__juizo.match.sim.step = w.__step; });
+    }
+    bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
+  } else if (which === 'pausa') {
+    const { page, errors } = await open('scene=duel&loadout=duelist&foe=mail&diff=escudeiro');
+    await wait(page, 0.5); await page.keyboard.press('Escape'); await page.waitForTimeout(1200); await shot(page, 'pausa');
+    log('gráficos', await page.evaluate(() => [...document.querySelectorAll('.pause-presets button')].map((e) => { const c = getComputedStyle(e); return `${e.textContent}${e.classList.contains('on') ? '*' : ''} ${c.color} em ${c.backgroundColor}${e.scrollWidth > e.clientWidth ? ' CORTADO' : ''}`; }).join(' · ')));
     bad = errors.filter((e) => !/popErrorScope/.test(e)).length;
   } else throw new Error(`caso desconhecido: ${which}`);
   log(bad ? `ERROS no console: ${bad}` : 'console sem erros');

@@ -1,7 +1,7 @@
 // HUD do duelo: silhueta do corpo com as regiões feridas, vigor, vida, sangramento; adversário no topo; mira do alvo;
 // avisos curtos; tela de fim com revanche; pausa. Só lê o estado da sim.
 import { HORSE } from '../sim/horse.ts';
-import { BLEED_NEAR, keyHtml } from './keyhints.ts';
+import { BLEED_NEAR, keyHtml, mouseIcon } from './keyhints.ts';
 import { REGIONS, type Region } from '../sim/skeleton.ts';
 import { PIECES, SLOTS, SPELL, WEAPONS } from '../sim/data.ts';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai/duelist.ts';
@@ -601,10 +601,16 @@ export class Hud {
     el.style.transform = `translate(${t.x.toFixed(0)}px, ${t.y.toFixed(0)}px)`;
     this.els['th-arc'].style.transform = `rotate(${ang}deg)`;
     this.els['th-ring'].style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
-    // rótulo logo abaixo do anel (que fecha de ~100 px até 29 px de raio): antes ficava fixo e o anel passava por cima do texto
-    this.els['th-lbl'].style.top = `${Math.max(36, Math.round((mode === 'dir' ? 0 : 29 * scale) + 8))}px`;
-    // o anel que fecha é o aviso de aparar: diz isso com todas as letras
-    this.els['th-lbl'].textContent = t.grab ? 'Esq: golpe vence' : perfect ? 'Dir: AGORA · perfeito!' : win ? 'Dir: APARAR!' : 'Dir quando fechar';
+    const lbl = this.els['th-lbl'];
+    // parado abaixo do anel no tamanho máximo (~100 px de raio): o anel não passa por cima e o texto não anda enquanto
+    // se lê; perto do pé da tela, sobe o quanto precisar para caber
+    lbl.style.top = `${Math.round(Math.max(36, Math.min(108, innerHeight - t.y - 48)))}px`;
+    // um texto só do começo ao fim do golpe (quem muda é a cor, o tamanho e o brilho, pelo CSS do estado)
+    const kind = t.grab ? 'grab' : 'parry';
+    if (lbl.dataset.kind !== kind) {
+      lbl.dataset.kind = kind;
+      lbl.innerHTML = t.grab ? `${mouseIcon('l')}<span>Golpeie!</span>` : `${mouseIcon('r')}<span>Aparar</span>`;
+    }
   }
 
   /** Clarão no centro da tela quando o jogador apara (mais forte no perfeito). */
@@ -706,22 +712,23 @@ export class Hud {
     e.classList.remove('champion');
     e.querySelector('h1')!.textContent = won ? 'Vitória' : res.winner < 0 ? 'Ninguém sai andando' : 'Morto';
     e.querySelector('h2')!.textContent = won ? `O adversário: ${deathText(res.cause, res.region)}` : `Você: ${deathText(res.cause, res.region)}`;
-    const s = stats[player];
+    // batalha só de bots (allbots): sem jogador, fica só a duração
+    const s: KnightStats | undefined = stats[player];
     const mm = Math.floor(seconds / 60), ss = Math.floor(seconds % 60);
-    e.querySelector('.end-stats')!.innerHTML = `${stats.length > 2 ? `
+    e.querySelector('.end-stats')!.innerHTML = `${s && stats.length > 2 ? `
       <div><b>${s.kills}</b><span>abates</span></div>` : ''}
-      <div><b>${mm}:${String(ss).padStart(2, '0')}</b><span>duração</span></div>
+      <div><b>${mm}:${String(ss).padStart(2, '0')}</b><span>duração</span></div>${!s ? '' : `
       <div><b>${s.hits}</b><span>golpes que entraram</span></div>
       <div><b>${s.gaps}</b><span>nas frestas</span></div>
       <div><b>${s.parries}${s.perfect ? ` <small>(${s.perfect} perf.)</small>` : ''}</b><span>aparos</span></div>
       <div><b>${s.ripostes}</b><span>respostas que entraram</span></div>${s.ringen ? `
       <div><b>${s.ringen}</b><span>agarrões que deram certo</span></div>` : ''}
       <div><b>${Math.round(s.damage)}</b><span>dano feito</span></div>
-      <div><b>${Math.round(s.taken)}</b><span>dano sofrido${takenParts(s)}</span></div>`;
+      <div><b>${Math.round(s.taken)}</b><span>dano sofrido${takenParts(s)}</span></div>`}`;
     const grid = e.querySelector('.end-stats') as HTMLElement;
     grid.style.setProperty('--cols', String(statCols(grid.children.length)));
     e.querySelector('.end-buttons [data-a="rematch"]')!.innerHTML = 'Revanche <kbd>R</kbd>';
-    const tip = this.died ? deathReminder(this.bandsLeft, s.bled) : '';
+    const tip = this.died && s ? deathReminder(this.bandsLeft, s.bled) : '';
     this.els['end-tip'].textContent = tip;
     this.els['end-tip'].classList.toggle('hidden', !tip);
     e.classList.remove('hidden');
