@@ -32,9 +32,11 @@ export class FixedLoop {
     this.last = performance.now();
     const frame = (now: number) => {
       if (!this.running) return;
-      const rawMs = now - this.last;
+      // depois de uma carga longa o quadro pode vir marcado com hora anterior à do start. Tempo para trás deixava a sim
+      // devendo passos e fazia crescer o que só devia apagar (o clarão do aparo pintava a tela toda de branco)
+      const rawMs = Math.max(0, now - this.last);
       const dt = Math.min(0.1, rawMs / 1000);
-      this.last = now;
+      this.last = Math.max(this.last, now);
       const c0 = performance.now();
       this.steps = 0;
       if (!this.paused) {
