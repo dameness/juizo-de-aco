@@ -816,7 +816,7 @@ e motivos em DECISOES "Jogador novo".
   | troca | Mínimo | Baixo |
   |---|---|---|
   | menu ↔ lição | 17 → 0 | 17 → 0 |
-  | menu → duelo · revanche | 20 → 0 | 23 → 0 ou 1 |
+  | menu → duelo · revanche | 20 → 0 | 23 → 0 a 2 |
   | menu → times | 28 → 0 ou 1 | 38* → 0 |
   | menu → BR | 35* → 0 ou 1 | 79* → 0 a 2 |
   | duelo, times ou BR → menu | 17 → 0 | 17 → 0 |
@@ -826,9 +826,12 @@ e motivos em DECISOES "Jogador novo".
 - **Revisão independente** achou o pulo da câmera ao destravar, o B perdido em recarga, mira, rolagem e atordoamento, o aviso
   de bandagem a cavalo e o dano do virote na placa sem a perfuração dele (ficha: 21 → 48).
 - **Tela branca no BR** (prints `br-muralha` e `br-fogo-perto`, desde a tela de carregamento): tempo de quadro negativo.
+- **Conferido:** 146 cenas no Baixo sem erro no console; 518 testes; online sem divergência em duelo, times e BR (com B e H
+  apertados à toa e bots Escudeiro); 12 cenas de luta acertadas (a luta acabava antes do momento da foto).
 - **Conferir no PC:** a mira travada (clicar parado acerta o peito) e o ritmo do Escudeiro; tamanho da seta do corte e do
   "Aparar"; voltar do treino ao menu e a revanche, com e sem `?manter=0` (a tela de carregamento deve sumir ou só piscar);
   em WebGPU, `?backend=webgpu&manter=1`: menu, duelo, menu, BR com o console aberto. Se estiver bom, ligar por padrão em
   `Gfx.init`. O painel de teclas curto vale para quem não concluiu as 11 lições (Opções → Completo volta ao de antes).
 - **Sobrou:** escolhidos à mão, besteiro e arqueiro ainda são duros no Escudeiro para quem só aperta botões (morre antes de
-  20 s em 75% e 50%, 16 lutas cada); layout para celular ficou de fora.
+  20 s em 75% e 50%, 16 lutas cada); layout para celular ficou de fora. No SwiftShader uma troca em 36 levou 12,6 s com só 2 s
+  de carga, sem etapa que explique; não se repetiu em 26 seguidas.
