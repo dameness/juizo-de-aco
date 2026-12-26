@@ -873,6 +873,9 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
   interpolado e virava 1,9999 na borda do triângulo); chuvisco do GTAO nos objetos distantes; a grade da repetição visível no
   calçamento e no chão (as texturas não emendavam); no Alto e no Ultra, capim, folha e estandarte eram tratados como se
   voassem pela tela (o three media o movimento a partir da malha crua): saíam borrados e rasgados em volta das fogueiras.
+- **Execução com adaga:** a mão da arma aparecia solta no ar, 16 a 45 cm fora do pulso, a execução inteira. A troca da espada
+  pela adaga mudava só a forma da mão; agora refaz o ragdoll, como a troca normal (1/2/3). Teste em `armas-mao`. A cena
+  `exec-decap` dos prints voltou a executar (o executor anda até a vítima).
 - **WebGPU sem placa de vídeo:** `scripts/webgpu.ts` compila cada shader, cria os pipelines e valida os comandos na nuvem (o que
   derrubava o aparelho por software era a apresentação na tela, trocada por uma textura). 18 cenas no Alto e no Ultra, que são
   os que usam WebGPU por padrão, e quatro no Mínimo e no Médio: 0 recusas. Com `--foto` ele desenha: pátio e rio saem iguais

@@ -1821,7 +1821,12 @@ async function boot() {
     // execução congelada no instante do golpe (câmera cinematográfica)
     for (let i = 0; i < 30; i++) sim.step(ins);
     sim.knights[1].fall(4);
-    for (let i = 0; i < 100; i++) sim.step(ins);
+    for (let i = 0; i < 100; i++) {
+      // de frente para quem caiu e ao alcance dele: o corpo rola para onde a queda o levar
+      const c = sim.knights[1].body.pos[B.Chest], dx = c.x - player.pos.x, dz = c.z - player.pos.z;
+      ins[0].yaw = Math.atan2(dx, dz); ins[0].moveZ = i < 90 && Math.hypot(dx, dz) > 1.1 ? 1 : 0;
+      sim.step(ins);
+    }
     const at = Number(params.get('at') ?? 0.62);
     let n = 0, total = 0;
     for (let i = 0; i < 200; i++) {

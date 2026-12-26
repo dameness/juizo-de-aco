@@ -1410,9 +1410,7 @@ export class Combat {
       // saca a adaga
       prevSlot = k.eq.active;
       k.eq.active = 2;
-      this.grip = 'normal';
-      k.onGripChange();
-      k.gearVersion++;
+      k.onWeaponChanged(); // só trocar a forma da mão a deixava até 45 cm fora do pulso, a execução inteira
     } else if (!k.eq.weapon) return false;
     if (kind === 'decap' && this.grip !== 'normal') { this.grip = 'normal'; k.onGripChange(); }
     const w = k.eq.weapon!;
@@ -1440,7 +1438,7 @@ export class Combat {
     if (e.victim.execBy === k.id) e.victim.execBy = -1;
     if (e.prevSlot !== -2 && !k.severed[B.HandR]) {
       const back = e.prevSlot >= 0 ? k.eq.swords[e.prevSlot] : null;
-      if (back) { k.eq.active = e.prevSlot; k.onGripChange(); k.gearVersion++; }
+      if (back) { k.eq.active = e.prevSlot; k.onWeaponChanged(); }
     }
     this.exec = null;
     this.swordInYaw = false;

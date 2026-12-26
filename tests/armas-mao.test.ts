@@ -1,4 +1,4 @@
-// Arma na mão: depois de trocar de arma (slot, saque, adaga, arco) ela continua presa ao pulso e apontando para onde a
+// Arma na mão: depois de trocar de arma (slot, saque, adaga, arco, execução) ela continua presa ao pulso e apontando para onde a
 // animação manda. Antes, trocar adaga por lança deixava o pulso esticado ~45 cm (inércia/forma da arma anterior) e o
 // cotovelo/antebraço davam meia volta num quadro no fim da preparação do golpe: a arma aparecia invertida na mão.
 import { describe, expect, it } from 'vitest';
@@ -141,4 +141,26 @@ describe('arma na mão', () => {
       sim.dispose();
     }
   }, 120_000);
+
+  it('execução: a adaga sai presa à mão e a arma de antes volta firme (antes 16–45 cm fora do pulso)', async () => {
+    for (const lo of ['duelist', 'mail', 'spearman']) {
+      const sim = await Sim.create({ seed: 5, mode: 'sandbox', world: flatWorld() });
+      const a = sim.addKnight({ x: 0, y: 0, z: 0 }, 0, lo, 'A'), v = sim.addKnight({ x: 0, y: 0, z: 1.3 }, Math.PI, 'fullplate', 'V');
+      const inp = neutralInput(0), still = neutralInput(Math.PI);
+      for (let i = 0; i < 40; i++) sim.step([inp, still]);
+      v.fall(3); v.thrown({ x: 0, y: 0, z: 1 }, 0.7);
+      for (let i = 0; i < 90; i++) sim.step([inp, still]);
+      let frames = 0, gap = 0, after = 0;
+      for (let i = 0; i < 180; i++) {
+        inp.buttons = i < 2 ? BTN.INTERACT : 0;
+        sim.step([inp, still]);
+        if (a.combat.act === 'exec') { frames++; gap = Math.max(gap, wristGap(a)); } else if (frames) after = Math.max(after, wristGap(a));
+      }
+      expect(frames, `${lo}: executou`).toBeGreaterThan(60);
+      expect(v.dead, `${lo}: matou`).toBe(true);
+      expect(gap, `${lo} pulso na execução`).toBeLessThan(0.1);
+      expect(after, `${lo} pulso depois`).toBeLessThan(0.1);
+      sim.dispose();
+    }
+  }, 60_000);
 });
