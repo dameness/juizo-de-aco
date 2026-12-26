@@ -1,7 +1,7 @@
 // Renderer (WebGPURenderer com backend WebGPU ou WebGL2) + pipeline de pós-processamento por preset.
 import * as THREE from 'three/webgpu';
 import {
-  pass, mrt, output, normalView, velocity, uniform, vec2, vec4, float, screenUV, mix, metalness, roughness, convertToTexture, smoothstep } from 'three/tsl';
+  pass, mrt, output, normalView, velocity, positionLocal, positionPrevious, uniform, vec2, vec4, float, screenUV, mix, metalness, roughness, convertToTexture, smoothstep } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
@@ -24,6 +24,16 @@ export function effectOutputs() {
   // (a mistura desses alvos segue a do material: ver buildPipeline)
   return mrt({ output, normal: vec4(0, 0, 0, 0), velocity: vec4(0, 0, 0, 0), metalrough: vec4(0, 0, 0, 0) });
 }
+
+// Posição feita no shader (capim, folha no vento, estandarte): o borrão de movimento e o filtro temporal (Alto e Ultra) medem
+// quanto cada ponto andou, e o three comparava com a malha crua: o capim parecia voar pela tela e borrava em volta das fogueiras.
+// Aqui o ponto estava no mesmo lugar no quadro anterior: só o movimento da câmera conta.
+const nodeMaterial = THREE.NodeMaterial.prototype as any, setupPosition = nodeMaterial.setupPosition;
+nodeMaterial.setupPosition = function (this: any, builder: any) {
+  const p = setupPosition.call(this, builder);
+  if (this.positionNode && builder.needsPreviousData()) (positionPrevious as any).assign(positionLocal);
+  return p;
+};
 
 export interface GfxOptions { canvasParent: HTMLElement; preset: PresetName; backend?: Backend | 'auto' }
 

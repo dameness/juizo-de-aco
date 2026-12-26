@@ -5,6 +5,7 @@ Registro das escolhas feitas sem consultar o dono (prompt: autonomia total). Mai
 ## F0
 - **Nuvem.** A sessão roda num container sem GPU: prints e bench usam WebGL2 + SwiftShader. O WebGPU do Chromium headless
   perde o device no SwiftShader, então a automação força `backend=webgl2`; o jogo tem fallback automático WebGPU→WebGL2.
+  (Desde 26/12 `scripts/webgpu.ts` confere os shaders em WebGPU sem placa: o que derrubava o device era a apresentação na tela.)
 - **Jolt `wasm-compat`** (WASM embutido em base64) em vez do `.wasm` separado: mesmo import no Node e no Vite, sem
   configurar caminho de arquivo. Custo: ~1,5 MB a mais no bundle, aceitável.
 - **Texturas procedurais geradas no build** (`predev`/`prebuild`) em vez de baixadas: Poly Haven fora da allowlist.

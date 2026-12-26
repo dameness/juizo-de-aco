@@ -11,7 +11,7 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 
 ## Comandos
 - `npm run dev` (gera texturas e abre http://localhost:5173) · `npm test` (vitest) · `npm run typecheck`
-- `npm run shots` (prints em `shots/`, Baixo e Ultra; `CHROME=<binário>` usa outro Chromium, ex.: o do @sparticuz na nuvem) · `npm run bench` (ms/quadro em `bench/`; `-- --headed` no PC com GPU)
+- `npm run shots` (prints em `shots/`, Baixo e Ultra; `-- --presets=minimo` para o padrão do jogo; `CHROME=<binário>` usa outro Chromium, ex.: o do @sparticuz na nuvem) · `npm run bench` (ms/quadro em `bench/`; `-- --headed` no PC com GPU)
 - `node scripts/prof-entrada.ts [--modes=duelo,br] [--presets=minimo,baixo] [--dist=<pasta do vite build>]` (travadas do clique no menu até jogar, por modo e preset; separa as atrás da tela de carregamento das visíveis)
 - `npm run server` (online: salas + jogo compilado na porta 8787; `npm run build` antes)
 - Jogador novo: `node scripts/novato.ts [--diff=escudeiro] [--byfoe]` (quanto um iniciante roteirizado apanha; calibrar dificuldade) · `node scripts/playtest.ts licao|bandagem|morte|menu|aparo|pausa [LxA]` (o que ele vê, com prints em `shots/tmp/`) · `node scripts/prof-trocas.ts [--preset=minimo] [--modos=licao,duelo,times,br] [--max=2]` (shaders recompilados ao trocar de partida; da 2ª volta em diante tem de dar ~0)
@@ -35,5 +35,5 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 
 ## Validação
 - `npm test` verde antes de cada commit de fase. Console do browser sem erros em todas as cenas (`npm run shots` falha se houver).
-- Na nuvem os prints/bench rodam em WebGL2/SwiftShader. WebGPU (Médio para cima, onde o navegador tem): `node scripts/webgpu.ts`
+- Na nuvem os prints/bench rodam em WebGL2/SwiftShader. WebGPU (padrão no Alto e no Ultra, onde o navegador tem): `node scripts/webgpu.ts`
   valida shaders, pipelines e comandos sem placa; `--foto` desenha por software (minutos por cena). Velocidade, só no PC.

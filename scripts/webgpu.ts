@@ -1,5 +1,5 @@
 // Confere o jogo em WebGPU sem placa de vídeo (nuvem): compila cada shader, cria os pipelines e valida os comandos.
-// uso: node scripts/webgpu.ts [--presets=medio,ultra] [--foto] [--size=640x360] [nome="query"…]
+// uso: node scripts/webgpu.ts [--presets=alto,ultra] [--foto] [--size=640x360] [nome="query"…]
 // Sai com erro se algum shader, pipeline ou comando for recusado. Com --foto desenha de verdade, por software (minutos por
 // cena), e grava shots/tmp/webgpu-<nome>-<preset>.jpg; sem ela nada é executado, só validado (~1 min por cena).
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { startSession, waitReady } from './lib/browser.ts';
 
 const args = process.argv.slice(2);
 const opt = (k: string, d: string) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
-const photo = args.includes('--foto'), presets = opt('presets', 'medio,ultra').split(','), [width, height] = opt('size', '640x360').split('x').map(Number);
+const photo = args.includes('--foto'), presets = opt('presets', 'alto,ultra').split(','), [width, height] = opt('size', '640x360').split('x').map(Number);
 const named = args.filter((a) => !a.startsWith('--')).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]);
 const scenes = named.length ? named : [['menu', 'scene=menu'], ['castelo', 'shot=castelo&seed=2'], ['br', 'scene=br&allbots&seed=3'], ['gore', 'scene=sandbox&shot=gore&foe=gambeson&foe2=mail']];
 

@@ -349,7 +349,8 @@ export class Environment {
       if (tt.slot < 256) torchData[tt.slot * 4 + 3] = real ? 0 : I;
       if (real) {
         const l = this.pool[i];
-        l.position.set(d.pos.x, d.pos.y + 0.15, d.pos.z);
+        // no meio da chama: rente ao chão, a da fogueira estourava o capim em volta
+        l.position.set(d.pos.x, d.pos.y + (d.kind === 'fire' ? 0.95 : d.kind === 'brazier' ? 0.4 : 0.15), d.pos.z);
         l.color.setRGB(1, 0.42, 0.13);
         l.distance = Math.sqrt(3.6 * I);
         l.intensity = I;

@@ -168,8 +168,8 @@ export const SCENES: Record<string, string> = {
   'longe-cercas': 'scene=vale&shot=vale&ox=92&oz=-150&oh=1.5&oy=3.4&op=0.06&od=110&wx=0.2',
   'castelo-ruinas': 'scene=vale&shot=vale&ox=0&oz=140&oh=2&oy=3.3&op=0.2&od=34&wx=0.85',
   // o rio de perto (reflexo, leito com luz ondulante, espuma na margem), de dia e à noite, e a borda do vale na sombra da serra
-  rio: 'scene=vale&shot=vale&ox=60&oz=-88&oh=0.6&oy=1.2&op=0.12&od=16&wx=0.25&fixo',
-  'rio-noite': 'scene=vale&shot=vale&ox=60&oz=-88&oh=0.6&oy=-2.2&op=0.12&od=16&wx=0.85&fixo',
+  rio: 'scene=vale&shot=vale&ox=60&oz=-66&oh=0.9&oy=4&op=0.1&od=8&wx=0.25&fixo',
+  'rio-noite': 'scene=vale&shot=vale&ox=60&oz=-66&oh=0.9&oy=4&op=0.1&od=8&wx=0.85&fixo',
   borda: 'scene=vale&shot=vale&ox=0&oz=-255&oh=1.7&oy=3.14&op=0.1&od=4&wx=0.2',
   // F6: battle royale
   br: 'shot=br&seed=4&at=150',
