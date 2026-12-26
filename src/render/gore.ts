@@ -371,9 +371,9 @@ export class Gore {
     this.screen = new ScreenBlood();
     gfx.scene.add(this.drops.mesh, this.decals.mesh, this.pools.mesh, this.mist.mesh);
     for (const s of statics) {
-      if (s.noCollide) continue;
-      const q = new THREE.Quaternion(s.rot.x, s.rot.y, s.rot.z, s.rot.w);
-      this.boxes.push({ c: new THREE.Vector3(s.pos.x, s.pos.y, s.pos.z), h: new THREE.Vector3(s.half.x, s.half.y, s.half.z), q, qi: q.clone().invert(), r: Math.hypot(s.half.x, s.half.y, s.half.z) });
+      if (s.noCollide || s.tag === 'portcullis') continue; // na grade passa entre as barras e pousa no portão
+      const q = new THREE.Quaternion(s.rot.x, s.rot.y, s.rot.z, s.rot.w), round = s.tag === 'well' ? 0.75 : 1; // redondo: sem mancha no ar nos cantos
+      this.boxes.push({ c: new THREE.Vector3(s.pos.x, s.pos.y, s.pos.z), h: new THREE.Vector3(s.half.x * round, s.half.y, s.half.z * round), q, qi: q.clone().invert(), r: Math.hypot(s.half.x, s.half.y, s.half.z) });
     }
   }
 

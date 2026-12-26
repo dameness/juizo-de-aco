@@ -1988,11 +1988,17 @@ async function boot() {
       ev.length = 0;
       if (match.sim.br?.over) break;
     }
+    // você a `out` m para fora da muralha (negativo: dentro), sem passar do pé da serra: dali em diante ninguém chega andando
+    const toFire = (k: NonNullable<typeof player>, out: number) => {
+      const z = sim.br!.zone.cur, dx = k.pos.x - z.x, dz = k.pos.z - z.z, d = Math.hypot(dx, dz) || 1;
+      let x = z.x + (dx / d) * (z.r + out), zz = z.z + (dz / d) * (z.r + out);
+      const c = Math.min(1, 295 / Math.hypot(x, zz));
+      x *= c; zz *= c;
+      k.teleport(x, views.ground(x, zz) + 0.1, zz);
+    };
     if (params.has('fogo') && player && !player.dead) {
-      // fogo=N: você a N m para fora da muralha (negativo: dentro), para o print do aviso da zona
-      const z = sim.br!.zone.cur, dx = player.pos.x - z.x, dz = player.pos.z - z.z, d = Math.hypot(dx, dz) || 1;
-      const r = z.r + Number(params.get('fogo')), x = z.x + (dx / d) * r, zz = z.z + (dz / d) * r;
-      player.teleport(x, views.ground(x, zz) + 0.1, zz);
+      // fogo=N, para o print do aviso da zona
+      toFire(player, Number(params.get('fogo')));
       for (let i = 0; i < 20; i++) { match.step(null); match.pending.length = 0; }
     }
     if (player) { input.yaw = player.yaw + Math.PI * 0.15; input.pitch = 0.1; }
@@ -2000,9 +2006,7 @@ async function boot() {
     if (params.has('result') && player) {
       // result=dead: você cai no fogo um pouco antes (a tela de quem perdeu, com o placar e a muralha ainda andando)
       if (params.get('result') === 'dead' && !player.dead) {
-        const z = sim.br!.zone.cur, dx = player.pos.x - z.x, dz = player.pos.z - z.z, d = Math.hypot(dx, dz) || 1;
-        const x = z.x + (dx / d) * (z.r + 60), zz = z.z + (dz / d) * (z.r + 60);
-        player.teleport(x, views.ground(x, zz) + 0.1, zz);
+        toFire(player, 60); player.hp = Math.min(player.hp, 6); // quase morto: o fogo resolve em segundos
         for (let i = 0; i < 60 * 90 && !player.dead; i++) { match.step(null); match.pending.length = 0; }
       }
       brhud.showResult(sim, player.id);

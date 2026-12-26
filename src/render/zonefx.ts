@@ -47,6 +47,12 @@ export class FireWall {
       const g = groundNode(t, heights, x, z);
       return vec3(x, g.add(lift).add(uv().y.mul(height)), z);
     };
+    // vista de fora (quem está no fogo), a cortina acaba onde a linha de visão tangencia o anel: um corte reto de cima a baixo.
+    // 0 nessa beira .. 1 onde o olhar já faz `full` (seno) com a parede; no vértice, e por dentro do anel quase não age
+    const limb = (wp: any, full: number) => {
+      const out = vec2(wp.x.sub(zoneCenter.x), wp.z.sub(zoneCenter.y)).normalize(), see = vec2(wp.x.sub(cameraPosition.x), wp.z.sub(cameraPosition.z));
+      return varying(smoothstep(0.02, full, out.dot(see.div(see.length().max(0.01))).abs()));
+    };
     // chamas: aditivas, línguas subindo (ruído rolando para cima), quente embaixo
     {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
@@ -71,10 +77,11 @@ export class FireWall {
       const fall = v.div(hmax);
       // temperatura: cai com a altura e varia dentro da chama (miolo claro, beira vermelha, vãos escuros até no pé; antes o
       // pé saturava e a muralha virava uma faixa amarela chapada)
-      const T = n.sub(0.7).mul(3).add(0.92).sub(fall.mul(0.9)).toVar('flameT');
+      const edge = limb(wp, 0.2);
+      const T = n.sub(0.7).mul(3).add(0.92).sub(fall.mul(0.9)).sub(edge.oneMinus().mul(1.1)).toVar('flameT');
       const body = mix(vec3(0.34, 0.03, 0.004), vec3(1.1, 0.24, 0.028), smoothstep(0.1, 0.55, T));
       m.colorNode = mix(body, vec3(2.3, 1.15, 0.3), smoothstep(0.62, 1.25, T));
-      m.opacityNode = smoothstep(0.02, 0.36, T).mul(smoothstep(1.3, 0.75, fall)).mul(0.85).mul(near);
+      m.opacityNode = smoothstep(0.02, 0.36, T).mul(smoothstep(1.3, 0.75, fall)).mul(0.85).mul(near).mul(smoothstep(0, 0.35, edge));
       m.mrtNode = effectOutputs();
       this.flames = new THREE.Mesh(geo, m);
       this.flames.frustumCulled = false;
@@ -91,7 +98,7 @@ export class FireWall {
       const n0 = texture(noise, vec2(around.add(time.mul(0.006)), v.mul(0.45).sub(time.mul(0.03))));
       const n = cheap ? n0.r.mul(0.7).add(n0.a.mul(0.3)) : n0.r.mul(0.7).add(texture(noise, vec2(around.mul(2.1), v.mul(0.9).sub(time.mul(0.06)))).a.mul(0.3));
       m.colorNode = mix(vec3(0.16, 0.045, 0.015), vec3(0.02, 0.018, 0.02), smoothstep(0.0, 0.2, v));
-      m.opacityNode = smoothstep(0.2, 0.8, n).mul(smoothstep(0.0, 0.12, v)).mul(smoothstep(1.0, 0.35, v)).mul(0.8).mul(snear);
+      m.opacityNode = smoothstep(0.2, 0.8, n).mul(smoothstep(0.0, 0.12, v)).mul(smoothstep(1.0, 0.35, v)).mul(0.8).mul(snear).mul(limb(swp, 0.55)); // fumaça: beira bem mais larga, senão sobra uma faixa escura em pé
       m.mrtNode = effectOutputs();
       this.smoke = new THREE.Mesh(geo, m);
       this.smoke.frustumCulled = false;
@@ -191,7 +198,9 @@ export class BodyFire {
     const shape = smoothstep(wid.mul(flick), wid.mul(0.3), p.x.abs()).mul(smoothstep(0.0, 0.12, p.y)).mul(float(1).sub(smoothstep(0.7, 1.0, p.y)));
     // laranja como a muralha, sem estourar para o branco-creme (aditivo em camadas) e mais escuro na ponta
     m.colorNode = mix(vec3(1.0, 0.5, 0.14).mul(1.15), vec3(0.8, 0.12, 0.02), clamp(p.y.add(u.mul(0.5)), 0, 1));
-    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.5);
+    // colada na câmera (espremida entre você e um tronco) a língua virava um retângulo amarelo: some a menos de ~1 m
+    const near = varying(smoothstep(0.5, 1.5, vec3(a.x, a.y, a.z).sub(cameraPosition).length()));
+    m.opacityNode = shape.mul(float(1).sub(u)).mul(0.5).mul(near);
     m.mrtNode = effectOutputs();
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, this.n);
     this.mesh.frustumCulled = false;

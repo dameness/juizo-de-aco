@@ -175,8 +175,8 @@ export const SCENES: Record<string, string> = {
   br: 'shot=br&seed=4&at=150',
   'br-muralha': 'shot=br&seed=4&at=200&view=wall',
   // aviso da muralha: você dentro do fogo e, no avanço, perto da borda fora da próxima zona
-  'br-fogo': 'shot=br&seed=4&at=70&fogo=8',
-  'br-fogo-perto': 'shot=br&seed=4&at=95&fogo=-12',
+  'br-fogo': 'shot=br&seed=4&at=38&zs=0.2&fogo=8',
+  'br-fogo-perto': 'shot=br&seed=4&at=38&zs=0.2&fogo=-12',
   // painel de saque aberto num baú (bolsa, chão, comparação) em 1280×720 e na janela pequena; itens largados de perto
   'saque-painel': 'shot=br&seed=4&at=6&inv=0',
   // revisão visual do mapa (barril, carroça e caixa de perto; casa do BR com a porta marcada)
@@ -193,7 +193,7 @@ export const SCENES: Record<string, string> = {
   // bebendo o elixir (H): o frasco na mão esquerda, na boca
   'elixir-beber': 'shot=br&seed=4&at=6&chao=1&beber=0.7',
   // tela de resultado do BR no fim (morto, outro venceu), na janela pequena: nada do HUD do vale por baixo
-  'br-resultado-540': 'shot=br&seed=4&at=60&result=dead&vp=960x540',
+  'br-resultado-540': 'shot=br&seed=4&at=38&zs=0.2&result=dead&vp=960x540',
   'br-vitoria-540': 'shot=br&seed=4&at=900&zs=0.25&result&vp=960x540',
 };
 

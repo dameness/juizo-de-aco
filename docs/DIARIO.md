@@ -876,6 +876,12 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
 - **Execução com adaga:** a mão da arma aparecia solta no ar, 16 a 45 cm fora do pulso, a execução inteira. A troca da espada
   pela adaga mudava só a forma da mão; agora refaz o ragdoll, como a troca normal (1/2/3). Teste em `armas-mao`. A cena
   `exec-decap` dos prints voltou a executar (o executor anda até a vítima).
+- **Dentro do fogo do BR:** vista de fora, a muralha acabava num corte reto de cima a baixo (o anel visto de lado); agora as
+  línguas rareiam até sumir, e a chama do corpo colada na câmera não vira mais um retângulo amarelo. As cenas `br-fogo` e
+  `br-resultado-540` punham o jogador dentro da montanha, aonde ninguém chega (anda-se até ~308 m do centro; ali o chão
+  desenhado é o da sim); usam `zs=0.2` e ficam no vale.
+- **Pátio:** a grade do portão sul era uma chapa clara manchada e o poço, um bloco de pedra: viraram grade de ferro e poço de
+  boca redonda com tampa. A colisão não mudou; a câmera bate num anteparo invisível em vez de passar entre as barras.
 - **WebGPU sem placa de vídeo:** `scripts/webgpu.ts` compila cada shader, cria os pipelines e valida os comandos na nuvem (o que
   derrubava o aparelho por software era a apresentação na tela, trocada por uma textura). 18 cenas no Alto e no Ultra, que são
   os que usam WebGPU por padrão, e quatro no Mínimo e no Médio: 0 recusas. Com `--foto` ele desenha: pátio e rio saem iguais

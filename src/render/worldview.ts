@@ -64,6 +64,18 @@ function partRaycast(mesh: THREE.Mesh, parts: RayPart[]): THREE.Mesh['raycast'] 
     }
   };
 }
+/** Anteparo invisível, só para o raio da câmera: entre as barras da grade ele passava e a câmera ficava atrás delas. */
+function rayPane(s: StaticBox): THREE.Object3D {
+  const box = new THREE.Box3(new THREE.Vector3(s.pos.x - s.half.x, s.pos.y - s.half.y, s.pos.z - s.half.z), new THREE.Vector3(s.pos.x + s.half.x, s.pos.y + s.half.y + 0.85, s.pos.z + s.half.z));
+  const pane = new THREE.Object3D();
+  pane.raycast = (rc, hits) => {
+    const p = rc.ray.intersectBox(box, new THREE.Vector3());
+    if (!p) return;
+    const distance = rc.ray.origin.distanceTo(p);
+    if (distance >= rc.near && distance <= rc.far) hits.push({ distance, point: p, object: pane });
+  };
+  return pane;
+}
 function isIdentity(m: THREE.Matrix4) {
   const e = m.elements;
   return e[0] === 1 && e[5] === 1 && e[10] === 1 && e[15] === 1 && e[1] === 0 && e[2] === 0 && e[3] === 0 && e[4] === 0
@@ -110,6 +122,7 @@ export class WorldView {
     }
     this.decorate(world);
     this.flush();
+    for (const s of world.statics) if (s.tag === 'portcullis') this.group.add(rayPane(s));
   }
 
   /**
@@ -346,6 +359,41 @@ export class WorldView {
       case 'crate':
         this.box(s, 'wood', TINT.crate, 0, 0, 0, hx, hy, hz);
         return;
+      case 'well': {
+        // poço: anel de pedra com borda saliente, tampa de tábuas (dá para subir nele: a sim é uma caixa cheia) e um balde
+        const R = Math.min(hx, hz);
+        const prof: [number, number][] = [[R, -hy], [R * 0.93, hy - 0.15], [R * 1.06, hy - 0.13], [R * 1.04, hy], [R * 0.68, hy]];
+        for (let i = 0; i + 1 < prof.length; i++) {
+          const a = prof[i], b = prof[i + 1], g = new THREE.LatheGeometry([new THREE.Vector2(...a), new THREE.Vector2(...b)], 16);
+          const uv = g.getAttribute('uv'), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2 * Math.PI * R, uv.getY(k) * len);
+          this.place(g, s, 0, 0, 0);
+          this.add(g, 'stone', W, true, s.pos.x, s.pos.z);
+        }
+        const lid = new THREE.CylinderGeometry(R * 0.76, R * 0.76, 0.05, 16, 1), luv = lid.getAttribute('uv');
+        for (let k = 0; k < luv.count; k++) luv.setXY(k, luv.getX(k) * R * 1.52, luv.getY(k) * R * 1.52); // tábuas em escala
+        this.place(lid, s, 0, hy + 0.005, 0);
+        this.add(lid, 'wood', TINT.crate, true, s.pos.x, s.pos.z);
+        for (const e of [-1, 1]) this.box(s, 'wood', TINT.crate, 0, hy + 0.035, e * R * 0.36, R * 0.62, 0.015, 0.05);
+        const pail = new THREE.CylinderGeometry(0.14, 0.11, 0.25, 10, 1);
+        this.place(pail, s, R * 0.62, hy + 0.125, -R * 0.6);
+        this.add(pail, 'wood', TINT.crate, true, s.pos.x, s.pos.z);
+        return;
+      }
+      case 'portcullis': {
+        // grade de ferro descida no portão (a caixa da sim é inteiriça e desenhada crua era uma chapa clara): barras em pé com
+        // ponta, que somem no arco, e travessas por trás
+        const up = hy + 0.85, n = Math.round((hx * 2) / 0.32), r = 0.032;
+        for (let i = 0; i <= n; i++) {
+          const x = -hx + 0.05 + (i / n) * (hx * 2 - 0.1);
+          this.box(s, 'metal', TINT.crateIron, x, (up - hy) / 2 + 0.05, 0.02, r, (up + hy) / 2 - 0.05, r);
+          const tip = new THREE.ConeGeometry(r * 1.4, 0.1, 4, 1);
+          this.place(tip, s, x, -hy + 0.05, 0.02, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
+          this.add(tip, 'metal', TINT.crateIron, true, s.pos.x, s.pos.z);
+        }
+        for (let y = -hy + 0.3; y < up; y += 0.42) this.box(s, 'metal', TINT.crateIron, 0, y, -0.03, hx, r * 1.1, 0.02);
+        return;
+      }
       case 'doorframe': {
         // batente da casa do BR: dois montantes e a verga, mais claros que a parede (a entrada se acha de longe);
         // a madeira da porta fica aberta (o vão é a passagem)
