@@ -26,8 +26,9 @@ try {
     };
     be.draw = (ro: any, info: any) => {
       if (armed && !done) {
-        const shadow = ro.camera?.isOrthographicCamera && ro.camera !== gfx.camera && !ro.object.isQuad ? 'sombra' : ro.camera === gfx.camera ? 'cena' : 'outro';
-        const k = `${shadow.padEnd(6)} ${label(ro.object)}`;
+        // espelho: o chão molhado do pátio · tela: passe de tela cheia (depois da cena)
+        const shadow = ro.object.isQuadMesh ? 'tela' : ro.camera?.isOrthographicCamera ? 'sombra' : ro.camera === gfx.camera ? 'cena' : 'espelho';
+        const k = `${shadow.padEnd(7)} ${label(ro.object)}`;
         let e = rows.get(k); if (!e) rows.set(k, e = { n: 0, tris: 0, mats: new Set() });
         e.n++;
         const g = ro.object.geometry, idx = g.index ? g.index.count : g.attributes.position?.count ?? 0;

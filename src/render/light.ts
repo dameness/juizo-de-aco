@@ -263,8 +263,7 @@ export interface LiteOpts {
   spec?: boolean;
   /** reflexo do céu (true) ou o nó de cor refletida (água, espelho) */
   reflect?: any;
-  /** refletância de frente (água 0,02; pedra 0,04) */
-  /** número, ou nó (o chão usa: a poça espelha mais que a terra) */
+  /** refletância de frente (água 0,02; pedra 0,04): número ou nó (no chão a poça espelha mais que a terra) */
   f0?: any;
   side?: THREE.Side; alphaTest?: number;
 }

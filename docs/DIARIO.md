@@ -872,3 +872,13 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
 - **Defeitos antigos que apareceram:** fumaça e poça de sangue com riscos pixelados (o número da figura no atlas era
   interpolado e virava 1,9999 na borda do triângulo); chuvisco do GTAO nos objetos distantes; a grade da repetição visível no
   calçamento e no chão (as texturas não emendavam).
+- **WebGPU sem placa de vídeo:** `scripts/webgpu.ts` compila cada shader, cria os pipelines e valida os comandos na nuvem (o que
+  derrubava o aparelho por software era a apresentação na tela, trocada por uma textura). BR no Ultra: 545 shaders, 339
+  pipelines, 0 recusas; menu, pátio e BR no Mínimo e no Médio também. Com `--foto` ele desenha: pátio conferido.
+- **Conferido:** 149 cenas no Mínimo e 149 no Baixo sem erro no console; quatro modos em duas voltas sem recompilar shader nem
+  vazar textura; troca de preset no meio da partida.
+- **Conferir no PC:** fps no Mínimo com o F3 no pátio com chuva, no BR e numa batalha de times (a resolução desce sozinha se
+  faltar folga; o que não pode é ficar na imagem seca); se o Baixo agora segura 60; a primeira abertura depois da
+  atualização, que compila tudo de novo; Médio para cima em WebGPU.
+- **Sobrou:** o custo do MSAA e do espelho numa placa de verdade não foi medido (`?msaa=0` e o F3 comparam); se um deles pesar,
+  é o primeiro corte.
