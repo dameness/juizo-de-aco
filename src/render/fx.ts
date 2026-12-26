@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
 import { SPELL } from '../sim/data.ts';
-import { vec3, normalView, pow, float } from 'three/tsl';
+import { attribute, vec3, normalView, pow, float, smoothstep } from 'three/tsl';
 import { effectOutputs, type Gfx } from './gfx.ts';
 
 interface Pool {
@@ -19,7 +19,7 @@ function makePool(n: number, additive: boolean): Pool {
   geo.setAttribute('position', new THREE.BufferAttribute(vp, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('color', new THREE.BufferAttribute(vc, 3).setUsage(THREE.DynamicDrawUsage));
   const mat = new THREE.LineBasicNodeMaterial({ vertexColors: true, transparent: additive, depthWrite: !additive });
-  if (additive) { mat.blending = THREE.AdditiveBlending; mat.mrtNode = effectOutputs(); }
+  if (additive) { mat.blending = THREE.AdditiveBlending; mat.mrtNode = effectOutputs(smoothstep(0.03, 0.3, attribute<'vec3'>('color', 'vec3').r)); }
   const mesh = new THREE.LineSegments(geo, mat);
   mesh.frustumCulled = false;
   return {
@@ -78,7 +78,7 @@ export class Fx {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
       m.colorNode = vec3(...col);
       m.opacityNode = soft(edge);
-      m.mrtNode = effectOutputs();
+      m.mrtNode = effectOutputs(soft(edge));
       const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(r, 1), m, 24);
       im.count = 0; im.visible = false; im.frustumCulled = false;
       gfx.scene.add(im);
@@ -91,7 +91,7 @@ export class Fx {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
       m.colorNode = vec3(1.4, 0.42, 0.08);
       m.opacityNode = soft(2.2);
-      m.mrtNode = effectOutputs();
+      m.mrtNode = effectOutputs(soft(2.2));
       const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.1, 1), m, TRAIL_MAX);
       // cor por instância desde o começo (o shader já nasce com ela; criar depois recompilaria no meio da luta)
       im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TRAIL_MAX * 3), 3);
@@ -103,7 +103,7 @@ export class Fx {
     this.waveMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
     this.waveMat.color.setRGB(1.1, 0.12, 0.04);
     this.waveMat.forceSinglePass = true; // aditivo: as duas faces num draw call só
-    this.waveMat.mrtNode = effectOutputs();
+    this.waveMat.mrtNode = effectOutputs(float(1));
   }
 
   /** Brasas em voo (lidas da sim): uma esfera quente com halo, um rastro de bolhas que esfriam e fagulhas pelo caminho.

@@ -18,11 +18,13 @@ export type Backend = 'webgpu' | 'webgl2';
 /**
  * Saídas extras (normal, velocidade, metal/rugosidade) zeradas para partículas e efeitos transparentes:
  * com alfa 0 a mistura não mexe nesses alvos, então AO/SSR/TRAA não veem quadrados onde há fogo, chuva ou névoa.
+ * `quick` (0..1): efeito fino ou veloz demais para o filtro temporal do Alto e do Ultra (chuva, faísca, brasa em voo), que dá
+ * uns 5% de peso ao quadro de agora e o apagava. Vai no canal azul da velocidade: ali a tela mostra o quadro de agora.
  */
-export function effectOutputs() {
+export function effectOutputs(quick: any = null) {
   // `output` precisa estar aqui: sem MRT no passo (Baixo) o mrt do material substitui a saída inteira
   // (a mistura desses alvos segue a do material: ver buildPipeline)
-  return mrt({ output, normal: vec4(0, 0, 0, 0), velocity: vec4(0, 0, 0, 0), metalrough: vec4(0, 0, 0, 0) });
+  return mrt({ output, normal: vec4(0, 0, 0, 0), velocity: quick ? vec4(0, 0, 1, quick) : vec4(0, 0, 0, 0), metalrough: vec4(0, 0, 0, 0) });
 }
 
 // Posição feita no shader (capim, folha no vento, estandarte): o borrão de movimento e o filtro temporal (Alto e Ultra) medem
@@ -236,7 +238,8 @@ export class Gfx {
       color = vec4(color.rgb.add(ssrPass.rgb.mul(0.7)), color.a);
     });
     if (p.aa === 'traa') tryFeature('traa', () => {
-      color = traa(color, depth, scenePass.getTextureNode('velocity'), this.camera);
+      const now = convertToTexture(color) as any, vel = scenePass.getTextureNode('velocity') as any;
+      color = mix(traa(now, depth, vel, this.camera) as any, now, vel.b.saturate()); // o que é veloz, sem filtro (effectOutputs)
     });
     if (p.motionBlur) tryFeature('motionblur', () => {
       color = motionBlur(convertToTexture(color) as any, scenePass.getTextureNode('velocity').mul(0.35));

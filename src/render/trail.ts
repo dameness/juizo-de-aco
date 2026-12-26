@@ -1,6 +1,7 @@
 // Rastro do golpe: uma fita aditiva fina entre a base e a ponta da lâmina nos últimos instantes do golpe.
 // Só visual: lê a pose desenhada da arma. Uma malha para todos os cavaleiros (1 draw call).
 import * as THREE from 'three/webgpu';
+import { attribute, smoothstep } from 'three/tsl';
 import { effectOutputs } from './gfx.ts';
 
 const N = 10; // amostras por rastro
@@ -28,7 +29,7 @@ export class Trails {
     this.geo.setDrawRange(0, 0);
     const mat = new THREE.MeshBasicNodeMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true });
     mat.blending = THREE.AdditiveBlending;
-    mat.mrtNode = effectOutputs();
+    mat.mrtNode = effectOutputs(smoothstep(0.02, 0.2, attribute<'vec3'>('color', 'vec3').g));
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;

@@ -50,8 +50,9 @@ export class Rain {
     const d = length(positionWorld.sub(this.uCam));
     const fade = smoothstep(0.6, 2.2, d).mul(smoothstep(BOX.x * 0.5, BOX.x * 0.15, d));
     m.colorNode = mix(vec3(0.55, 0.6, 0.7), vec3(0.9, 0.93, 1.0), this.uLight);
-    m.opacityNode = fade.mul(this.uAmount).mul(mix(float(0.1), float(0.5), this.uLight)).mul(mix(float(0.55), float(1), e));
-    m.mrtNode = effectOutputs();
+    const seen = fade.mul(this.uAmount).mul(mix(float(0.1), float(0.5), this.uLight)).mul(mix(float(0.55), float(1), e));
+    m.opacityNode = seen;
+    m.mrtNode = effectOutputs(smoothstep(0.01, 0.1, seen));
     const ls = new THREE.LineSegments(g, m);
     ls.frustumCulled = false;
     ls.renderOrder = 5;
@@ -87,8 +88,9 @@ export class Rain {
     m.positionNode = vec3(this.uCam.x.add(rx).add(c.x.mul(r)), this.uGround.add(0.012).add(up), this.uCam.z.add(rz).add(c.y.mul(r).mul(0.4)));
     const d = length(positionWorld.sub(this.uCam));
     m.colorNode = mix(vec3(0.6, 0.64, 0.72), vec3(0.95, 0.97, 1), this.uLight);
-    m.opacityNode = float(1).sub(life).mul(this.uAmount).mul(mix(float(0.18), float(0.55), this.uLight)).mul(smoothstep(BOX.x * 0.3, BOX.x * 0.12, d));
-    m.mrtNode = effectOutputs();
+    const seen = float(1).sub(life).mul(this.uAmount).mul(mix(float(0.18), float(0.55), this.uLight)).mul(smoothstep(BOX.x * 0.3, BOX.x * 0.12, d));
+    m.opacityNode = seen;
+    m.mrtNode = effectOutputs(smoothstep(0.01, 0.1, seen));
     const ls = new THREE.LineSegments(g, m);
     ls.frustumCulled = false;
     ls.renderOrder = 4;

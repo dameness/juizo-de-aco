@@ -880,6 +880,9 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
   línguas rareiam até sumir, e a chama do corpo colada na câmera não vira mais um retângulo amarelo. As cenas `br-fogo` e
   `br-resultado-540` punham o jogador dentro da montanha, aonde ninguém chega (anda-se até ~308 m do centro; ali o chão
   desenhado é o da sim); usam `zs=0.2` e ficam no vale.
+- **Chuva no Alto e no Ultra:** o filtro temporal dá uns 5% de peso ao quadro de agora e apagava tudo o que é fino e veloz:
+  chuva, respingo, faísca, rastro da espada, brasa do mago. Esses efeitos agora se marcam (`effectOutputs(quick)`, no canal azul
+  da velocidade) e ali vale o quadro de agora. Os outros presets nem compilam essa saída.
 - **Pátio:** a grade do portão sul era uma chapa clara manchada e o poço, um bloco de pedra: viraram grade de ferro e poço de
   boca redonda com tampa. A colisão não mudou; a câmera bate num anteparo invisível em vez de passar entre as barras.
 - **WebGPU sem placa de vídeo:** `scripts/webgpu.ts` compila cada shader, cria os pipelines e valida os comandos na nuvem (o que
@@ -892,4 +895,4 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
   faltar folga; o que não pode é ficar na imagem seca); se o Baixo agora segura 60; a primeira abertura depois da
   atualização, que compila tudo de novo; Alto e Ultra, que usam WebGPU se o navegador tiver.
 - **Sobrou:** o custo do MSAA e do espelho numa placa de verdade não foi medido (`?msaa=0` e o F3 comparam); se um deles pesar,
-  é o primeiro corte. No Alto e no Ultra a chuva quase não aparece (o filtro temporal a apaga); já era assim.
+  é o primeiro corte.

@@ -122,8 +122,9 @@ export class FireWall {
       m.positionNode = (vec3((x as any).add(sway), y as any, z as any) as any).add((this.uRight as any).mul(positionLocal.x.mul(size))).add((this.uUp as any).mul(positionLocal.y.mul(size)));
       const p = uv().sub(0.5).mul(2);
       m.colorNode = vec3(1.0, 0.5, 0.15).mul(4);
-      m.opacityNode = float(1).sub(smoothstep(0.2, 1, p.length())).mul(float(1).sub(life));
-      m.mrtNode = effectOutputs();
+      const dot = float(1).sub(smoothstep(0.2, 1, p.length())).mul(float(1).sub(life));
+      m.opacityNode = dot;
+      m.mrtNode = effectOutputs(dot);
       this.embers = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, n);
       this.embers.frustumCulled = false;
       this.embers.renderOrder = 5;

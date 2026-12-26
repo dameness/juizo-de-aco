@@ -27,7 +27,8 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 - `src/render/`, `src/audio/`, `src/ui/` só leem o estado da sim e os `SimEvent`s; nunca a alteram.
 - Luz: o cenário usa `LiteMaterial` (`light.ts`) com o mapa assado (`lightbake.ts`), em todos os presets. Objeto novo que se
   mexe: `castsShadow(o)`; o que deve aparecer no chão molhado do pátio: `mirrored(o)` (`layers.ts`). Efeito transparente:
-  `mrtNode = effectOutputs()`. O jogo tem de ser bonito no Mínimo (padrão), sem custar fps ali.
+  `mrtNode = effectOutputs()`; se for fino e veloz (chuva, faísca), `effectOutputs(opacidade)`, senão some no Alto e no Ultra.
+  O jogo tem de ser bonito no Mínimo (padrão), sem custar fps ali.
 - Conteúdo em `data/*.json` (espadas, armadura, dano, loot, vozes). Tabela de dano tem teste.
 - Seed por partida; `sim.recordInputs` + seed reproduzem um bug.
 - Jolt via `jolt-physics/wasm-compat` (mesmo binário em Node e browser). Libere objetos WASM criados com `new` (`J.destroy`).
