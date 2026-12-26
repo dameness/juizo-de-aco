@@ -47,7 +47,7 @@ const COATS: Coat[] = [
   { name: 'castanho-escuro', base: 0x2c1810, points: 0x0f0a08, hair: 0x0a0706 },
   { name: 'alazão', base: 0x7a3d1c, hair: 0x5e2c14, socks: 0b0010 },
   { name: 'tordilho', base: 0x9a968e, points: 0x4a4644, hair: 0xb8b4ac, dapple: true },
-  { name: 'branco', base: 0xd8d2c6, hair: 0xe6e0d4 },
+  { name: 'branco', base: 0xc2bcb0, hair: 0xd2ccc0 },
   { name: 'pampa negro', base: 0x16120f, hair: 0x1a1512, pinto: true },
   { name: 'pampa castanho', base: 0x5a3018, hair: 0x2a170c, pinto: true, blaze: true },
   { name: 'baio', base: 0xa07a4a, points: 0x1a120c, hair: 0x140d09 },

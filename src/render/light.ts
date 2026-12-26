@@ -168,7 +168,8 @@ class TorchFieldNode extends (THREE as any).AnalyticLightNode {
     const p = positionWorld;
     // o anel de fogo: vem da borda mais perto, um pouco acima do chão
     const out = p.xz.sub(ringLight.center), r = max(out.length(), 1e-3), gap = max(ringLight.radius.sub(r), 0);
-    const ringA = ringLight.power.mul(exp(gap.mul(-0.085)));
+    // (cortina de ~25 m de altura: a luz cai devagar, como a de uma parede acesa, não como a de uma tocha)
+    const ringA = ringLight.power.mul(exp(gap.mul(-0.017))).div(gap.mul(gap).mul(0.0042).add(1));
     const ring = vec4(vec3(out.x.div(r), 0.22, out.y.div(r)).mul(ringA), ringA);
     const each = lightQuality.eachTorch;
     const light = (t: any) => {
@@ -252,7 +253,8 @@ export interface LiteOpts {
   /** reflexo do céu (true) ou o nó de cor refletida (água, espelho) */
   reflect?: any;
   /** refletância de frente (água 0,02; pedra 0,04) */
-  f0?: number;
+  /** número, ou nó (o chão usa: a poça espelha mais que a terra) */
+  f0?: any;
   side?: THREE.Side; alphaTest?: number;
 }
 
@@ -332,7 +334,7 @@ export class LiteMaterial extends THREE.NodeMaterial {
   // as opções que mudam o shader sem ser nó entram na chave (senão dois materiais iguais em nós dividiriam o programa)
   override customProgramCacheKey() {
     const o = this.opts;
-    return `${super.customProgramCacheKey()}|${o.wrap ?? 0}|${o.through ? 1 : 0}|${o.spec ? 1 : 0}|${o.reflect === true ? 1 : o.reflect ? 2 : 0}|${o.f0 ?? 0}|${lightQuality.eachTorch ? 1 : 0}`;
+    return `${super.customProgramCacheKey()}|${o.wrap ?? 0}|${o.through ? 1 : 0}|${o.spec ? 1 : 0}|${o.reflect === true ? 1 : o.reflect ? 2 : 0}|${typeof o.f0 === 'object' ? 'n' : o.f0 ?? 0}|${lightQuality.eachTorch ? 1 : 0}`;
   }
 }
 

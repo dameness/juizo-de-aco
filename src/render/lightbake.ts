@@ -172,7 +172,8 @@ export function sweepSun(o: Occluders, a: BakeArea, sun: Vec3, softDeg = 1.6, ra
         const lowest = g - 2, tp = s > p ? s : p;
         sumT[q] += tp > lowest ? tp : lowest;
         // o próprio terreno faz sombra meio metro mais baixo: sem isso a ladeira suave se sombreava
-        const own = S[q] > g - 0.5 ? S[q] : g - 0.5;
+        // (e a laje do piso, que é uma caixa com o topo no chão, tirava 11% do sol do pátio inteiro)
+        const own = S[q] > g + 0.02 ? S[q] : g - 0.5;
         if (s > own) { hs[l] = s; age[l]++; } else { hs[l] = own; age[l] = 0; }
         if (P[q] > p) { hp[l] = P[q]; kp[l] = K[q]; agp[l] = 0; } else { hp[l] = p; agp[l]++; }
       }

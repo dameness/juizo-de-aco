@@ -745,3 +745,30 @@ Um playtest de fora (janela de ~500×684, toques curtos de tecla) travou na liç
 - **Tela de fim e janela pequena:** no fim só a tela de fim (nada do HUD por trás). Abaixo de 960×540 uma faixa pede janela
   maior e a ficha da classe sai em vez de ser cortada. Não há layout de celular: o jogo é de teclado e mouse.
 - **De fora, de propósito:** sangramento mais lento. É a identidade do jogo, e quem morria não sabia do B.
+
+## Luz e materiais no Mínimo (26/12/2026)
+Pedido do dono, a partir de um vídeo com doze efeitos de imagem: o jogo tem de ser bonito **no Mínimo**, que é onde ele e os
+amigos jogam. Regra: o que não muda durante a partida é calculado uma vez, no carregamento; o que muda usa contas baratas.
+- **Um mapa de luz por mundo** (`src/render/lightbake.ts`, ~0,1 a 0,5 s na tela de carregamento): até que altura o sol está
+  tapado em cada ponto, quanto céu o chão enxerga e o clarão das tochas. Dá sombra comprida e macia de montanha, muro e
+  árvore no mapa inteiro, em gente e em parede também, sem sombra dinâmica. O mapa de sombra em tempo real ficou só para
+  quem se mexe, perto da câmera, e a borda abre com a distância.
+- **Todas as tochas são uma luz só** (`TorchField`, `src/render/light.ts`): cada ponto consulta numa grade as três tochas mais
+  fortes que o alcançam. O custo não depende de quantas há, então o Mínimo ganhou luz de fogo de verdade na pedra, no chão e
+  na armadura. A muralha de fogo entra na mesma conta e ilumina ~40 m à frente dela.
+- **Relevo em tudo, com menos textura:** cada material são dois arquivos (cor; relevo + aspereza + cavidade) no lugar de três,
+  e os quatro chãos do vale dividem dois. Metade do tamanho de antes. Toda textura emenda nas bordas (teste visual: a grade da
+  repetição aparecia no calçamento do castelo).
+- **`LiteMaterial`:** a nossa conta de luz para o cenário em todos os presets; aço, couro e pelo continuam no material físico
+  do three, que o ambiente do céu ilumina.
+- **Chão molhado do pátio espelha a cena** (metade da resolução; cada cavaleiro entra no espelho como uma malha só). Sai
+  quando seca. O rio reflete o quadro anterior, mostra o leito com luz ondulante e tem espuma na margem.
+- **Imagem final própria nos presets leves** (`src/render/post.ts`): névoa por altura com clarão do sol, brilho das chamas e raios
+  tirados de uma cópia de 1/4 da imagem, curva de filme (ACES), vinheta e grão. A cena é desenhada pequena **com MSAA 4×**: na
+  resolução do Mínimo é o que tira o serrilhado da lâmina, e em GPU integrada custa bem menos que mais pixels.
+  Cor em 32 bits por pixel (R11G11B10) no lugar de 64: o gargalo ali é a memória.
+- **Serra em volta do vale só para os olhos** (`src/render/peaks.ts`): a borda da sim é um paredão liso; o desenho vira picos com neve e
+  um passo do lado do sol. Onde se anda, o chão visto é o da sim (teste em `tests/luz.test.ts`).
+- **Se não aguentar:** a resolução desce sozinha, como antes; se nem no fundo der, o Mínimo troca para a **imagem seca** (sem
+  espelho, brilho, raios e MSAA) e só fica nela se o quadro melhorar. Vale para a sessão.
+- **Noite no campo mais clara** que a física pediria: sem tocha por perto, é preciso ver o inimigo.

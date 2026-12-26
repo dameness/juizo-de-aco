@@ -64,8 +64,10 @@ export class FloorMirror {
     // a sombra do sol é a que já está pronta (senão ela seria desenhada de novo para esta câmera)
     const auto = sun.shadow.autoUpdate;
     sun.shadow.autoUpdate = false;
+    const before = r.getRenderTarget();
     r.setRenderTarget(this.rt);
     r.render(scene, c);
+    r.setRenderTarget(before); // (senão a imagem final dos presets altos ia para o espelho e a tela ficava preta)
     sun.shadow.autoUpdate = auto;
     view.tex.value = this.rt.texture;
     view.mat.value.copy(this.bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);

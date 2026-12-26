@@ -100,6 +100,31 @@ describe('vigia de desempenho', () => {
     for (let i = 0, ms = 0; ms < 30_000; i++) { const f = i % 60 === 0 ? 40 : 17.5; ms += f; t2.frame(f, ms); }
     expect(g2.calls).toEqual([]);
   });
+  describe('imagem seca (último recurso no Mínimo)', () => {
+    /** Mínimo já na resolução mínima; o quadro leva `full` ms com a imagem cheia e `lean` ms com a seca. */
+    const run = (full: number, lean: number, ms: number, name: PresetName = 'minimo') => {
+      const g = { ...fakeGfx(name), lean: [] as boolean[], on: false, setLean(v: boolean) { g.on = v; g.lean.push(v); } };
+      g.setPreset = (p: PresetName) => { g.preset = PRESETS[p]; g.renderScale = PRESETS[p].minRenderScale; g.calls.push(p); };
+      const t = new PerfTuner(g, false, mem());
+      for (let now = 0; now < ms;) { const f = g.on ? lean : full; now += f; t.frame(f, now); }
+      return g;
+    };
+    it('liga depois de ~10 s lento e fica se o quadro melhorou', () => {
+      expect(run(30, 22, 9_000).lean).toEqual([]);
+      const g = run(30, 22, 40_000);
+      expect(g.lean).toEqual([true]);
+      expect(g.calls).toEqual([]);
+    });
+    it('volta à imagem cheia se não ajudou (quem segura é o processador) e não tenta de novo', () => {
+      expect(run(30, 29.5, 90_000).lean).toEqual([true, false]);
+    });
+    it('no ritmo certo, ou acima do Mínimo, não liga', () => {
+      expect(run(17, 12, 60_000).lean).toEqual([]);
+      const g = run(24, 24, 11_000, 'baixo');
+      expect(g.calls).toEqual([]);
+      expect(run(30, 22, 11_000, 'baixo')).toMatchObject({ lean: [], calls: ['minimo'] });
+    });
+  });
   it('1ª vez lenta: mede, desce para o Mínimo e grava como automático', () => {
     const s = mem();
     const g = fakeGfx('baixo');

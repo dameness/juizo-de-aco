@@ -88,10 +88,16 @@ export class WaterView {
     const lace = smoothstep(0.35, 0.7, n2.g.mul(0.55).add(n1.b.mul(0.45)));
     const foam = smoothstep(0.24, 0.02, depth).mul(lace).mul(0.65).add(smoothstep(0.72, 0.86, n1.r.mul(0.6).add(n2.r.mul(0.4))).mul(0.35));
     const view = reflectVector, up = vec3(view.x, max(view.y, 0.02), view.z).normalize();
-    return new LiteMaterial({
+    const mat = new LiteMaterial({
       color: mix(body, vec3(0.42, 0.44, 0.44), foam), rough: mix(float(0.07), float(0.7), foam).add(this.rain.mul(0.06)),
       normal: cameraViewMatrix.mul(vec4(N, 0)).xyz, spec: true, reflect: lastFrameReflection(up, 0.6), f0: 0.022,
     });
+    // a beira some numa curva lisa em vez de ser cortada pela malha do chão, que de longe tem células maiores que o leito e
+    // deixava o rio em degraus (e interrompido); o desvio de profundidade ganha dela por uns 3 pixels
+    mat.opacityNode = smoothstep(6.9, 5.5, off);
+    mat.transparent = true;
+    mat.polygonOffset = true; mat.polygonOffsetFactor = -3; mat.polygonOffsetUnits = -3;
+    return mat;
   }
 
   dispose() {

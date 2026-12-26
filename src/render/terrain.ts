@@ -244,9 +244,9 @@ function computeNormals(t: Heightfield): Float32Array {
 
 /** Cor de cada chão, do fundo (altura 0) ao topo (altura 1) da textura: lama, grama morta, pedra, cinza. Linear. */
 const RAMP: [number[], number[]][] = [
-  [[0.030, 0.021, 0.014], [0.165, 0.118, 0.076]],
+  [[0.044, 0.032, 0.022], [0.172, 0.124, 0.081]],
   [[0.050, 0.047, 0.024], [0.315, 0.268, 0.138]],
-  [[0.055, 0.050, 0.046], [0.290, 0.262, 0.230]],
+  [[0.040, 0.039, 0.040], [0.300, 0.286, 0.266]],
   [[0.009, 0.009, 0.010], [0.115, 0.106, 0.100]],
 ];
 
@@ -272,7 +272,11 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
   const macro = texture(noise, p.div(GROUND_PATCH)), mid = texture(noise, p.div(9.7));
   // duas escalas do mesmo detalhe: a de perto some ao longe, onde só a repetição dela apareceria
   const near = smoothstep(75, 12, dist);
-  const D = full ? mix(texture(det, p.div(13.7)), texture(det, p.div(2.9)), near.mul(0.62).add(0.08)) : texture(det, p.div(3.7));
+  // na serra a mesma textura, esticada em faces de dezenas de metros para a luz rasante desenhar (uma leitura só: quem
+  // está na serra está longe)
+  const high: any = o.mountains ? smoothstep(9, 24, P.y) : float(0);
+  const tile = p.mul(o.mountains ? select(P.xz.length().greaterThan(299), float(1 / 74), float(1 / 3.3)) : float(1 / 3.3)).toVar('groundTile');
+  const D = full ? mix(texture(det, p.div(13.7)), texture(det, tile), max(near.mul(0.62).add(0.08), high)) : texture(det, tile);
   // mistura pela altura: a pedra sai da terra, a grama fecha por cima da lama
   const lay = w0.mul(D.mul(0.75).add(0.25)).mul(vec4(1, macro.a.mul(0.7).add(0.65), 1.1, 1));
   const top = max(max(lay.x, lay.y), max(lay.z, lay.w));
@@ -288,15 +292,12 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
   alb = alb.mul(mix(vec3(1, 1, 1), groundPatch(macro).green, W.y)).mul(groundPatch(macro).tone);
   let rough: any = mix(float(0.95), float(0.78), W.z);
   let bump: any = float(1);
-  // relevo: no chão, a textura de perto; na serra, a mesma esticada em dobras de dezenas de metros para a luz rasante
-  // desenhar (uma leitura só: quem está na serra está longe)
-  const high: any = o.mountains ? smoothstep(9, 24, P.y) : float(0), isHigh = high.greaterThan(0.5);
-  const relN: any = texture(rel, p.div(o.mountains ? select(isHigh, float(47), float(2.9)) : float(2.9))).mul(2).sub(1);
-  let slope: any = mix(relN.xy, relN.zw, max(W.z, high)).mul(max(near.mul(0.85).add(0.15), high.mul(1.15)));
+  const relN: any = texture(rel, tile).mul(2).sub(1);
+  let slope: any = mix(relN.xy, relN.zw, max(W.z, high)).mul(max(near.mul(0.85).add(0.15), high.mul(1.1)));
   let snow: any = float(0);
   if (o.mountains) {
     // montanha: faixas de rocha, mata na encosta baixa e neve no alto
-    if (full) slope = slope.add(texture(rel, p.div(19)).zw.mul(2).sub(1).mul(high.mul(0.6)));
+    if (full) slope = slope.add(texture(rel, p.div(19)).zw.mul(2).sub(1).mul(high.mul(0.45)));
     alb = alb.mul(rockStrata(W.z, macro.r));
     // encosta baixa: mata fechada vista de longe (dá a escala da serra)
     const wood = smoothstep(13, 24, P.y.add(mid.r.sub(0.5).mul(14))).mul(smoothstep(66, 44, P.y.add(macro.g.sub(0.5).mul(46)))).mul(smoothstep(0.42, 0.62, N.y));
@@ -314,13 +315,14 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
   const flat = smoothstep(0.93, 0.985, N.y);
   const pool = smoothstep(0.55, 0.63, mid.r.mul(0.6).add(mid.a.mul(0.3)).add(W.x.mul(0.2)).sub(W.z.mul(0.4)).add(float(1).sub(D.x).mul(0.08)))
     .mul(smoothstep(0.35, 0.8, wetness)).mul(flat);
-  alb = alb.mul(mix(float(1), float(0.55), wet)).mul(mix(float(1), float(0.4), pool));
+  alb = alb.mul(mix(float(1), float(0.64), wet)).mul(mix(float(1), float(0.66), pool));
   rough = mix(mix(rough, float(0.36), wet.mul(0.9)), float(0.05), pool);
   bump = mix(float(1), float(0.05), pool);
   // fora da muralha de fogo: cinza e carvão, com uma rede fina de brasas que pulsa na faixa logo depois da borda
   const low = o.mountains ? smoothstep(34, 16, P.y) : float(1), burnt = burntAt(P.xz).mul(low);
   alb = mix(alb, vec3(0.034, 0.031, 0.029).mul(mid.b.mul(0.9).add(0.45)), burnt.mul(0.93));
-  const crack = smoothstep(0.92, 0.99, float(1).sub((full ? texture(noise, p.div(3.1)) : mid).g.mul(2).sub(1).abs()));
+  // (de longe as fendas são menores que um pixel e cintilavam: viram um brilho médio)
+  const crack = mix(smoothstep(0.92, 0.99, float(1).sub((full ? texture(noise, p.div(3.1)) : mid).g.mul(2).sub(1).abs())), float(0.07), smoothstep(14, 42, dist));
   const pulse = sin(time.mul(1.7).add(mid.r.mul(23))).mul(0.3).add(0.7);
   const n = vec3(N.x.add(slope.x.mul(bump)), N.y, N.z.add(slope.y.mul(bump))).normalize();
   return new LiteMaterial({
@@ -328,7 +330,7 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
     // cavidade do próprio chão: as frestas ficam mais escuras também na sombra
     ao: mix(float(0.62), float(1), max(max(E.x, E.y), max(E.z, E.w)).add(0.25)).min(1),
     emissive: vec3(1.0, 0.3, 0.05).mul(emberBand(P.xz).mul(low)).mul(crack).mul(pulse).mul(2.2),
-    spec: true, reflect: true, f0: 0.035,
+    spec: true, reflect: true, f0: mix(float(0.035), float(0.09), pool),
   });
 }
 

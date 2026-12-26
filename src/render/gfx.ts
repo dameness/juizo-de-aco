@@ -1,8 +1,7 @@
 // Renderer (WebGPURenderer com backend WebGPU ou WebGL2) + pipeline de pós-processamento por preset.
 import * as THREE from 'three/webgpu';
 import {
-  pass, mrt, output, normalView, velocity, uniform, vec2, vec4, float, screenUV, mix, metalness, roughness, convertToTexture,
-} from 'three/tsl';
+  pass, mrt, output, normalView, velocity, uniform, vec2, vec4, float, screenUV, mix, metalness, roughness, convertToTexture, smoothstep } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
@@ -204,7 +203,9 @@ export class Gfx {
       (aoPass as any).radius.value = 0.6;
       (aoPass as any).thickness.value = 1.2;
       const aoVal = aoPass.getTextureNode().sample(screenUV).r;
-      color = vec4(color.rgb.mul(mix(float(1), aoVal, 0.85)), color.a);
+      // de longe o raio de 0,6 m é menor que um pixel e só sobrava chuvisco (o Médio não tem filtro temporal)
+      const nearby = smoothstep(-60, -22, scenePass.getViewZNode());
+      color = vec4(color.rgb.mul(mix(float(1), aoVal, nearby.mul(0.8))), color.a);
     });
     if (p.ssr) tryFeature('ssr', () => {
       const mr = scenePass.getTextureNode('metalrough');

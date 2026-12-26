@@ -35,7 +35,7 @@ interface Mood {
 }
 /** Entardecer: sol baixo rasgando a tempestade, sombra fria e azulada. */
 const DUSK: Mood = {
-  sun: [4.35, 2.85, 1.62], sky: [0.56, 0.66, 0.86], ground: [0.31, 0.25, 0.18],
+  sun: [4.35, 2.85, 1.62], sky: [0.80, 0.93, 1.18], ground: [0.38, 0.31, 0.23],
   zenith: [0.055, 0.095, 0.18], horizon: [0.185, 0.215, 0.27], glow: [0.98, 0.53, 0.25], fill: 0.4,
 };
 /** Noite: lua azul, breu quente em volta das tochas. */
@@ -278,8 +278,8 @@ export class Environment {
     this.hemi.intensity = 1 + L * 4;
     // no vale a noite é de campo aberto, sem tocha por perto: lua e céu mais fortes para dar para lutar
     if (this.big) {
-      const m = 1 + k * 0.9;
-      s.multiplyScalar(m); this.hemi.color.multiplyScalar(m); this.hemi.groundColor.multiplyScalar(m);
+      const m = 1 + k * 0.9, a = 1 + k * 3;
+      s.multiplyScalar(m); this.hemi.color.multiplyScalar(a); this.hemi.groundColor.multiplyScalar(a);
       atmo.horizon.value.multiplyScalar(1 + k * 0.6); atmo.glow.value.multiplyScalar(1 + k * 0.6); atmo.zenith.value.multiplyScalar(1 + k * 0.4);
     }
     this.uNight.value = n;

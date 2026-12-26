@@ -1,13 +1,15 @@
 // Gera texturas procedurais tileáveis (albedo sRGB; relevo + rugosidade + AO num arquivo só) em public/assets/gen/.
 // Substitui os CC0 do Poly Haven enquanto o host não estiver liberado na nuvem.
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { join } from 'node:path';
 import { encodePNG } from './lib/png.ts';
 import { fbm2, hashFloat, noise2, ridged2, worley2 } from '../src/sim/noise.ts';
 
 const OUT = 'public/assets/gen';
 const force = process.argv.includes('--force');
-const VERSION = 'tex-v8';
+const VERSION = 'tex-v9';
 
 type Field = Float32Array;
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -21,6 +23,18 @@ interface Mat {
   r: Field; g: Field; b: Field; // albedo linear
   rough: Field; metal?: Field; ao?: Field;
   normalStrength: number;
+}
+
+/** Ruído que dá a volta na textura: o tamanho da célula (px) é arredondado para caber um número inteiro de vezes. Com
+ *  período quebrado (512/24…) a borda não emendava e o chão, o reboco e o couro mostravam a grade da repetição. */
+const cells = (N: number, cell: number) => Math.max(1, Math.round(N / cell));
+function tfbm(N: number, x: number, y: number, cell: number, oct: number, seed: number): number {
+  const p = cells(N, cell), k = p / N;
+  return fbm2(x * k, y * k, oct, seed, p);
+}
+function tridge(N: number, x: number, y: number, cell: number, oct: number, seed: number): number {
+  const p = cells(N, cell), k = p / N;
+  return ridged2(x * k, y * k, oct, seed, p);
 }
 
 function newField(N: number, fn?: (x: number, y: number) => number): Field {
@@ -79,8 +93,8 @@ function terrainPack(N: number) {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x;
     det[i * 4] = (hm[i] * 0.6 + lm[i] * 0.4) * 255; det[i * 4 + 1] = (hg[i] * 0.35 + lg[i] * 0.65) * 255;
-    det[i * 4 + 2] = (hr[i] * 0.6 + lr[i] * 0.4) * 255; det[i * 4 + 3] = Math.max(1, (ha[i] * 0.4 + la[i] * 0.6) * 255);
-    const s = slopeN(soft, N, x, y, 3.2), r = slopeN(hr, N, x, y, 5);
+    det[i * 4 + 2] = (hr[i] * 0.15 + lr[i] * 0.85) * 255; det[i * 4 + 3] = Math.max(1, (ha[i] * 0.4 + la[i] * 0.6) * 255);
+    const s = slopeN(soft, N, x, y, 3.2), r = slopeN(R.h, N, x, y, R.normalStrength);
     nor[i * 4] = enc(s[0]); nor[i * 4 + 1] = enc(s[1]); nor[i * 4 + 2] = enc(r[0]); nor[i * 4 + 3] = Math.max(1, enc(r[1]));
   }
   writeFileSync(join(OUT, 'terrain_detail.png'), encodePNG(N, N, det, 4));
@@ -107,29 +121,31 @@ function stoneWall(N: number): Mat {
   // limites dos blocos por fileira (periódico)
   const rowsCuts: number[][] = [];
   for (let row = 0; row < rows; row++) {
-    const cuts: number[] = []; let x = hashFloat(row, 7) * rowH;
-    while (x < N + rowH * 3) { cuts.push(x); x += rowH * (1.1 + hashFloat(row, cuts.length) * 1.3); }
+    // 2 ou 3 blocos que somam exatamente a largura: sem a lasca que sobrava na emenda
+    const w = Array.from({ length: 2 + (row % 2) }, (_, k) => 0.7 + hashFloat(row, k + 1) * 0.6), sum = w.reduce((a, b) => a + b, 0);
+    const cuts = [hashFloat(row, 7) * rowH];
+    for (const k of w) cuts.push(cuts[cuts.length - 1] + (k / sum) * N);
     rowsCuts.push(cuts);
   }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const row = Math.floor(y / rowH), ly = y - row * rowH;
     const cuts = rowsCuts[row];
     let k = 0; let px = x; if (px < cuts[0]) px += N;
-    while (k < cuts.length - 1 && cuts[k + 1] <= px) k++;
-    const x0 = cuts[k], x1 = cuts[k + 1] ?? cuts[k] + rowH;
+    while (k < cuts.length - 2 && cuts[k + 1] <= px) k++;
+    const x0 = cuts[k], x1 = cuts[k + 1];
     const dx = Math.min(px - x0, x1 - px), dy = Math.min(ly, rowH - ly);
-    const jag = fbm2(x / 24, y / 24, 3, 11, N / 24) * 4;
+    const jag = tfbm(N, x, y, 24, 3, 11) * 4;
     const edge = Math.min(dx, dy) + jag;
     const id = row * 131 + k;
     const blockTint = hashFloat(id, 3);
-    const surf = fbm2(x / 40, y / 40, 5, 5, N / 40) * 0.5 + fbm2(x / 6, y / 6, 3, 9, N / 6) * 0.15;
-    const crack = smooth(0.92, 0.985, ridged2(x / 90 + id, y / 90, 4, 21, 0)) * 0.6;
+    const surf = tfbm(N, x, y, 40, 5, 5) * 0.5 + tfbm(N, x, y, 6, 3, 9) * 0.15;
+    const crack = smooth(0.92, 0.985, ridged2(px / 90 + id, y / 90, 4, 21, 0)) * 0.6;
     const bevel = smooth(2, 13, edge);
     const isMortar = edge < 3.5 ? 1 : 0;
-    const height = isMortar ? 0.05 + fbm2(x / 8, y / 8, 2, 4, N / 8) * 0.04 : 0.35 + bevel * 0.45 + surf * 0.25 - crack * 0.3;
+    const height = isMortar ? 0.05 + tfbm(N, x, y, 8, 2, 4) * 0.04 : 0.35 + bevel * 0.45 + surf * 0.25 - crack * 0.3;
     const i = y * N + x;
     h[i] = clamp(height);
-    const stain = clamp(fbm2(x / 30, y / 140, 4, 33, 0) * 0.8 + 0.15);
+    const stain = clamp(pfbm((x / N) * 17, (y / N) * 4, 17, 4, 4, 33) * 0.55 + 0.15);
     const base = mix(0.16, 0.3, blockTint) * (0.85 + surf * 0.35) * (1 - stain * 0.35) * (1 - crack * 0.5);
     const warm = (hashFloat(id, 9) - 0.5) * 0.03;
     r[i] = isMortar ? 0.09 : base * (1.0 + warm); g[i] = isMortar ? 0.085 : base * 0.97; b[i] = isMortar ? 0.08 : base * (0.93 - warm);
@@ -147,7 +163,7 @@ function cobble(N: number): Mat {
     const e = w.f2 - w.f1;
     const dome = smooth(0.02, 0.35, e);
     const t = hashFloat(w.id, 1);
-    const surf = fbm2(x / 18, y / 18, 4, 2, N / 18);
+    const surf = tfbm(N, x, y, 18, 4, 2);
     const i = y * N + x;
     const gap = e < 0.06;
     h[i] = gap ? 0.05 + surf * 0.03 : 0.25 + Math.sqrt(dome) * 0.7 + surf * 0.05;
@@ -161,9 +177,9 @@ function cobble(N: number): Mat {
 function mud(N: number): Mat {
   const h = newField(N), r = newField(N), g = newField(N), b = newField(N), rough = newField(N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const big = fbm2(x / 128, y / 128, 4, 41, N / 128);
-    const mid = fbm2(x / 24, y / 24, 4, 42, N / 24);
-    const fine = fbm2(x / 4, y / 4, 2, 43, N / 4);
+    const big = tfbm(N, x, y, 128, 4, 41);
+    const mid = tfbm(N, x, y, 24, 4, 42);
+    const fine = tfbm(N, x, y, 4, 2, 43);
     const peb = worley2((x / N) * 40, (y / N) * 40, 44, 40, 1);
     const pebble = peb.f1 < 0.18 && hashFloat(peb.id, 2) > 0.7 ? smooth(0.18, 0.05, peb.f1) : 0;
     const height = 0.45 + big * 0.25 + mid * 0.12 + fine * 0.03 + pebble * 0.2;
@@ -178,13 +194,13 @@ function mud(N: number): Mat {
 }
 
 function grassDead(N: number): Mat {
-  const h = newField(N, (x, y) => 0.3 + fbm2(x / 30, y / 30, 3, 51, N / 30) * 0.1);
+  const h = newField(N, (x, y) => 0.3 + tfbm(N, x, y, 30, 3, 51) * 0.1);
   const r = newField(N), g = newField(N), b = newField(N), rough = newField(N, () => 0.9);
   for (let i = 0; i < N * N; i++) { r[i] = 0.06; g[i] = 0.05; b[i] = 0.035; }
   const strokes = N * 22;
   for (let s = 0; s < strokes; s++) {
     const x0 = hashFloat(s, 1, 52) * N, y0 = hashFloat(s, 2, 52) * N;
-    const ang = (hashFloat(s, 3, 52) - 0.5) * 1.4 + Math.PI / 2 + fbm2(x0 / 80, y0 / 80, 2, 53, N / 80) * 1.5;
+    const ang = (hashFloat(s, 3, 52) - 0.5) * 1.4 + Math.PI / 2 + tfbm(N, x0, y0, 80, 2, 53) * 1.5;
     const len = 6 + hashFloat(s, 4, 52) * 18;
     const t = hashFloat(s, 5, 52);
     const cr = mix(0.2, 0.34, t), cg = mix(0.15, 0.26, t) * (0.85 + hashFloat(s, 6, 52) * 0.3), cb = mix(0.05, 0.1, t);
@@ -204,10 +220,10 @@ function grassDead(N: number): Mat {
 function ash(N: number): Mat {
   const h = newField(N), r = newField(N), g = newField(N), b = newField(N), rough = newField(N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const big = fbm2(x / 90, y / 90, 4, 61, N / 90);
-    const fine = fbm2(x / 6, y / 6, 3, 62, N / 6);
-    const crack = smooth(0.88, 0.97, ridged2(x / 70, y / 70, 3, 63, N / 70));
-    const flake = smooth(0.55, 0.75, fbm2(x / 10, y / 10, 3, 64, N / 10) + 0.4);
+    const big = tfbm(N, x, y, 90, 4, 61);
+    const fine = tfbm(N, x, y, 6, 3, 62);
+    const crack = smooth(0.88, 0.97, tridge(N, x, y, 70, 3, 63));
+    const flake = smooth(0.55, 0.75, tfbm(N, x, y, 10, 3, 64) + 0.4);
     const i = y * N + x;
     h[i] = clamp(0.5 + big * 0.2 + fine * 0.08 - crack * 0.25 + flake * 0.05);
     const v = 0.035 + big * 0.015 + flake * 0.09 - crack * 0.03;
@@ -217,33 +233,30 @@ function ash(N: number): Mat {
   return { N, h, r, g, b, rough, ao: cavityAO(h, N, 3, 2), normalStrength: 4 };
 }
 
+/**
+ * Rocha fraturada: cristas e grotas (ruído de cume) cortadas em placas inclinadas (cada célula é um plano com a inclinação
+ * dela), com fendas finas só nas pequenas (nas grandes a serra virava casco de tartaruga). De perto é pedra quebrada;
+ * esticada na serra vira paredão, com faces que pegam ou perdem o sol.
+ * `h` sai em unidades da largura da textura: a inclinação do relevo é a de verdade em qualquer escala.
+ */
 function rock(N: number): Mat {
   const h = newField(N), r = newField(N), g = newField(N), b = newField(N), rough = newField(N);
+  const plate = (u: number, v: number, n: number, seed: number, tilt: number) => {
+    const w = worley2(u * n, v * n, seed, n, 1), a = hashFloat(w.id, 1, seed) * Math.PI * 2, k = tilt * (0.35 + hashFloat(w.id, 2, seed) * 0.65);
+    return { h: ((u * n - w.cx) * Math.cos(a) * k + (v * n - w.cy) * Math.sin(a) * k + hashFloat(w.id, 3, seed) * 0.35) / n, e: w.f2 - w.f1, t: hashFloat(w.id, 4, seed) };
+  };
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const rid = ridged2(x / 110, y / 70, 6, 71, 0) ;
-    const lay = fbm2(x / 200, y / 30, 4, 72, 0);
-    const fine = fbm2(x / 5, y / 5, 3, 73, N / 5);
-    const i = y * N + x;
-    // periódico aproximado: blend nas bordas
-    h[i] = clamp(rid * 0.7 + lay * 0.2 + fine * 0.05);
-    const v = 0.12 + rid * 0.12 + lay * 0.04;
-    r[i] = v * 0.98; g[i] = v * 0.97; b[i] = v * 0.95;
-    rough[i] = 0.85;
+    const i = y * N + x, wx = tfbm(N, x, y, 64, 5, 71) * 0.1, wy = tfbm(N, x, y, 64, 5, 74) * 0.1;
+    const u = x / N + wx + 1, v = y / N + wy + 1;
+    const A = plate(u, v, 5, 75, 0.7), B = plate(u, v, 12, 76, 0.75), C = plate(u, v, 31, 77, 0.65);
+    const rid = tridge(N, x + wx * N * 0.5, y + wy * N * 0.5, 128, 5, 78);
+    const crack = smooth(0.05, 0, B.e) * 0.4 + smooth(0.07, 0, C.e) * 0.3;
+    const grit = tfbm(N, x, y, 6, 3, 73);
+    h[i] = A.h * 0.8 + B.h * 0.9 + C.h * 0.8 + rid * 0.11 - crack * 0.012 + grit * 0.0022;
+    const vv = (0.105 + rid * 0.07 + A.t * 0.012 + B.t * 0.03 + C.t * 0.03 + grit * 0.03) * (1 - crack * 0.55);
+    r[i] = vv * 0.98; g[i] = vv * 0.97; b[i] = vv * 0.95; rough[i] = 0.85;
   }
-  // torna tileável com cross-fade
-  tileBlend(h, N); tileBlend(r, N); tileBlend(g, N); tileBlend(b, N);
-  return { N, h, r, g, b, rough, ao: cavityAO(h, N, 5, 2), normalStrength: 8 };
-}
-
-function tileBlend(f: Field, N: number) {
-  const band = N / 8;
-  const src = f.slice();
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let v = src[y * N + x];
-    if (x > N - band) { const t = (x - (N - band)) / band; v = mix(v, src[y * N + (x - (N - band))], t * 0.5); }
-    if (y > N - band) { const t = (y - (N - band)) / band; v = mix(v, src[(y - (N - band)) * N + x], t * 0.5); }
-    f[y * N + x] = v;
-  }
+  return { N, h, r, g, b, rough, normalStrength: N / 2 };
 }
 
 function wood(N: number): Mat {
@@ -260,9 +273,9 @@ function wood(N: number): Mat {
     const end = (yy % (N / 2)) < 2 ? 1 : 0;
     const t = hashFloat(p, 2, 81);
     const i = y * N + x;
-    const weather = fbm2(x / 50, y / 50, 3, 84, N / 50) * 0.5 + 0.5;
+    const weather = tfbm(N, x, y, 50, 3, 84) * 0.5 + 0.5;
     h[i] = gap || end ? 0.05 : 0.5 + grain * 0.12 + smooth(1, 6, edge) * 0.2;
-    const base = mix(0.07, 0.14, t) * (0.75 + grain * 0.35) * (0.8 + weather * 0.3);
+    const base = mix(0.1, 0.19, t) * (0.75 + grain * 0.35) * (0.8 + weather * 0.3);
     r[i] = gap || end ? 0.015 : base * 1.15; g[i] = gap || end ? 0.012 : base * 0.95; b[i] = gap || end ? 0.01 : base * 0.75;
     rough[i] = 0.8 + grain * 0.1;
   }
@@ -272,11 +285,11 @@ function wood(N: number): Mat {
 function plaster(N: number): Mat {
   const h = newField(N), r = newField(N), g = newField(N), b = newField(N), rough = newField(N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const big = fbm2(x / 100, y / 100, 4, 91, N / 100);
-    const fine = fbm2(x / 5, y / 5, 3, 92, N / 5);
-    const crack = smooth(0.9, 0.98, ridged2(x / 120, y / 120, 4, 93, N / 120));
-    const soot = clamp(fbm2(x / 60, y / 60, 4, 94, N / 60) * 1.4 + 0.1);
-    const chip = smooth(0.6, 0.7, fbm2(x / 35, y / 35, 4, 95, N / 35) + 0.35);
+    const big = tfbm(N, x, y, 100, 4, 91);
+    const fine = tfbm(N, x, y, 5, 3, 92);
+    const crack = smooth(0.9, 0.98, tridge(N, x, y, 120, 4, 93));
+    const soot = clamp(tfbm(N, x, y, 60, 4, 94) * 1.4 + 0.1);
+    const chip = smooth(0.6, 0.7, tfbm(N, x, y, 35, 4, 95) + 0.35);
     const i = y * N + x;
     h[i] = clamp(0.6 + fine * 0.05 + big * 0.08 - crack * 0.3 - chip * 0.25);
     const v = mix(0.42, 0.3, big * 0.5 + 0.5) * (1 - soot * 0.75) * (1 - crack * 0.6);
@@ -303,18 +316,17 @@ function metal(N: number): Mat {
   }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x;
-    const brush = fbm2(x / 160, y / 3, 3, 102, 0) ;
+    const brush = pfbm((x / N) * 3, (y / N) * 170, 3, 170, 3, 102) * 0.7;
     const dimple = worley2((x / N) * 14, (y / N) * 14, 103, 14, 1);
     const ham = smooth(0, 0.6, dimple.f1) * 0.5;
-    const grime = clamp(fbm2(x / 50, y / 50, 5, 104, N / 50) * 1.5 - 0.1);
-    const rust = smooth(0.55, 0.75, fbm2(x / 25, y / 25, 4, 105, N / 25) + 0.45) * 0.8;
+    const grime = clamp(tfbm(N, x, y, 50, 5, 104) * 1.5 - 0.1);
+    const rust = smooth(0.55, 0.75, tfbm(N, x, y, 25, 4, 105) + 0.45) * 0.8;
     h[i] = 0.5 + ham * 0.08 - scratch[i] * 0.04;
     const base = 0.62 - grime * 0.25;
     r[i] = mix(base, 0.18, rust); g[i] = mix(base * 0.995, 0.08, rust); b[i] = mix(base * 1.01, 0.04, rust);
     rough[i] = clamp(0.3 + brush * 0.08 + grime * 0.2 + rust * 0.5 - scratch[i] * 0.12);
     metalF[i] = 1 - rust * 0.7 - grime * 0.15;
   }
-  tileBlend(r, N); tileBlend(g, N); tileBlend(b, N); tileBlend(rough, N);
   return { N, h, r, g, b, rough, metal: metalF, ao: cavityAO(h, N, 2, 1), normalStrength: 2 };
 }
 
@@ -328,7 +340,7 @@ function cloth(N: number): Mat {
     const d = Math.min(du, dv);
     const puff = Math.sqrt(smooth(0, 0.5, d));
     const weave = (Math.sin(x * 1.6) * Math.sin(y * 1.6)) * 0.5 + 0.5;
-    const dirt = fbm2(x / 60, y / 60, 4, 111, N / 60) * 0.5 + 0.5;
+    const dirt = tfbm(N, x, y, 60, 4, 111) * 0.5 + 0.5;
     const i = y * N + x;
     h[i] = 0.2 + puff * 0.7 + weave * 0.04;
     const stitch = d < 0.03 ? 0.6 : 1;
@@ -356,7 +368,7 @@ function mail(N: number): Mat {
     const i = y * N + x;
     const v = clamp(best);
     h[i] = Math.sqrt(v);
-    const dirt = fbm2(x / 40, y / 40, 3, 121, N / 40) * 0.5 + 0.5;
+    const dirt = tfbm(N, x, y, 40, 3, 121) * 0.5 + 0.5;
     const c = v > 0 ? 0.5 * (0.7 + dirt * 0.3) : 0.02;
     r[i] = c; g[i] = c * 0.98; b[i] = c * 0.96;
     rough[i] = v > 0 ? 0.38 + dirt * 0.2 : 0.9;
@@ -370,7 +382,7 @@ function leather(N: number): Mat {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const w = worley2((x / N) * 30, (y / N) * 30, 131, 30, 1);
     const wr = smooth(0, 0.25, w.f2 - w.f1);
-    const big = fbm2(x / 70, y / 70, 4, 132, N / 70) * 0.5 + 0.5;
+    const big = tfbm(N, x, y, 70, 4, 132) * 0.5 + 0.5;
     const i = y * N + x;
     h[i] = 0.4 + wr * 0.3 + big * 0.1;
     const v = 0.06 + big * 0.05;
@@ -694,22 +706,31 @@ function sprites() {
 }
 
 // ---------------- main ----------------
+/** Trabalhos independentes, dos mais demorados aos mais rápidos (é a ordem em que os fios de execução os pegam). */
+const JOBS: Record<string, () => void> = {
+  terreno: () => terrainPack(512),
+  plaster: () => writeMat('plaster', plaster(512)), metal: () => writeMat('metal', metal(512)), bark: () => writeMat('bark', bark(512)),
+  stone_wall: () => writeMat('stone_wall', stoneWall(512)), wood: () => writeMat('wood', wood(512)), cobble: () => writeMat('cobble', cobble(512)),
+  conifera: () => coniferAtlas(1024), sangue: () => bloodAtlas(512), avulsas: () => { sprites(); grassCard(128); },
+  leather: () => writeMat('leather', leather(256)), mail: () => writeMat('mail', mail(256)), cloth: () => writeMat('cloth', cloth(256)),
+};
 const stamp = join(OUT, `.${VERSION}`);
-if (!force && existsSync(stamp)) {
+if (!isMainThread) {
+  parentPort!.on('message', (n: string) => { const t = Date.now(); JOBS[n](); parentPort!.postMessage([n, Date.now() - t]); });
+} else if (!force && existsSync(stamp)) {
   console.log(`[texturas] já geradas (${VERSION}); use --force para refazer`);
 } else {
   mkdirSync(OUT, { recursive: true });
-  const t0 = Date.now();
+  const t0 = Date.now(), queue = Object.keys(JOBS);
   // sobras da versão anterior (normal e ORM em arquivos separados, cor de cada chão do terreno): ninguém mais lê
-  for (const f of readdirSync(OUT)) if (/_(normal|orm|albedo|nra)\.png$/.test(f)) rmSync(join(OUT, f));
-  const mats: [string, () => Mat][] = [
-    ['stone_wall', () => stoneWall(512)], ['cobble', () => cobble(512)],
-    ['wood', () => wood(512)], ['plaster', () => plaster(512)], ['metal', () => metal(512)],
-    ['cloth', () => cloth(256)], ['mail', () => mail(256)], ['leather', () => leather(256)], ['bark', () => bark(512)],
-  ];
-  for (const [n, f] of mats) { writeMat(n, f()); process.stdout.write(`${n} `); }
-  terrainPack(512);
-  bloodAtlas(512); sprites(); grassCard(128); coniferAtlas(1024);
+  for (const f of readdirSync(OUT)) if (/_(normal|orm|albedo|nra)\.png$|^\.tex-/.test(f)) rmSync(join(OUT, f));
+  await Promise.all(Array.from({ length: Math.min(queue.length, Math.max(1, Math.min(6, availableParallelism()))) }, () => new Promise<void>((done, fail) => {
+    const w = new Worker(new URL(import.meta.url));
+    const next = () => { const n = queue.shift(); if (n) w.postMessage(n); else w.terminate().then(() => done(), fail); };
+    w.on('message', ([n, ms]: [string, number]) => { process.stdout.write(`${n} ${(ms / 1000).toFixed(1)}s · `); next(); });
+    w.on('error', fail);
+    next();
+  })));
   writeFileSync(stamp, new Date().toISOString());
   console.log(`\n[texturas] ok em ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }

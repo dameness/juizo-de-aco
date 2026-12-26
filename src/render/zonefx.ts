@@ -57,24 +57,24 @@ export class FireWall {
       // (dentro do fogo a câmera fica colada na cortina de 30 m de altura: antes o mínimo era 0,4 e a tela virava uma
       // névoa laranja; agora some quase toda a menos de ~4 m e volta cheia a ~30 m)
       const near = smoothstep(3.5, 30, varying(wp).sub(cameraPosition).length()).mul(0.88).add(0.12);
-      // línguas: ruído esticado na vertical (~9 m por ladrilho em volta, 50 m na altura), torcido por um ruído lento;
-      // a altura das chamas varia ao longo do anel e no tempo
-      const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 9));
+      // línguas: ruído esticado na vertical (~17 m por ladrilho em volta, 90 m na altura) subindo, com um segundo mais fino
+      // e mais rápido; a altura das chamas varia ao longo do anel e no tempo
+      const around = uv().x.mul(zoneRadius.mul(Math.PI * 2 / 17));
       const v = uv().y;
-      const warp = cheap ? sin(around.mul(1.9).add(v.mul(2.5)).sub(time.mul(1.1))).mul(0.5).add(0.5) : texture(noise, vec2(around.mul(0.31), v.mul(0.4).sub(time.mul(0.17)))).b;
-      const n1 = texture(noise, vec2(around.add(warp.mul(0.35)), v.mul(0.55).sub(time.mul(0.5)))).r;
-      const n2 = texture(noise, vec2(around.mul(2.1).add(0.37), v.mul(1.4).sub(time.mul(1.15)))).g;
-      const n = n1.mul(0.62).add(n2.mul(0.38));
+      const warp = cheap ? sin(around.mul(3.1).add(v.mul(7)).sub(time.mul(1.3))) : texture(noise, vec2(around.mul(0.5), v.mul(0.4).sub(time.mul(0.17)))).b.mul(2).sub(1);
+      const n1 = texture(noise, vec2(around.add(warp.mul(0.035)), v.mul(0.33).sub(time.mul(0.16))));
+      const n2 = texture(noise, vec2(around.mul(1.9).add(0.37).add(warp.mul(0.07)), v.mul(0.73).sub(time.mul(0.42))));
+      const n = n1.r.mul(0.55).add(n1.b.mul(0.25)).add(n2.r.mul(0.35)).add(n2.a.mul(0.2));
       const hmax = cheap
-        ? sin(around.mul(0.44).add(time.mul(0.16))).mul(sin(around.mul(0.17).sub(time.mul(0.09)))).mul(0.5).add(0.5).mul(0.65).add(0.3)
-        : texture(noise, vec2(around.mul(0.07), time.mul(0.025))).a.mul(0.65).add(0.3);
+        ? sin(around.mul(0.83).add(time.mul(0.16))).mul(sin(around.mul(0.33).sub(time.mul(0.09)))).mul(0.23).add(0.69)
+        : texture(noise, vec2(around.mul(0.13), time.mul(0.025))).a.mul(0.7).add(0.34);
       const fall = v.div(hmax);
-      const tongue = smoothstep(0.32, 0.72, n.sub(fall.mul(0.85)).add(0.42));
-      const base = smoothstep(0.06, 0.0, v).mul(n.mul(0.3).add(0.06));
-      const heat = tongue.add(base);
-      const col = mix(vec3(1.0, 0.45, 0.11).mul(1.2), vec3(0.85, 0.13, 0.02).mul(0.9), smoothstep(0.0, 0.6, fall));
-      m.colorNode = mix(col, vec3(0.3, 0.035, 0.0), smoothstep(0.55, 1.0, fall));
-      m.opacityNode = heat.mul(smoothstep(1.08, 0.6, fall)).mul(0.78).mul(near);
+      // temperatura: cai com a altura e varia dentro da chama (miolo claro, beira vermelha, vãos escuros até no pé; antes o
+      // pé saturava e a muralha virava uma faixa amarela chapada)
+      const T = n.sub(0.7).mul(3).add(0.92).sub(fall.mul(0.9)).toVar('flameT');
+      const body = mix(vec3(0.34, 0.03, 0.004), vec3(1.1, 0.24, 0.028), smoothstep(0.1, 0.55, T));
+      m.colorNode = mix(body, vec3(2.3, 1.15, 0.3), smoothstep(0.62, 1.25, T));
+      m.opacityNode = smoothstep(0.02, 0.36, T).mul(smoothstep(1.3, 0.75, fall)).mul(0.85).mul(near);
       m.mrtNode = effectOutputs();
       this.flames = new THREE.Mesh(geo, m);
       this.flames.frustumCulled = false;
@@ -140,7 +140,7 @@ export class FireWall {
     // o anel inteiro ilumina (light.ts soma na conta das tochas): pulsa
     ringLight.center.value.set(c.x, c.z);
     ringLight.radius.value = c.r;
-    ringLight.power.value = c.r < 515 ? 2.6 * (0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 7.3 + 1)) : 0;
+    ringLight.power.value = c.r < 515 ? 4.2 * (0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 7.3 + 1)) : 0;
     this.group.visible = c.r < 515;
   }
 
