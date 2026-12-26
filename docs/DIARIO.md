@@ -875,8 +875,8 @@ materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
   voassem pela tela (o three media o movimento a partir da malha crua): saíam borrados e rasgados em volta das fogueiras.
 - **WebGPU sem placa de vídeo:** `scripts/webgpu.ts` compila cada shader, cria os pipelines e valida os comandos na nuvem (o que
   derrubava o aparelho por software era a apresentação na tela, trocada por uma textura). 18 cenas no Alto e no Ultra, que são
-  os que usam WebGPU por padrão, e quatro no Mínimo e no Médio: 0 recusas. Com `--foto` ele desenha: pátio e
-  rio saem iguais aos do WebGL2, com o reflexo do lado certo.
+  os que usam WebGPU por padrão, e quatro no Mínimo e no Médio: 0 recusas. Com `--foto` ele desenha: pátio e rio saem iguais
+  aos do WebGL2, com o reflexo do lado certo.
 - **Conferido:** 149 cenas no Mínimo e 149 no Baixo sem erro no console; quatro modos em duas voltas sem recompilar shader nem
   vazar textura; troca de preset no meio da partida.
 - **Conferir no PC:** fps no Mínimo com o F3 no pátio com chuva, no BR e numa batalha de times (a resolução desce sozinha se
