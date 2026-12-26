@@ -7,6 +7,7 @@ import { color, float, mix, texture, uv, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { knightMaterials } from './knight/view.ts';
 import { matSet } from './materials.ts';
+import { castsShadow, mirrored } from './layers.ts';
 import { SHIELDS, type ShieldTypeId } from '../sim/data.ts';
 import { HEATER_RC, HEATER_T, heaterHalfWidth, shieldMount } from '../sim/knight/shield.ts';
 
@@ -171,7 +172,7 @@ export class ShieldObject {
   constructor(type: ShieldTypeId, look: number) {
     this.type = type; this.look = look;
     if (type === 'buckler') this.buildBuckler(); else this.buildHeater();
-    this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) { castsShadow(o); mirrored(o); o.receiveShadow = true; } });
   }
 
   private mountGroup(type: ShieldTypeId): THREE.Group {

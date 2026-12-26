@@ -1,13 +1,13 @@
-// Gera texturas procedurais tileáveis (albedo sRGB, normal, ORM) em public/assets/gen/.
+// Gera texturas procedurais tileáveis (albedo sRGB; relevo + rugosidade + AO num arquivo só) em public/assets/gen/.
 // Substitui os CC0 do Poly Haven enquanto o host não estiver liberado na nuvem.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodePNG } from './lib/png.ts';
 import { fbm2, hashFloat, noise2, ridged2, worley2 } from '../src/sim/noise.ts';
 
 const OUT = 'public/assets/gen';
 const force = process.argv.includes('--force');
-const VERSION = 'tex-v7';
+const VERSION = 'tex-v8';
 
 type Field = Float32Array;
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -29,22 +29,62 @@ function newField(N: number, fn?: (x: number, y: number) => number): Field {
   return f;
 }
 
+const q4 = (v: number) => Math.min(255, Math.round(v / 4) * 4);
+
+/** Inclinação (x, y do normal tangente, -1..1) da altura no texel (x, y), com a textura dando a volta. */
+function slopeN(h: Field, N: number, x: number, y: number, k: number): [number, number] {
+  const hx = h[y * N + ((x + 1) % N)] - h[y * N + ((x - 1 + N) % N)];
+  const hy = h[((y + 1) % N) * N + x] - h[((y - 1 + N) % N) * N + x];
+  const nx = -hx * k, ny = hy * k, l = Math.hypot(nx, ny, 1);
+  return [nx / l, ny / l];
+}
+
+/**
+ * Cor (sRGB) em _albedo e, em _nra, o normal (só xy: o z sai da conta no shader), a rugosidade e a AO. Uma leitura de
+ * textura no lugar de duas (normal + ORM): é o que paga o mapa de normal nos presets baixos.
+ */
 function writeMat(name: string, m: Mat) {
   const { N } = m;
-  const alb = new Uint8Array(N * N * 3), nor = new Uint8Array(N * N * 3), orm = new Uint8Array(N * N * 3);
+  const alb = new Uint8Array(N * N * 3), nra = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x;
     alb[i * 3] = toSRGB(m.r[i]) * 255; alb[i * 3 + 1] = toSRGB(m.g[i]) * 255; alb[i * 3 + 2] = toSRGB(m.b[i]) * 255;
-    const hx = m.h[y * N + ((x + 1) % N)] - m.h[y * N + ((x - 1 + N) % N)];
-    const hy = m.h[((y + 1) % N) * N + x] - m.h[((y - 1 + N) % N) * N + x];
-    let nx = -hx * m.normalStrength, ny = hy * m.normalStrength, nz = 1;
-    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
-    nor[i * 3] = (nx * 0.5 + 0.5) * 255; nor[i * 3 + 1] = (ny * 0.5 + 0.5) * 255; nor[i * 3 + 2] = (nz * 0.5 + 0.5) * 255;
-    orm[i * 3] = clamp(m.ao ? m.ao[i] : 1) * 255; orm[i * 3 + 1] = clamp(m.rough[i]) * 255; orm[i * 3 + 2] = clamp(m.metal ? m.metal[i] : 0) * 255;
+    const [nx, ny] = slopeN(m.h, N, x, y, m.normalStrength);
+    // passos de 4: não se vê a diferença e o arquivo cai para quase a metade
+    nra[i * 4] = q4((nx * 0.5 + 0.5) * 255); nra[i * 4 + 1] = q4((ny * 0.5 + 0.5) * 255);
+    nra[i * 4 + 2] = q4(clamp(m.rough[i]) * 255); nra[i * 4 + 3] = Math.max(1, q4(clamp(m.ao ? m.ao[i] : 1) * 255));
   }
   writeFileSync(join(OUT, `${name}_albedo.png`), encodePNG(N, N, alb, 3));
-  writeFileSync(join(OUT, `${name}_normal.png`), encodePNG(N, N, nor, 3));
-  writeFileSync(join(OUT, `${name}_orm.png`), encodePNG(N, N, orm, 3));
+  writeFileSync(join(OUT, `${name}_nra.png`), encodePNG(N, N, nra, 4));
+}
+
+/** Campo esticado para 0..1 entre os percentis 1 e 99. */
+function normalized(f: Field): Field {
+  const s = Float32Array.from(f).sort(), lo = s[Math.floor(s.length * 0.01)], hi = s[Math.floor(s.length * 0.99)];
+  return f.map((v) => clamp((v - lo) / Math.max(1e-6, hi - lo)));
+}
+
+/**
+ * Terreno: os quatro chãos em duas texturas. terrain_detail = altura/claridade da lama, da grama, da pedra e da cinza
+ * (um canal cada; a cor sai de uma rampa de dois tons no shader); terrain_normal = relevo do chão macio (RG) e da pedra (BA).
+ * O chão é o que mais cobre a tela: 2 leituras no lugar de 4 a 12.
+ */
+function terrainPack(N: number) {
+  const M = mud(N), G = grassDead(N), R = rock(N), A = ash(N);
+  const lum = (m: Mat) => normalized(m.r.map((v, i) => v * 0.3 + m.g[i] * 0.6 + m.b[i] * 0.1));
+  const lm = lum(M), lg = lum(G), lr = lum(R), la = lum(A), hm = normalized(M.h), hg = normalized(G.h), hr = normalized(R.h), ha = normalized(A.h);
+  const det = new Uint8Array(N * N * 4), nor = new Uint8Array(N * N * 4);
+  const soft = newField(N, (x, y) => { const i = y * N + x; return hm[i] * 0.55 + hg[i] * 0.3 + ha[i] * 0.15; });
+  const enc = (v: number) => q4((v * 0.5 + 0.5) * 255);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    det[i * 4] = (hm[i] * 0.6 + lm[i] * 0.4) * 255; det[i * 4 + 1] = (hg[i] * 0.35 + lg[i] * 0.65) * 255;
+    det[i * 4 + 2] = (hr[i] * 0.6 + lr[i] * 0.4) * 255; det[i * 4 + 3] = Math.max(1, (ha[i] * 0.4 + la[i] * 0.6) * 255);
+    const s = slopeN(soft, N, x, y, 3.2), r = slopeN(hr, N, x, y, 5);
+    nor[i * 4] = enc(s[0]); nor[i * 4 + 1] = enc(s[1]); nor[i * 4 + 2] = enc(r[0]); nor[i * 4 + 3] = Math.max(1, enc(r[1]));
+  }
+  writeFileSync(join(OUT, 'terrain_detail.png'), encodePNG(N, N, det, 4));
+  writeFileSync(join(OUT, 'terrain_normal.png'), encodePNG(N, N, nor, 4));
 }
 
 /** AO de cavidade a partir da altura (média local). */
@@ -660,13 +700,15 @@ if (!force && existsSync(stamp)) {
 } else {
   mkdirSync(OUT, { recursive: true });
   const t0 = Date.now();
+  // sobras da versão anterior (normal e ORM em arquivos separados, cor de cada chão do terreno): ninguém mais lê
+  for (const f of readdirSync(OUT)) if (/_(normal|orm|albedo|nra)\.png$/.test(f)) rmSync(join(OUT, f));
   const mats: [string, () => Mat][] = [
-    ['stone_wall', () => stoneWall(512)], ['cobble', () => cobble(512)], ['mud', () => mud(512)],
-    ['grass_dead', () => grassDead(512)], ['ash', () => ash(512)], ['rock', () => rock(512)],
+    ['stone_wall', () => stoneWall(512)], ['cobble', () => cobble(512)],
     ['wood', () => wood(512)], ['plaster', () => plaster(512)], ['metal', () => metal(512)],
     ['cloth', () => cloth(256)], ['mail', () => mail(256)], ['leather', () => leather(256)], ['bark', () => bark(512)],
   ];
   for (const [n, f] of mats) { writeMat(n, f()); process.stdout.write(`${n} `); }
+  terrainPack(512);
   bloodAtlas(512); sprites(); grassCard(128); coniferAtlas(1024);
   writeFileSync(stamp, new Date().toISOString());
   console.log(`\n[texturas] ok em ${((Date.now() - t0) / 1000).toFixed(1)} s`);

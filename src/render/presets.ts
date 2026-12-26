@@ -8,8 +8,11 @@ export interface Preset {
   /** Escala de render máxima (a resolução dinâmica pode descer abaixo). */
   renderScale: number;
   minRenderScale: number;
-  /** 0 = sem sombra do sol */
+  /** mapa de sombra do sol: 1 = um quadrado perto da câmera, 2+ = em cascata */
   shadowCascades: number;
+  /** o cenário parado entra no mapa de sombra; sem isso, só gente, cavalos e objetos soltos (a sombra do cenário vem
+   *  assada: lightbake.ts) */
+  staticShadows: boolean;
   shadowMapSize: number;
   shadowFar: number;
   aa: 'none' | 'fxaa' | 'traa';
@@ -20,6 +23,8 @@ export interface Preset {
   motionBlur: boolean;
   dof: boolean;
   torchShadows: boolean;
+  /** tochas que viram luz pontual com sombra (as mais próximas); as outras ficam no campo de tochas (light.ts), que custa
+   *  o mesmo com qualquer quantidade */
   maxPointLights: number;
   /** Clarão pontual das faíscas (mais uma luz em todo pixel iluminado): só do Médio para cima. */
   flashLight: boolean;
@@ -28,39 +33,41 @@ export interface Preset {
   /** Distância de desenho (m). */
   drawDistance: number;
   lodBias: number;
-  /** Só o essencial depois da cena: tom, efeitos de dano; sem LUT nem grão. */
+  /** Pós leve (post.ts): cena num alvo pequeno, brilho e raios em 1/4 da resolução, ampliação seguindo as bordas. */
   lite?: boolean;
+  /** Com `lite`: tamanho da imagem final em relação à tela (a cena é desenhada em `renderScale` e ampliada para isto). */
+  outputScale?: number;
   /** WebGL2 por padrão nos presets baixos (Ubuntu sem WebGPU). */
   preferWebGPU: boolean;
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
   minimo: {
-    name: 'minimo', label: 'Mínimo', renderScale: 0.5, minRenderScale: 0.34, shadowCascades: 0, shadowMapSize: 512, shadowFar: 24,
+    name: 'minimo', label: 'Mínimo', renderScale: 0.5, minRenderScale: 0.34, shadowCascades: 1, staticShadows: false, shadowMapSize: 512, shadowFar: 22,
     aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.1, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true,
+    maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.25, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true, outputScale: 0.8,
   },
   baixo: {
     // sem FXAA: era um passo de tela cheia a mais só para ele (o tom ia para outro alvo antes) e um laço de leituras por
     // pixel; com a imagem a 0,7 esticada pelo navegador a borda já sai macia (e mais nítida que com o FXAA por cima)
-    name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, shadowMapSize: 1024, shadowFar: 40,
+    name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, staticShadows: false, shadowMapSize: 1024, shadowFar: 34,
     aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 3, flashLight: false, particleScale: 0.4, vegetationDensity: 0.35, drawDistance: 220, lodBias: 0.6, preferWebGPU: false,
+    maxPointLights: 0, flashLight: false, particleScale: 0.4, vegetationDensity: 0.45, drawDistance: 220, lodBias: 0.6, preferWebGPU: false, lite: true, outputScale: 1,
   },
   medio: {
-    name: 'medio', label: 'Médio', renderScale: 0.85, minRenderScale: 0.55, shadowCascades: 2, shadowMapSize: 1024, shadowFar: 70,
+    name: 'medio', label: 'Médio', renderScale: 0.85, minRenderScale: 0.55, shadowCascades: 2, staticShadows: true, shadowMapSize: 1024, shadowFar: 70,
     aa: 'fxaa', ao: 'half', bloom: true, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 6, flashLight: true, particleScale: 0.7, vegetationDensity: 0.6, drawDistance: 320, lodBias: 0.8, preferWebGPU: false,
+    maxPointLights: 0, flashLight: true, particleScale: 0.7, vegetationDensity: 0.6, drawDistance: 320, lodBias: 0.8, preferWebGPU: false,
   },
   alto: {
-    name: 'alto', label: 'Alto', renderScale: 1, minRenderScale: 0.6, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 110,
+    name: 'alto', label: 'Alto', renderScale: 1, minRenderScale: 0.6, shadowCascades: 3, staticShadows: true, shadowMapSize: 2048, shadowFar: 110,
     aa: 'traa', ao: 'full', bloom: true, ssr: true, godrays: true, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 10, flashLight: true, particleScale: 1, vegetationDensity: 0.85, drawDistance: 450, lodBias: 1, preferWebGPU: true,
+    maxPointLights: 0, flashLight: true, particleScale: 1, vegetationDensity: 0.85, drawDistance: 450, lodBias: 1, preferWebGPU: true,
   },
   ultra: {
-    name: 'ultra', label: 'Ultra', renderScale: 1, minRenderScale: 0.7, shadowCascades: 3, shadowMapSize: 2048, shadowFar: 140,
+    name: 'ultra', label: 'Ultra', renderScale: 1, minRenderScale: 0.7, shadowCascades: 3, staticShadows: true, shadowMapSize: 2048, shadowFar: 140,
     aa: 'traa', ao: 'full', bloom: true, ssr: true, godrays: true, motionBlur: true, dof: true, torchShadows: true,
-    maxPointLights: 14, flashLight: true, particleScale: 1.5, vegetationDensity: 1.2, drawDistance: 600, lodBias: 1.25, preferWebGPU: true,
+    maxPointLights: 2, flashLight: true, particleScale: 1.5, vegetationDensity: 1.2, drawDistance: 600, lodBias: 1.25, preferWebGPU: true,
   },
 };
 

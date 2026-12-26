@@ -2,6 +2,7 @@
 // atravessado (X) na ponta, estribo de ferro, gatilho comprido por baixo e a corda, que vai do arco solto até a noz
 // quando armada. O virote encaixado corre no sulco de cima (+Y da mão). Só lê o que a view passa (armada, tiro).
 import * as THREE from 'three/webgpu';
+import { castsShadow, mirrored } from './layers.ts';
 
 const GY = -0.075;
 /** da coronha: traseira, frente (onde fica o arco) e a noz que segura a corda armada (z, referencial da mão) */
@@ -62,7 +63,7 @@ export class CrossbowObject {
       this.geos.push(geo);
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
-      m.castShadow = true;
+      castsShadow(m); mirrored(m);
       parent.add(m);
       return m;
     };

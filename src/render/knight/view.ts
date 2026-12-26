@@ -1,13 +1,16 @@
 // Visual dos cavaleiros: uma malha com skinning rígido por material (poucos draw calls) + espada na mão.
 // Lê só o estado da sim (pose real interpolada); nunca escreve nela.
 import * as THREE from 'three/webgpu';
-import { attribute, color, float, mix, normalMap, texture, uv, vec3 } from 'three/tsl';
+import { attribute, color, float, mix, texture, uv, vec3 } from 'three/tsl';
 import { BONES, BONE_COUNT, B, GRIP_LOCAL, REST_POS } from '../../sim/skeleton.ts';
 import type { Knight } from '../../sim/knight/knight.ts';
 import type { WeaponItem } from '../../sim/knight/equipment.ts';
 import type { Sim } from '../../sim/sim.ts';
 import { WEAPONS } from '../../sim/data.ts';
-import { matSet, matQuality, wetness } from '../materials.ts';
+import { matSet, metalFrom, reliefNormal, wetness } from '../materials.ts';
+import { bakedSky, rimLight, softScatter } from '../light.ts';
+import { castsShadow, mirrored } from '../layers.ts';
+import { shadowProxy } from '../shadowproxy.ts';
 import { MAT_IDS, ModelBuilder, type Geo, type MatId } from './geo.ts';
 import { buildKnightModel, buildSwordGeometry, lookFor } from './model.ts';
 import { BowObject } from '../bow.ts';
@@ -26,17 +29,22 @@ let MATS: Record<MatId, THREE.MeshStandardNodeMaterial> | null = null;
 
 function makeMaterials(): Record<MatId, THREE.MeshStandardNodeMaterial> {
   const vcol = attribute('color', 'vec3') as any;
-  const tm = (name: string, scale: number, o: { metal?: number; roughMul?: number; roughAdd?: number; normal?: number; darken?: number }) => {
+  const tm = (name: string, scale: number, o: { metal?: number; roughMul?: number; roughAdd?: number; normal?: number; darken?: number; soft?: number[] }) => {
     const s = matSet(name);
     const m = new THREE.MeshStandardNodeMaterial();
     const st = uv().mul(scale);
-    const orm = texture(s.orm, st);
+    const r = texture(s.nra, st);
     const wet = wetness.mul(0.6);
-    m.colorNode = texture(s.map, st).rgb.mul(vcol).mul(mix(float(1), float(0.7), wet)).mul(o.darken ?? 1);
-    m.roughnessNode = mix(orm.g.mul(o.roughMul ?? 1).add(o.roughAdd ?? 0), float(0.12), wet);
-    m.metalnessNode = o.metal !== undefined ? orm.b.mul(o.metal) : float(0);
-    m.aoNode = orm.r;
-    if (!matQuality.lite) m.normalNode = normalMap(texture(s.normalMap, st), float(o.normal ?? 1));
+    const alb = texture(s.map, st).rgb.mul(vcol).mul(o.darken ?? 1);
+    m.colorNode = alb.mul(mix(float(1), float(0.7), wet));
+    m.roughnessNode = mix(r.b.mul(o.roughMul ?? 1).add(o.roughAdd ?? 0), float(0.12), wet);
+    m.metalnessNode = o.metal !== undefined ? metalFrom(r.b).mul(o.metal) : float(0);
+    m.aoNode = r.a.mul(bakedSky);
+    m.normalNode = reliefNormal(r, o.normal ?? 1);
+    // contorno de luz contra o céu; no pano e no couro, a luz que passa por baixo da fibra
+    let glow = rimLight(o.metal !== undefined ? 0.3 : 0.8);
+    if (o.soft) glow = glow.add(softScatter(alb.mul(vec3(o.soft[0], o.soft[1], o.soft[2]))));
+    (m as any).emissiveNode = glow;
     return m;
   };
   const plain = (c: number, rough: number, metal: number) => {
@@ -44,15 +52,18 @@ function makeMaterials(): Record<MatId, THREE.MeshStandardNodeMaterial> {
     m.colorNode = color(c).mul(vcol);
     m.roughnessNode = float(rough);
     m.metalnessNode = float(metal);
+    m.aoNode = bakedSky;
     return m;
   };
-  const plate = tm('metal', 1.4, { metal: 1, roughMul: 0.7, roughAdd: 0.04, normal: 0.3 });
+  const plate = tm('metal', 1.4, { metal: 1, roughMul: 0.7, roughAdd: 0.04, normal: 0.45 });
   // aço: albedo do metal fica perto do branco; a cor vem do vértice (aço claro / escurecido)
   plate.colorNode = texture(matSet('metal').map, uv().mul(1.4)).rgb.mul(vcol).mul(vec3(1.05, 1.06, 1.1));
   const mail = tm('mail', 2.8, { metal: 0.75, roughMul: 1.1, normal: 1.0 });
-  const cloth = tm('cloth', 3.6, { roughMul: 1, normal: 1, darken: 1.25 });
+  const cloth = tm('cloth', 3.6, { roughMul: 1, normal: 1, darken: 1.25, soft: [1.0, 0.85, 0.75] });
   const leather = tm('leather', 3, { roughMul: 1, normal: 1, darken: 3.2 });
   const skin = plain(0xffffff, 0.62, 0);
+  // pele: a luz entra e sai avermelhada na borda da sombra
+  (skin as any).emissiveNode = softScatter(vcol.mul(vec3(1.0, 0.36, 0.24)), 0.6).add(rimLight(0.8));
   const dark = plain(0x070606, 1, 0);
   dark.colorNode = color(0x070606);
   const brass = plain(0xa0803c, 0.35, 1);
@@ -80,6 +91,10 @@ export function trimMaterial() {
   m.colorNode = attribute('color', 'vec3') as any;
   m.roughnessNode = rm.x;
   m.metalnessNode = rm.y;
+  m.aoNode = bakedSky;
+  // pele (não metal, rugosidade 0,62): luz por baixo dela; a fenda escura (rugosidade 1) e o latão ficam de fora
+  const flesh = float(1).sub(rm.x).mul(float(1).sub(rm.y)).mul(2.6);
+  (m as any).emissiveNode = softScatter((attribute('color', 'vec3') as any).mul(vec3(1.0, 0.36, 0.24)).mul(flesh), 0.6).add(rimLight(float(1).sub(rm.x).mul(1.6)));
   m.side = THREE.DoubleSide;
   return (TRIM = m);
 }
@@ -160,7 +175,7 @@ export function buildSwordObject(w: WeaponItem): THREE.Group {
     geo.translate(-rp.x, -rp.y, -rp.z);
     geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
     const m = new THREE.Mesh(geo, mats[mat]);
-    m.castShadow = true;
+    castsShadow(m); mirrored(m);
     g.add(m);
   };
   const tint = w.quality === 'rusty' ? 0x8a6a58 : w.quality === 'fine' ? 0xd8dce2 : 0xc0c4ca;
@@ -254,6 +269,9 @@ function backMount(type: ShieldTypeId): { p: THREE.Vector3; q: THREE.Quaternion 
   return b;
 }
 
+/** Claridade média de cada material no vulto que o chão molhado reflete (a cor vem do vértice). */
+const PROXY_TINT: Record<string, number> = { plate: 0.5, mail: 0.3, cloth: 0.5, leather: 0.35, skin: 0.8, trim: 0.6 };
+
 class KnightVisual {
   readonly root = new THREE.Group();
   readonly bones: THREE.Bone[] = [];
@@ -262,6 +280,8 @@ class KnightVisual {
   blade: WeaponItem | null = null;
   readonly skeleton: THREE.Skeleton;
   readonly meshes: THREE.SkinnedMesh[] = [];
+  /** o corpo inteiro para o mapa de sombra (ver shadowproxy.ts) */
+  private proxy: THREE.SkinnedMesh | null = null;
   private readonly bases: MeshBase[] = [];
   sword: THREE.Group | null = null;
   /** osso que segura a arma (o arco vai na mão esquerda) */
@@ -310,6 +330,7 @@ class KnightVisual {
   /** Malhas desenhadas: cópia do corpo (as marcas escrevem nelas), com a lâmina somada ao aço e ao couro. */
   remesh() {
     for (const m of this.meshes) { this.root.remove(m); m.geometry.dispose(); }
+    if (this.proxy) { this.root.remove(this.proxy); this.proxy.geometry.dispose(); this.proxy = null; }
     this.meshes.length = 0;
     this.bases.length = 0;
     if (!this.body) return;
@@ -334,12 +355,13 @@ class KnightVisual {
         kind: mat === 'trim' ? this.body.kind ?? undefined : undefined,
       });
       mesh.bind(this.skeleton, new THREE.Matrix4());
-      mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.boundingSphere = this.sphere;
       this.meshes.push(mesh);
       this.root.add(mesh);
     }
+    this.proxy = shadowProxy(list.map(([, g]) => g), this.skeleton, this.sphere, list.map(([m]) => PROXY_TINT[m] ?? 0.6));
+    this.root.add(this.proxy);
     this.marksVer = -1;
   }
 
@@ -459,7 +481,7 @@ class KnightVisual {
     if (!this.flask) {
       const mats = knightMaterials();
       const outer = new THREE.Group(), inner = new THREE.Group();
-      for (const [m, g] of heldElixirGeometries()) { const mesh = new THREE.Mesh(g, mats[m]); mesh.castShadow = true; inner.add(mesh); }
+      for (const [m, g] of heldElixirGeometries()) { const mesh = new THREE.Mesh(g, mats[m]); castsShadow(mesh); inner.add(mesh); }
       inner.position.set(GRIP_LOCAL.x, GRIP_LOCAL.y, GRIP_LOCAL.z);
       outer.add(inner);
       this.root.add(outer);
@@ -561,6 +583,7 @@ class KnightVisual {
 
   dispose() {
     for (const m of this.meshes) m.geometry.dispose();
+    this.proxy?.geometry.dispose();
     this.disposeBody();
     // arma na mão: malhas próprias (e o material do cristal do cajado), que a troca de partida deixava para trás
     this.sword?.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
@@ -667,9 +690,9 @@ export class KnightsView {
       const mat = id === 'trim' ? trimMaterial() : mats[id];
       const sm = new THREE.SkinnedMesh(tri(true), mat);
       sm.bind(first.skeleton, new THREE.Matrix4());
-      sm.castShadow = sm.receiveShadow = true;
+      sm.receiveShadow = true;
       const m = new THREE.Mesh(tri(false), mat);
-      m.castShadow = true;
+      castsShadow(m);
       for (const o of [sm, m]) { o.frustumCulled = false; group.add(o); }
     }
     const sp = stumpParts();

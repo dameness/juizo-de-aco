@@ -6,6 +6,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
 import { effectOutputs } from './gfx.ts';
+import { castsShadow, mirrored } from './layers.ts';
 import { buildSwordObject } from './knight/view.ts';
 import { WEAPONS } from '../sim/data.ts';
 
@@ -121,7 +122,8 @@ export class BowObject {
     ar.rotation.set(-Math.PI / 2, 0, 0);
     this.nocked.add(ar);
     this.nocked.visible = false;
-    for (const m of [h, u, l, this.strA, this.strB, aw, af, ah]) m.castShadow = true;
+    for (const m of [h, u, l, aw]) castsShadow(m);
+    for (const m of [h, u, l]) mirrored(m);
     // inclinado como o arqueiro segura (ponta de cima para fora): o braço de cima sai de trás da cabeça
     const cant = new THREE.Group();
     cant.rotation.y = -CANT;
@@ -195,7 +197,8 @@ export class ArrowsView {
     this.wood = new THREE.InstancedMesh(g.wood, M.shaft, max);
     this.feather = new THREE.InstancedMesh(g.feather, M.fletch, max);
     this.head = new THREE.InstancedMesh(g.head, M.steel, max);
-    for (const m of [this.wood, this.feather, this.head]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+    for (const m of [this.wood, this.feather, this.head]) { m.count = 0; m.visible = false; m.frustumCulled = false; scene.add(m); }
+    castsShadow(this.wood);
     const geo = new THREE.BufferGeometry();
     this.sp = new Float32Array(STREAKS * 6); this.sc = new Float32Array(STREAKS * 6);
     geo.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));

@@ -11,6 +11,7 @@ import { B, REST_POS } from '../sim/skeleton.ts';
 import { ModelBuilder, box, cylinder, lathe, type Geo, type MatId } from './knight/geo.ts';
 import { buildKnightModel, lookFor } from './knight/model.ts';
 import { knightMaterials } from './knight/view.ts';
+import { castsShadow } from './layers.ts';
 
 const VIEW_DIST = 70;
 
@@ -164,7 +165,7 @@ function objectFor(it: Item): THREE.Group {
   const geos = it.kind === 'armor' ? pieceGeometries(it.piece) : it.kind === 'weapon' ? [] : bundleGeometries(it.kind);
   for (const [m, geo] of geos) {
     const mesh = new THREE.Mesh(geo, mats[m]);
-    mesh.castShadow = true; mesh.receiveShadow = true;
+    castsShadow(mesh); mesh.receiveShadow = true;
     g.add(mesh);
   }
   return g;

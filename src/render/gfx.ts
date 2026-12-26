@@ -1,19 +1,18 @@
 // Renderer (WebGPURenderer com backend WebGPU ou WebGL2) + pipeline de pós-processamento por preset.
 import * as THREE from 'three/webgpu';
 import {
-  pass, mrt, output, normalView, velocity, uniform, vec2, vec3, vec4, float, screenUV, renderOutput,
-  mix, smoothstep, length, fract, sin, dot, time, metalness, roughness, texture3D, convertToTexture,
+  pass, mrt, output, normalView, velocity, uniform, vec2, vec4, float, screenUV, mix, metalness, roughness, convertToTexture,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
-import { lut3D } from 'three/addons/tsl/display/Lut3DNode.js';
 import { motionBlur } from 'three/addons/tsl/display/MotionBlur.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { PRESETS, type Preset, type PresetName } from './presets.ts';
 import { ShaderKeep } from './shaderkeep.ts';
+import { HistoryPass, LitePost, encode, filmic, grade, grain, lens } from './post.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
 
@@ -52,9 +51,23 @@ export class Gfx {
   readonly fx: ScreenFx = { vignette: 0, blur: 0, desat: 0, redFlash: 0, bloodSplat: 0, flash: 0, dofFocus: 0, exposure: 1 };
   private uFx = {
     vignette: uniform(0), blur: uniform(0), desat: uniform(0), red: uniform(0), splat: uniform(0), flash: uniform(0),
-    dofAmount: uniform(0), dofFocus: uniform(5), exposure: uniform(1), grain: uniform(0.035), seed: uniform(0),
+    dofAmount: uniform(0), dofFocus: uniform(5), exposure: uniform(1),
   };
   private parent: HTMLElement;
+  /** pós dos presets leves (Mínimo e Baixo); nos outros quem manda é o `pipeline` */
+  private lite: LitePost | null = null;
+  /** 1/4 do quadro anterior para os reflexos, nos presets com pipeline */
+  private past: HistoryPass | null = null;
+  private sceneSize: [number, number] = [1, 1];
+  /** o que se desenha antes da cena (o reflexo do chão molhado) */
+  beforeScene: ((w: number, h: number) => void) | null = null;
+  /** nem o Mínimo segura na menor resolução: sem brilho, sem ampliação e sem mapa de sombra */
+  private lean = false;
+  setLean(on: boolean) {
+    if (on === this.lean || !this.lite) return;
+    this.lean = this.lite.bare = on;
+    this.needResize = true;
+  }
   readonly features: string[] = [];
   private failed: string[] = [];
   /** Nós de pós desligados para medir (scripts/prof-custo.ts); como ?off=, mas trocável sem recarregar. */
@@ -84,8 +97,9 @@ export class Gfx {
     // desliga (também no WebGL2, para comparar)
     const manter = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('manter') : null;
     if (manter !== '0' && (this.backend === 'webgl2' || manter === '1')) this.keep = new ShaderKeep(this.renderer);
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    // o tom e o sRGB são nossos (post.ts): o renderer não converte nada
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.id = 'game-canvas';
@@ -116,8 +130,14 @@ export class Gfx {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * this.renderScale);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5), out = this.preset.outputScale;
+    // presets leves: a tela tem o tamanho de saída e só a cena (um alvo à parte) muda com a resolução dinâmica
+    this.renderer.setPixelRatio(dpr * (out && !this.lean ? out : this.renderScale));
     this.renderer.setSize(w, h);
+    const k = dpr * this.renderScale;
+    this.sceneSize = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+    this.lite?.setSize(...this.sceneSize);
+    this.past?.setSize(...this.sceneSize);
   }
 
   setRenderScale(s: number) {
@@ -127,37 +147,6 @@ export class Gfx {
     this.needResize = true;
   }
 
-  /** LUT 3D procedural: sombras frias e azuladas, altas luzes quentes, dessaturação geral, contraste em S. */
-  private makeLUT(size = 24): THREE.Data3DTexture {
-    const data = new Uint8Array(size * size * size * 4);
-    const sCurve = (x: number) => x * x * (3 - 2 * x);
-    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
-      let R = r / (size - 1), G = g / (size - 1), B = b / (size - 1);
-      const L = 0.2126 * R + 0.7152 * G + 0.0722 * B;
-      // dessatura (mantém os laranjas do fogo um pouco mais vivos)
-      const warm = Math.max(0, R - B) * Math.max(0, R - G * 0.6);
-      const sat = 0.62 + warm * 0.9;
-      R = L + (R - L) * sat; G = L + (G - L) * sat; B = L + (B - L) * sat;
-      // split toning: sombras para o azul-esverdeado, altas para o âmbar
-      const sh = 1 - Math.min(1, L * 2.2), hi = Math.max(0, L - 0.55) * 2;
-      R += -0.025 * sh + 0.03 * hi; G += 0.004 * sh + 0.012 * hi; B += 0.03 * sh - 0.03 * hi;
-      // contraste
-      const c = (x: number) => Math.min(1, Math.max(0, 0.82 * sCurve(Math.min(1, Math.max(0, x))) + 0.18 * x));
-      R = c(R); G = c(G); B = c(B);
-      // preto levemente levantado (névoa)
-      R = 0.012 + R * 0.985; G = 0.014 + G * 0.983; B = 0.018 + B * 0.98;
-      const i = (r + g * size + b * size * size) * 4;
-      data[i] = R * 255; data[i + 1] = G * 255; data[i + 2] = B * 255; data[i + 3] = 255;
-    }
-    const tex = new THREE.Data3DTexture(data, size, size, size);
-    tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType;
-    tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
-    tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
-    tex.generateMipmaps = false; tex.needsUpdate = true;
-    return tex;
-  }
-
-  private lut?: THREE.Data3DTexture;
   /** passo de cena do pipeline atual (prewarmAsync compila os materiais do jeito que ele desenha) */
   private scenePass?: ReturnType<typeof pass>;
 
@@ -165,6 +154,16 @@ export class Gfx {
     const p = this.preset;
     this.features.length = 0;
     if (this.pipeline) this.pipeline.dispose?.();
+    this.lite?.dispose(); this.lite = null;
+    this.past?.dispose(); this.past = null;
+    this.scenePass = undefined;
+    this.lean = false;
+    if (p.lite) {
+      this.lite = new LitePost(this.uFx);
+      this.lite.setSize(...this.sceneSize);
+      this.features.push('brilho', 'raios', 'ampliação');
+      return;
+    }
     this.pipeline = new THREE.RenderPipeline(this.renderer);
     this.pipeline.outputColorTransform = false;
     const needNormal = p.ao !== 'none' || p.ssr;
@@ -183,6 +182,8 @@ export class Gfx {
       for (const k of Object.keys(mrtNodes)) if (k !== 'output') m.setBlendMode(k, matBlend);
       scenePass.setMRT(m);
     }
+    this.past = new HistoryPass(scenePass.renderTarget.texture);
+    this.past.setSize(...this.sceneSize);
     let color: any = scenePass.getTextureNode('output');
     const depth = scenePass.getTextureNode('depth');
 
@@ -222,30 +223,11 @@ export class Gfx {
       color = vec4(color.rgb.add(b.rgb), color.a);
     });
 
-    // exposição + tone mapping + sRGB
-    let out: any = renderOutput(vec4(color.rgb.mul(this.uFx.exposure), 1));
+    // exposição + curva de filme + sRGB, cor, efeitos de tela e grão (as mesmas contas dos presets leves)
+    let out: any = vec4(grade(encode(filmic(color.rgb.mul(this.uFx.exposure)))), 1);
     if (p.aa === 'fxaa') tryFeature('fxaa', () => { out = fxaa(out); });
-    // LUT
-    if (!p.lite) tryFeature('lut', () => {
-      this.lut ??= this.makeLUT();
-      out = lut3D(out, texture3D(this.lut) as any, 24, float(1));
-    });
-    // efeitos de tela: visão turva, dessaturação, vinheta, flash vermelho, grão
-    const uv = screenUV;
-    const fx = this.uFx;
-    const centered = uv.sub(0.5);
-    const r = length(centered.mul(vec2(1.2, 1)));
-    const lum = dot(out.rgb, vec3(0.2126, 0.7152, 0.0722));
-    let rgb: any = mix(out.rgb, vec3(lum), fx.desat);
-    const vig = smoothstep(0.35, 1.05, r).mul(float(0.5).add(fx.vignette.mul(0.6)));
-    rgb = rgb.mul(float(1).sub(vig));
-    rgb = mix(rgb, vec3(0.32, 0.0, 0.0), fx.red.mul(smoothstep(0.2, 0.9, r)).mul(0.8));
-    rgb = mix(rgb, rgb.mul(vec3(0.45, 0.02, 0.02)), fx.splat.mul(smoothstep(0.45, 0.95, r.add(sin(uv.x.mul(23)).mul(0.04)).add(sin(uv.y.mul(17)).mul(0.04)))));
-    rgb = rgb.add(vec3(0.75, 0.8, 0.95).mul(fx.flash));
-    const n = fract(sin(dot(uv.add(fract(time.mul(0.37))), vec2(12.9898, 78.233))).mul(43758.5453));
-    if (!p.lite) rgb = rgb.add(n.sub(0.5).mul(fx.grain));
-    let final: any = dbg.includes('screenfx') ? out : vec4(rgb, 1);
-    this.pipeline.outputNode = final;
+    if (!dbg.includes('screenfx')) out = vec4(lens(out.rgb, screenUV, this.uFx).add(grain(0.016)), 1);
+    this.pipeline.outputNode = out;
     this.pipeline.needsUpdate = true;
   }
 
@@ -256,8 +238,18 @@ export class Gfx {
     u.splat.value = f.bloodSplat; u.flash.value = f.flash; u.exposure.value = f.exposure;
     u.dofAmount.value = f.dofFocus > 0 ? Math.min(1, u.dofAmount.value + 0.1) : Math.max(0, u.dofAmount.value - 0.1);
     if (f.dofFocus > 0) u.dofFocus.value = f.dofFocus;
-    if (this.debugNoPost) this.renderer.render(this.scene, this.camera);
-    else this.pipeline.render();
+    const r = this.renderer;
+    if (this.debugNoPost) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
+    if (!this.lean) this.beforeScene?.(...this.sceneSize);
+    if (this.lite) {
+      r.setRenderTarget(this.lite.scene);
+      r.render(this.scene, this.camera);
+      this.lite.render(r, this.camera);
+      return;
+    }
+    this.pipeline.render();
+    this.past?.draw(r, this.camera);
+    r.setRenderTarget(null);
   }
   debugNoPost = typeof location !== 'undefined' && location.search.includes('nopost');
 
@@ -281,13 +273,18 @@ export class Gfx {
     this.lastWarm = { ms: 0, items: 0, progsAsync: 0, progsFrame: 0, compileMs: 0, drawMs: 0, idleMs: 0 };
     try {
       const p0 = this.info().progs;
-      if (this.scenePass && typeof location !== 'undefined' && new URLSearchParams(location.search).get('warm') !== 'sync') {
+      if ((this.scenePass || this.lite) && typeof location !== 'undefined' && new URLSearchParams(location.search).get('warm') !== 'sync') {
         // PassNode.compileAsync não repassa o onProgress do renderer: passa pela chamada dele
         const orig = r.compileAsync.bind(r);
         r.compileAsync = (s: any, c: any, t: any) => orig(s, c, t, (e: ProgressEvent) => { this.lastWarm.items = e.total; onProgress?.(e.loaded, e.total); });
         // com teto de tempo: se o driver nunca avisar que terminou, segue para o quadro de cobertura (compila ali, parado)
         const cap = new Promise<void>((res) => setTimeout(res, 60000));
-        try { await Promise.race([(this.scenePass as any).compileAsync(this.renderer), cap]); } catch (e) { console.warn('[gfx] compileAsync falhou, compilando no primeiro quadro', e); } finally { delete r.compileAsync; }
+        const compile = () => {
+          if (!this.lite) return (this.scenePass as any).compileAsync(this.renderer);
+          this.renderer.setRenderTarget(this.lite.scene); // os programas dependem do formato do alvo
+          return this.renderer.compileAsync(this.scene, this.camera).finally(() => this.renderer.setRenderTarget(null));
+        };
+        try { await Promise.race([compile(), cap]); } catch (e) { console.warn('[gfx] compileAsync falhou, compilando no primeiro quadro', e); } finally { delete r.compileAsync; }
       }
       const p1 = this.info().progs, tc = performance.now();
       this.lastWarm.compileMs = tc - t0;

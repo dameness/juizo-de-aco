@@ -1,5 +1,5 @@
 // Battle royale no render: muralha de fogo (chamas em shader numa cortina circular que segue o chão, fumaça por cima,
-// brasas perto da câmera e uma luz no trecho mais próximo), chamas no corpo de quem queima, e os recipientes de saque.
+// brasas perto da câmera e a luz do anel inteiro), chamas no corpo de quem queima, e os recipientes de saque.
 import * as THREE from 'three/webgpu';
 import {
   texture, uniform, vec2, vec3, float, mix, smoothstep, uv, time, positionLocal, sin, cos, floor, fract, pow, clamp, instancedBufferAttribute,
@@ -8,9 +8,9 @@ import {
 import type { Heightfield } from '../sim/world/types.ts';
 import type { Zone } from '../sim/br/zone.ts';
 import type { Sim } from '../sim/sim.ts';
-import { heightAt } from '../sim/world/terrain.ts';
 import { tex, zoneCenter, zoneRadius } from './materials.ts';
 import { effectOutputs } from './gfx.ts';
+import { ringLight } from './light.ts';
 
 const SEG = 512;
 const WALL_H = 30;
@@ -30,17 +30,14 @@ export class FireWall {
   private readonly flames: THREE.Mesh;
   private readonly smoke: THREE.Mesh;
   private readonly embers: THREE.InstancedMesh;
-  readonly light: THREE.PointLight;
   private readonly uAnchor = uniform(0);
   private readonly uRight = uniform(new THREE.Vector3(1, 0, 0));
   private readonly uUp = uniform(new THREE.Vector3(0, 1, 0));
-  private readonly t: Heightfield;
   /** distância da câmera à borda (áudio, HUD) */
   distance = 1e9;
 
   /** cheap (Baixo/Mínimo): chamas com 2 leituras de ruído em vez de 5 e fumaça com 1 em vez de 2 (a cortina cobre muito pixel) */
-  constructor(scene: THREE.Scene, t: Heightfield, heights: THREE.Texture, particleScale: number, withLight = true, cheap = false) {
-    this.t = t;
+  constructor(scene: THREE.Scene, t: Heightfield, heights: THREE.Texture, particleScale: number, cheap = false) {
     // cortina: u = ângulo (0..1), v = altura (0..1); a posição vem do shader (anel atual + chão)
     const geo = new THREE.PlaneGeometry(1, 1, SEG, 6);
     const noise = tex('noise_rgba');
@@ -124,10 +121,7 @@ export class FireWall {
       this.embers.frustumCulled = false;
       this.embers.renderOrder = 5;
     }
-    this.light = new THREE.PointLight(0xff6a1c, 0, 70, 1.6);
-    this.light.castShadow = false;
     this.group.add(this.flames, this.smoke, this.embers);
-    if (withLight) this.group.add(this.light);
     scene.add(this.group);
   }
 
@@ -143,12 +137,10 @@ export class FireWall {
     this.uAnchor.value = ang;
     const d = Math.abs(Math.hypot(p.x - c.x, p.z - c.z) - c.r);
     this.distance = d;
-    // luz no trecho mais perto: pulsa
-    const lx = c.x + Math.cos(ang) * c.r, lz = c.z + Math.sin(ang) * c.r;
-    this.light.position.set(lx, heightAt(this.t, lx, lz) + 4, lz);
-    const flick = 0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 7.3 + 1);
-    // perto da borda a luz pontual (4 m acima do chão) lavava o chão de branco: menos forte nos últimos 15 m
-    this.light.intensity = d < 90 ? 520 * flick * (1 - d / 90) * (0.45 + 0.55 * Math.min(1, d / 15)) : 0;
+    // o anel inteiro ilumina (light.ts soma na conta das tochas): pulsa
+    ringLight.center.value.set(c.x, c.z);
+    ringLight.radius.value = c.r;
+    ringLight.power.value = c.r < 515 ? 2.6 * (0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 7.3 + 1)) : 0;
     this.group.visible = c.r < 515;
   }
 
@@ -160,6 +152,7 @@ export class FireWall {
     this.embers.geometry.dispose();
     (this.embers.material as THREE.Material).dispose();
     zoneRadius.value = 1e7;
+    ringLight.power.value = 0; ringLight.radius.value = 1e7;
   }
 }
 

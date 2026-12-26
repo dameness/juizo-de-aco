@@ -1,9 +1,13 @@
 // Malhas do mapa estático (a partir do WorldDef) e dos objetos soltos da sim.
 import * as THREE from 'three/webgpu';
+import { cameraViewMatrix, float, mix, normalLocal, normalWorldGeometry, positionLocal, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { StaticBox, SurfaceMat, WorldDef } from '../sim/world/types.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim.ts';
-import { surfaceMaterial, worldBoxGeometry } from './materials.ts';
+import { matSet, surfaceMaterial, tex, wetness, worldBoxGeometry } from './materials.ts';
+import { flatGroundMaterial } from './terrain.ts';
+import { LiteMaterial, flicker } from './light.ts';
+import { castsShadow, mirrored } from './layers.ts';
 import { buildSwordObject } from './knight/view.ts';
 
 /** lod: 0 = sempre (até a distância de desenho), 1 = só de perto, 2 = a meia distância, 3 = só de longe (versões grossas) */
@@ -94,7 +98,7 @@ export class WorldView {
     for (const s of world.statics) {
       if (s.tag === 'brazier') { this.group.add(brazier(s)); continue; }
       if (s.tag === 'ground') {
-        const mesh = new THREE.Mesh(worldBoxGeometry(s.half.x, s.half.y, s.half.z), surfaceMaterial(s.mat, { scale: 3 }));
+        const mesh = new THREE.Mesh(worldBoxGeometry(s.half.x, s.half.y, s.half.z), s.mat === 'cobble' || s.mat === 'stone' ? surfaceMaterial(s.mat, { scale: 3, mirror: s.mat === 'cobble' }) : flatGroundMaterial());
         mesh.position.set(s.pos.x, s.pos.y, s.pos.z);
         mesh.receiveShadow = true;
         this.group.add(mesh);
@@ -114,7 +118,7 @@ export class WorldView {
   private mergeLoose() {
     const cellMeshes = new Set(this.cells.map((c) => c.mesh));
     const loose = this.group.children.filter((o) => !cellMeshes.has(o) && !(o as THREE.InstancedMesh).isInstancedMesh);
-    const groups = new Map<string, { mat: THREE.Material; cast: boolean; recv: boolean; cell: string; geos: THREE.BufferGeometry[] }>();
+    const groups = new Map<string, { mat: THREE.Material; cast: boolean; recv: boolean; layers: number; cell: string; geos: THREE.BufferGeometry[] }>();
     const drop: THREE.Object3D[] = [];
     for (const root of loose) {
       root.updateMatrixWorld(true);
@@ -140,9 +144,9 @@ export class WorldView {
         const c = g.boundingBox!.getCenter(_p4);
         const cell = `0|${Math.floor(c.x / CELL)}|${Math.floor(c.z / CELL)}`;
         const mat = m.material as THREE.Material;
-        const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${cell}`;
+        const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${m.layers.mask}|${cell}`;
         let e = groups.get(key);
-        if (!e) groups.set(key, e = { mat, cast: m.castShadow, recv: m.receiveShadow, cell, geos: [] });
+        if (!e) groups.set(key, e = { mat, cast: m.castShadow, recv: m.receiveShadow, layers: m.layers.mask, cell, geos: [] });
         e.geos.push(g);
       });
       drop.push(root);
@@ -151,7 +155,7 @@ export class WorldView {
       const merged = mergeGeometries(e.geos, false);
       if (!merged) {
         // não juntou (atributos diferentes): cada peça fica sozinha, já no referencial do mundo
-        for (const g of e.geos) { const m = new THREE.Mesh(g, e.mat); m.castShadow = e.cast; m.receiveShadow = e.recv; m.matrixAutoUpdate = false; this.group.add(m); }
+        for (const g of e.geos) { const m = new THREE.Mesh(g, e.mat); m.castShadow = e.cast; m.receiveShadow = e.recv; m.layers.mask = e.layers; m.matrixAutoUpdate = false; this.group.add(m); }
         continue;
       }
       merged.computeBoundingSphere();
@@ -165,7 +169,7 @@ export class WorldView {
         g.dispose();
       }
       mesh.raycast = partRaycast(mesh, parts);
-      mesh.castShadow = e.cast; mesh.receiveShadow = e.recv;
+      mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.layers.mask = e.layers;
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
       const bs = merged.boundingSphere!;
@@ -359,7 +363,9 @@ export class WorldView {
       const merged = mergeGeometries(b.geos, false);
       if (!merged) { for (const g of b.geos) g.dispose(); continue; }
       merged.computeBoundingSphere();
-      const mesh = new THREE.Mesh(merged, surfaceMaterial(b.mat, { scale: b.scale, tint: b.tint === 0xffffff ? undefined : b.tint }));
+      if (b.mat !== 'metal') this.addRise(merged);
+      const mesh = new THREE.Mesh(merged, surfaceMaterial(b.mat, { scale: b.scale, tint: b.tint === 0xffffff ? undefined : b.tint, rise: b.mat !== 'metal' }));
+      if (b.mat === 'stone' || b.mat === 'plaster') mirrored(mesh);
       // raio da câmera (colisão e mira, 2 por quadro): testa só as peças cuja caixa o raio cruza, não os milhares
       // de triângulos da célula inteira
       const parts: RayPart[] = [];
@@ -399,6 +405,13 @@ export class WorldView {
       c.center.copy(sp.center); c.radius = sp.radius;
     }
     this.buckets.clear();
+  }
+
+  /** `rise`: altura de cada vértice acima do chão ali embaixo (o pé da parede fica sujo, úmido e mais escuro). */
+  private addRise(g: THREE.BufferGeometry) {
+    const p = g.getAttribute('position'), r = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) r[i] = p.getY(i) - this.ground(p.getX(i), p.getZ(i));
+    g.setAttribute('rise', new THREE.BufferAttribute(r, 1));
   }
 
   /** Corte por distância de desenho (preset) e troca das versões fina/grossa (cercas). */
@@ -446,7 +459,7 @@ export class WorldView {
       this.group.add(im);
     }
     // janelas acesas e suportes de tocha
-    const glow = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.0, 0.55, 0.22).multiplyScalar(2.2), fog: true });
+    const glow = windowMaterial();
     const frame = surfaceMaterial('wood', { scale: 1, tint: 0x3a2a20 });
     const iron = surfaceMaterial('metal', { scale: 1, tint: 0x222222 });
     for (const l of world.lights) {
@@ -458,6 +471,7 @@ export class WorldView {
         const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.05), frame);
         const sill = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.25), surfaceMaterial('stone', { scale: 2 }));
         bar.position.z = bar2.position.z = 0.02; sill.position.set(0, -0.72, 0.05);
+        mirrored(pane);
         g.add(pane, bar, bar2, sill);
         const f = l.facing ?? (Math.abs(l.pos.z) > Math.abs(l.pos.x) ? (l.pos.z > 0 ? Math.PI : 0) : (l.pos.x > 0 ? -Math.PI / 2 : Math.PI / 2));
         g.position.set(l.pos.x + Math.sin(f) * 0.08, l.pos.y, l.pos.z + Math.cos(f) * 0.08);
@@ -487,22 +501,22 @@ export class WorldView {
       const front = keep.pos.z + (keep.half.z + 0.03) * inward;
       const face = inward < 0 ? Math.PI : 0;
       const kx = keep.pos.x, gy = this.ground(kx, front);
-      const cloth = new THREE.MeshStandardNodeMaterial({ color: 0x7a1212, roughness: 0.92, side: THREE.DoubleSide });
-      const pale = new THREE.MeshStandardNodeMaterial({ color: 0xb0a488, roughness: 0.9, side: THREE.DoubleSide });
+      const cloth = bannerMaterial();
       for (const x of [-2.3, 2.3, -8.6, 8.6]) {
         const g = new THREE.Group();
-        const sh = new THREE.Shape();
-        sh.moveTo(-0.575, 2.3); sh.lineTo(0.575, 2.3); sh.lineTo(0.575, -2.3); sh.lineTo(0, -1.7); sh.lineTo(-0.575, -2.3); sh.closePath();
-        const geo = new THREE.ShapeGeometry(sh);
+        // pano com malha para balançar; a ponta em rabo de andorinha sai puxando a última fileira para cima no meio
+        const geo = new THREE.PlaneGeometry(1.15, 4.6, 4, 12), gp = geo.getAttribute('position'), gu = geo.getAttribute('uv');
+        for (let i = 0; i < gp.count; i++) {
+          const px = gp.getX(i), k = (2.3 - gp.getY(i)) / 4.6;
+          gp.setY(i, gp.getY(i) + (1 - Math.abs(px) / 0.575) * 0.6 * k ** 6);
+          gu.setXY(i, px, gp.getY(i));
+        }
         const ban = new THREE.Mesh(geo, cloth);
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 3.6), pale);
-        stripe.position.set(0, 0.1, 0.012);
-        const cross = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.16), pale);
-        cross.position.set(0, 0.9, 0.014);
         const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6), iron);
         rod.rotation.z = Math.PI / 2; rod.position.y = 2.35;
         ban.castShadow = true;
-        g.add(ban, stripe, cross, rod);
+        mirrored(ban);
+        g.add(ban, rod);
         g.position.set(kx + x, gy + 7.2, front + 0.08 * inward);
         g.rotation.set(-0.025, face, 0);
         this.group.add(g);
@@ -523,7 +537,7 @@ export class WorldView {
         if (p.kind === 'weapon' && p.item) m = buildSwordObject(p.item);
         else {
           const box = new THREE.Mesh(worldBoxGeometry(p.half.x, p.half.y, p.half.z), surfaceMaterial('wood', { scale: 1 }));
-          box.castShadow = true; box.receiveShadow = true;
+          castsShadow(box); box.receiveShadow = true;
           m = box;
         }
         this.group.add(m);
@@ -546,6 +560,48 @@ export class WorldView {
   }
 }
 
+/** Vidro com luz de vela por trás: mais claro no meio e embaixo, tremendo de leve. */
+let WINDOW: THREE.MeshBasicNodeMaterial | null = null;
+function windowMaterial(): THREE.MeshBasicNodeMaterial {
+  if (WINDOW) return WINDOW;
+  const m = new THREE.MeshBasicNodeMaterial(), p = uv();
+  const d = p.sub(vec2(0.5, 0.34)).mul(vec2(1.5, 1.05)).length();
+  m.colorNode = mix(vec3(3.4, 1.75, 0.62), vec3(0.75, 0.24, 0.05), smoothstep(0.05, 0.78, d)).mul(flicker(positionWorld.x.add(positionWorld.y)));
+  return (WINDOW = m);
+}
+
+/** Estandarte vermelho com a cruz: pregas, trama, balanço no vento e a luz atravessando o pano. O uv vem em metros. */
+let BANNER: LiteMaterial | null = null;
+function bannerMaterial(): LiteMaterial {
+  if (BANNER) return BANNER;
+  const p = uv(), set = matSet('cloth'), hang = float(2.3).sub(p.y).div(4.6);
+  const cross = smoothstep(0.012, 0, p.x.abs().sub(0.08)).mul(smoothstep(0.012, 0, p.y.sub(0.1).abs().sub(1.8)))
+    .max(smoothstep(0.012, 0, p.y.sub(0.9).abs().sub(0.08)).mul(smoothstep(0.012, 0, p.x.abs().sub(0.35))));
+  const weave = texture(set.map, p.mul(1.7)).rgb.mul(1.5), stain = texture(tex('noise_rgba'), p.mul(0.23).add(positionWorld.xz.mul(0.13)));
+  const hem = smoothstep(0.575, 0.53, p.x.abs());
+  const col = mix(vec3(0.33, 0.014, 0.012), vec3(0.62, 0.52, 0.34), cross).mul(weave).mul(mix(float(0.55), float(1.15), stain.r)).mul(hem.mul(0.35).add(0.65))
+    .mul(mix(float(1), float(0.55), smoothstep(0.55, 1, hang).mul(stain.a))).mul(mix(float(1), float(0.62), wetness));
+  const phase = positionWorld.x.mul(0.9).add(p.y.mul(1.1));
+  const fold = p.x.mul(13).add(sin(p.y.mul(1.3)).mul(1.2)).sub(time.mul(0.9)).cos().mul(0.42);
+  const N = normalWorldGeometry, T = vec3(N.z, 0, N.x.negate());
+  BANNER = new LiteMaterial({
+    color: col, rough: float(0.9), wrap: 0.35, through: col.mul(vec3(1.2, 0.5, 0.35)), side: THREE.DoubleSide,
+    normal: cameraViewMatrix.mul(vec4(N.add(T.mul(fold)).normalize(), 0)).xyz,
+  });
+  BANNER.positionNode = positionLocal.add(normalLocal.mul(sin(time.mul(1.5).add(phase)).mul(0.6).add(sin(time.mul(2.7).add(phase.mul(2.3))).mul(0.25)).add(0.7).mul(hang.mul(hang)).mul(0.17)));
+  return BANNER;
+}
+
+/** Brasas do braseiro: fendas acesas entre carvões, pulsando. */
+let COALS: THREE.MeshBasicNodeMaterial | null = null;
+function coalMaterial(): THREE.MeshBasicNodeMaterial {
+  if (COALS) return COALS;
+  const m = new THREE.MeshBasicNodeMaterial(), n = texture(tex('noise_rgba'), positionWorld.xz.mul(0.9));
+  const heat = smoothstep(0.25, 0.75, n.g.mul(0.6).add(n.a.mul(0.4)).add(sin(time.mul(1.9).add(n.r.mul(17))).mul(0.12)));
+  m.colorNode = mix(vec3(0.05, 0.012, 0.004), vec3(3.2, 0.85, 0.12), heat);
+  return (COALS = m);
+}
+
 /** Braseiro: bacia de ferro em três pés com brasas acesas (o fogo vem de fire.ts). */
 function brazier(s: StaticBox): THREE.Group {
   const g = new THREE.Group();
@@ -556,7 +612,7 @@ function brazier(s: StaticBox): THREE.Group {
   (bowl.material as THREE.Material).side = THREE.DoubleSide;
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.025, 6, 20), iron);
   rim.rotation.x = Math.PI / 2; rim.position.y = top;
-  const coals = new THREE.Mesh(new THREE.CircleGeometry(0.38, 14), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.0, 0.32, 0.06).multiplyScalar(1.6) }));
+  const coals = new THREE.Mesh(new THREE.CircleGeometry(0.38, 14), coalMaterial());
   coals.rotation.x = -Math.PI / 2; coals.position.y = top - 0.05;
   g.add(bowl, rim, coals);
   for (let i = 0; i < 3; i++) {
@@ -568,6 +624,7 @@ function brazier(s: StaticBox): THREE.Group {
   }
   g.traverse((o) => { o.castShadow = true; });
   coals.castShadow = false;
+  mirrored(coals); mirrored(bowl);
   g.position.set(s.pos.x, s.pos.y - s.half.y, s.pos.z);
   return g;
 }

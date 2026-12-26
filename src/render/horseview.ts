@@ -13,6 +13,10 @@ import type { Horse } from '../sim/horse.ts';
 import { HORSE, HORSE_STRIDE, neckPose, newNeckPose } from '../sim/horse.ts';
 import { DT } from '../sim/constants.ts';
 import { surfaceMaterial } from './materials.ts';
+import { attribute, vec3 } from 'three/tsl';
+import { bakedSky, rimLight, softScatter } from './light.ts';
+import { castsShadow } from './layers.ts';
+import { shadowProxy } from './shadowproxy.ts';
 
 const TAU = Math.PI * 2;
 
@@ -253,12 +257,20 @@ export class HorsesView {
     scene.add(this.group);
     this.coatMat = this.mat(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.04 }));
     this.hairMat = this.mat(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }));
+    // pelo contra a luz: a borda do cavalo acende, a crina deixa passar um pouco
+    const vcol = attribute('color', 'vec3') as any;
+    for (const [m, k, soft] of [[this.coatMat, 1.1, 0.35], [this.hairMat, 1.5, 0.8]] as const) {
+      m.aoNode = bakedSky;
+      (m as any).emissiveNode = rimLight(k).add(softScatter(vcol.mul(vec3(1.0, 0.72, 0.5)).mul(soft)));
+    }
     this.eyeMat = this.mat(new THREE.MeshStandardNodeMaterial({ color: 0x050403, roughness: 0.12, metalness: 0.1 }));
     for (const g of [this.sph, this.cyl, this.taper, this.cone, this.box, this.hoof, this.ring, this.fUpper, this.fKnee, this.fCannon, this.hUpper, this.hHock,
       this.hCannon, this.pastern, this.neckA, this.neckB, this.headTube, this.dock, ...this.tailHair, this.pad, this.chanfron, this.lock]) this.geos.push(g);
   }
 
   private mat<T extends THREE.Material>(m: T): T { this.mats.push(m); return m; }
+  /** O cavalo inteiro numa malha só para o mapa de sombra. */
+  private proxy(geos: THREE.BufferGeometry[], skeleton: THREE.Skeleton) { const p = shadowProxy(geos, skeleton, HORSE_SPHERE); this.geos.push(p.geometry); return p; }
 
   private clothMat(color: number) {
     let m = this.clothMats.get(color);
@@ -415,7 +427,7 @@ export class HorsesView {
     let cloth: THREE.Mesh | null = null;
     if (trap === 1) {
       cloth = new THREE.Mesh(this.clothGeometry(h.id + 1), this.clothMat(CLOTHS[h.look % CLOTHS.length]));
-      cloth.castShadow = true;
+      castsShadow(cloth);
       body.add(cloth);
     }
     if (trap === 2 || coat.nightmare) {
@@ -594,6 +606,7 @@ export class HorsesView {
       }
     }
     const skeleton = new THREE.Skeleton(bones as unknown as THREE.Bone[]); // calcula as inversas na pose de montagem
+    const solid: THREE.BufferGeometry[] = [];
     for (const [key, list] of byKey) {
       for (const { geo, bone } of list) {
         const n = geo.getAttribute('position').count;
@@ -608,9 +621,11 @@ export class HorsesView {
       const mesh = new THREE.SkinnedMesh(merged, mat);
       mesh.bind(skeleton, new THREE.Matrix4());
       mesh.boundingSphere = HORSE_SPHERE;
-      mesh.castShadow = key !== 'eye'; mesh.receiveShadow = true;
+      mesh.receiveShadow = true;
       root.add(mesh);
+      if (key !== 'eye') solid.push(merged);
     }
+    root.add(this.proxy(solid, skeleton));
     this.skeletons.push(skeleton);
 
     this.group.add(root);

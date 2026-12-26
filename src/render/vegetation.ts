@@ -5,11 +5,12 @@
 import * as THREE from 'three/webgpu';
 import {
   attribute, uniform, vec2, vec3, float, mix, sin, fract, smoothstep, texture, positionLocal, time, instanceIndex,
-  uv, floor, max, vec4, cameraViewMatrix, positionWorld, normalMap, normalViewGeometry, dFdx, dFdy, log2, length, clamp, abs,
+  uv, floor, max, vec4, cameraViewMatrix, positionWorld, normalViewGeometry, dFdx, dFdy, log2, length, clamp, abs, varying, int,
   normalFlat, positionViewDirection, positionGeometry,
 } from 'three/tsl';
 import type { Heightfield, TreeDef } from '../sim/world/types.ts';
-import { burntAt, matQuality, matSet, tex, wetness } from './materials.ts';
+import { burntAt, matSet, reliefNormal, tex, wetness } from './materials.ts';
+import { LiteMaterial, bakedAt } from './light.ts';
 
 // ---------------- geometria procedural ----------------
 type V3 = THREE.Vector3;
@@ -401,21 +402,17 @@ export class Trees {
     const CHAR = vec3(0.025, 0.022, 0.02);
     const vc = attribute<'vec3'>('color', 'vec3');
 
-    const bark = new THREE.MeshStandardNodeMaterial();
-    const bs = matSet('bark');
-    const buv = uv();
-    bark.colorNode = mix(texture(bs.map, buv).rgb.mul(vc).mul(wetK), CHAR, burnt);
-    bark.roughnessNode = mix(float(0.9), float(0.42), wetness);
-    bark.metalnessNode = float(0);
-    if (!matQuality.lite) {
-      bark.normalNode = normalMap(texture(bs.normalMap, buv), float(1.2));
-      bark.aoNode = texture(bs.orm, buv).r;
-    }
+    const bs = matSet('bark'), buv = uv(), br = texture(bs.nra, buv);
+    // musgo do lado que não pega sol, mais no pé do tronco
+    const moss = smoothstep(0.35, 0.8, br.a).mul(smoothstep(3.2, 0.2, positionGeometry.y)).mul(0.5);
+    const barkCol = texture(bs.map, buv).rgb.mul(vc).mul(1.35);
+    const bark = new LiteMaterial({
+      color: mix(mix(barkCol, vec3(0.045, 0.06, 0.022), moss).mul(wetK), CHAR, burnt),
+      rough: mix(br.b, float(0.4), wetness), ao: br.a, normal: reliefNormal(br, 1.2), wrap: 0.15, spec: true,
+    });
     bark.positionNode = swayPos;
 
-    // folhagem em Lambert: mais barata por pixel (é ela que enche a tela na floresta) e sem o reflexo do céu nas pontas
-    // dos ramos, que no Standard parecia geada
-    const leaf = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 });
+    // folhagem: a luz contorna a copa e atravessa as agulhas (contra o sol a borda da árvore acende)
     const luv = uv();
     const s = texture(tex('conifer_atlas', true, false), luv);
     // longe, as agulhas finas somem no mipmap (o alfa médio cai abaixo do corte): compensa pela área do pixel no uv
@@ -426,10 +423,14 @@ export class Trees {
     // queimada: as agulhas caem (quase todas; sobra um ou outro ramo, sorteado por pedaço de 30 cm)
     const nz = fract(sin(floor(positionWorld.xz.mul(3)).dot(vec2(12.9898, 78.233))).mul(43758.5453));
     const alpha = s.a.mul(mip.mul(0.22).add(1)).mul(facing).mul(float(1).sub(burnt.mul(nz.mul(0.4).add(0.75))));
-    // (Lambert não recebe a luz do céu do ambiente como o Standard: o albedo compensa)
-    leaf.colorNode = vec4(mix(s.rgb.mul(vc).mul(wetK).mul(2.3), CHAR, burnt), alpha);
-    // normais da copa (geometria), sem virar no lado de trás do cartão
-    leaf.normalNode = normalViewGeometry;
+    // por dentro da copa é mais escuro: a oclusão cresce para perto do tronco e para baixo dos ramos
+    const inner = smoothstep(0.0, 0.32, length(positionGeometry.xz).div(max(positionGeometry.y.mul(-0.2).add(3.2), 0.6)));
+    const green = s.rgb.mul(vc).mul(wetK);
+    const leaf = new LiteMaterial({
+      color: vec4(mix(green.mul(2.2), CHAR, burnt), alpha), through: green.mul(vec3(2.3, 2.6, 0.9)).mul(float(1).sub(burnt)),
+      // normais da copa (geometria), sem virar no lado de trás do cartão
+      normal: normalViewGeometry, wrap: 0.45, ao: inner.mul(0.55).add(0.45), side: THREE.DoubleSide, alphaTest: 0.5,
+    });
     // além do balanço, os ramos tremem (mais longe do tronco, mais)
     const flut = sin(time.mul(2.9).add(positionGeometry.x.mul(1.7)).add(positionGeometry.z.mul(1.3)).add(ph)).mul(length(positionGeometry.xz)).mul(0.018);
     leaf.positionNode = swayPos.add(vec3(0, flut, 0));
@@ -543,7 +544,6 @@ export class Grass {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setAttribute('base', new THREE.Float32BufferAttribute(base, 3));
     g.setIndex(idx);
-    const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5 });
     const b = attribute<'vec3'>('base', 'vec3');
     const box = float(radius * 2);
     const camXZ = vec2(this.uCam.x, this.uCam.z);
@@ -563,14 +563,19 @@ export class Grass {
     const fade = smoothstep(radius * 0.98, radius * 0.6, d);
     const scale = dens.mul(fade).mul(b.z.mul(0.5).add(0.75)).mul(float(1).sub(burntAt(wp)));
     const sway = sin(time.mul(1.7).add(b.x.mul(60))).mul(0.06).mul(positionLocal.y);
-    mat.positionNode = vec3(wp.x.add(positionLocal.x.mul(scale)).add(sway), hy.add(positionLocal.y.mul(scale)).sub(0.03), wp.y.add(positionLocal.z.mul(scale)).add(sway.mul(0.5)));
     const card = texture(tex('grass_card', true, false), uv());
-    mat.colorNode = card.rgb.mul(mix(float(1), float(0.6), wetness)).mul(mix(float(0.38), float(0.6), b.z));
-    mat.opacityNode = card.a;
-    mat.roughnessNode = mix(float(0.95), float(0.5), wetness);
-    mat.metalnessNode = float(0);
-    // normal sempre para cima (em espaço de vista): o tufo pega a luz como o chão, sem face preta de costas
-    mat.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.normalize();
+    // cor do lugar (a mesma mancha verde/seca do chão) e do tufo; a ponta é mais clara que o pé
+    const place = varying(texture(tex('noise_rgba'), wp.div(87)).level(int(0)));
+    const dry = mix(vec3(1.0, 0.86, 0.52), vec3(0.62, 0.86, 0.36), smoothstep(0.5, 0.75, place.g));
+    const blade = card.rgb.mul(dry).mul(mix(float(1), float(0.62), wetness)).mul(mix(float(0.62), float(1.0), b.z)).mul(place.r.mul(0.7).add(0.55));
+    const mat = new LiteMaterial({
+      color: vec4(blade.mul(uv().y.mul(0.75).add(0.35)), card.a), through: blade.mul(vec3(1.25, 1.15, 0.6)).mul(uv().y.mul(1.1)),
+      // normal sempre para cima (em espaço de vista): o tufo pega a luz como o chão, sem face preta de costas
+      normal: cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.normalize(), wrap: 0.3, ao: clamp(uv().y.mul(0.65).add(0.4), 0, 1),
+      side: THREE.DoubleSide, alphaTest: 0.5,
+    });
+    mat.bakedNode = varying(bakedAt(wp));
+    mat.positionNode = vec3(wp.x.add(positionLocal.x.mul(scale)).add(sway), hy.add(positionLocal.y.mul(scale)).sub(0.03), wp.y.add(positionLocal.z.mul(scale)).add(sway.mul(0.5)));
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;

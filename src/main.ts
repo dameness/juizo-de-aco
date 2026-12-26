@@ -3,7 +3,9 @@
 import './ui/style.css';
 import * as THREE from 'three/webgpu';
 import { Gfx, type Backend } from './render/gfx.ts';
-import { Environment } from './render/environment.ts';
+import { Environment, sunDirection } from './render/environment.ts';
+import { dressPeaks } from './render/peaks.ts';
+import type { WorldDef } from './sim/world/types.ts';
 import { WorldView } from './render/worldview.ts';
 import { OrbitCam } from './render/orbit.ts';
 import { ThirdPersonCam, onlineHitPunch } from './render/tpcam.ts';
@@ -16,6 +18,7 @@ import { PerfTuner } from './render/perf.ts';
 import { PRESETS, savedPreset, choosePreset, startPreset, type PresetName } from './render/presets.ts';
 import { Rain } from './render/rain.ts';
 import { matQuality, wetness } from './render/materials.ts';
+import { lightQuality } from './render/light.ts';
 import { BlobShadows } from './render/blobshadow.ts';
 import { Fx } from './render/fx.ts';
 import { Gore } from './render/gore.ts';
@@ -133,20 +136,25 @@ class Views {
   wall: FireWall | null = null;
   bodyFire: BodyFire | null = null;
   loot: LootView | null = null;
-  /** sombra falsa sob cada um quando não há mapa de sombra (Mínimo) */
+  /** escurinho macio no chão sob cada um, onde não há oclusão de tela (Mínimo e Baixo) */
   blobs: BlobShadows | null = null;
   ground: (x: number, z: number) => number = () => 0;
+  /** o mundo como ele é desenhado (a serra da borda refeita): é dele que a luz é assada */
+  drawn!: WorldDef;
   private heightTex: THREE.DataTexture | null = null;
   /** `tick(fração)`: avisa quanto da montagem já foi e cede ao navegador (a barra desenha) */
   async build(gfx: Gfx, m: Match, tick: (frac: number) => Promise<void> = async () => {}) {
-    const w = m.sim.world, t = w.terrain, pr = gfx.preset;
+    const w = m.sim.world, pr = gfx.preset, sunDir = sunDirection(w);
+    // a serra em volta é refeita só para os olhos (peaks.ts); onde se joga é a mesma altura da sim
+    const t = w.terrain && dressPeaks(w.terrain, sunDir.x, sunDir.z, m.cfg.seed);
+    this.drawn = t ? { ...w, terrain: t, trees: w.trees?.map((r) => ({ ...r, y: r.y + heightAt(t, r.x, r.z) - heightAt(w.terrain!, r.x, r.z) })) } : w;
     this.ground = t ? (x, z) => heightAt(t, x, z) : () => 0;
     this.wv = new WorldView(gfx.scene);
     this.wv.build(w, this.ground);
     this.wv.drawDistance = pr.drawDistance;
     await tick(0.15);
     if (t) {
-      this.terrain = new TerrainView(gfx.scene, t, { normalMaps: pr.name !== 'baixo' && pr.name !== 'minimo', cheap: pr.name === 'minimo' });
+      this.terrain = new TerrainView(gfx.scene, t, w.water?.[0]?.level);
       this.terrain.lodBias = pr.lodBias;
       this.heightTex = heightTexture(t);
       const gc = Math.round(9000 * pr.vegetationDensity), gr = 14 + 22 * Math.min(1, pr.vegetationDensity);
@@ -154,8 +162,8 @@ class Views {
       if (gc > 0) this.grass = new Grass(gfx.scene, t, this.heightTex, this.terrain.splatTex, gc, gr);
     }
     await tick(0.55);
-    if (w.trees?.length) {
-      this.trees = new Trees(gfx.scene, w.trees);
+    if (this.drawn.trees?.length) {
+      this.trees = new Trees(gfx.scene, this.drawn.trees);
       this.trees.nearDist = 20 + 50 * pr.lodBias;
       this.trees.drawDist = pr.drawDistance;
     }
@@ -163,7 +171,7 @@ class Views {
     if (w.lights.some((l) => l.kind === 'fire')) this.smoke = new Smoke(gfx.scene, w.lights, pr.particleScale);
     await tick(0.7);
     this.kv = new KnightsView(gfx.scene);
-    if (pr.shadowCascades === 0) this.blobs = new BlobShadows(gfx.scene);
+    if (pr.ao === 'none') this.blobs = new BlobShadows(gfx.scene);
     this.arrows = new ArrowsView(gfx.scene);
     this.horses = new HorsesView(gfx.scene);
     this.horses.cam = gfx.camera.position;
@@ -176,7 +184,7 @@ class Views {
     this.gore.groundAt = this.ground;
     this.fx.groundAt = this.ground;
     if (m.sim.br && t && this.heightTex) {
-      this.wall = new FireWall(gfx.scene, t, this.heightTex, pr.particleScale, pr.maxPointLights > 0, pr.name === 'baixo' || pr.name === 'minimo');
+      this.wall = new FireWall(gfx.scene, t, this.heightTex, pr.particleScale, pr.name === 'baixo' || pr.name === 'minimo');
       this.bodyFire = new BodyFire(gfx.scene);
       this.loot = new LootView(gfx.scene, m.sim.br);
     }
@@ -190,14 +198,11 @@ class Views {
     if (this.trees) { this.trees.nearDist = 20 + 50 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
     this.horses.detailDist = 45 * pr.lodBias;
     this.horses.drawDist = pr.drawDistance;
-    // luzes pontuais: a da muralha de fogo sai no Mínimo, o clarão das faíscas no Baixo e no Mínimo (apagadas, pesariam
-    // em todo pixel)
-    const lights = pr.maxPointLights > 0;
+    // o clarão das faíscas sai no Baixo e no Mínimo (apagada, a luz pesaria em todo pixel)
     this.fx.setLight(gfx.scene, pr.flashLight);
-    if (this.wall) { if (lights) this.wall.group.add(this.wall.light); else this.wall.light.removeFromParent(); }
     this.grass?.setCount(Math.round(9000 * pr.vegetationDensity));
-    if (pr.shadowCascades === 0 && !this.blobs) this.blobs = new BlobShadows(gfx.scene);
-    else if (pr.shadowCascades > 0 && this.blobs) { this.blobs.dispose(); this.blobs = null; }
+    if (pr.ao === 'none' && !this.blobs) this.blobs = new BlobShadows(gfx.scene);
+    else if (pr.ao !== 'none' && this.blobs) { this.blobs.dispose(); this.blobs = null; }
   }
   /** Por quadro: LOD do terreno, árvores visíveis, grama e fumaça seguindo a câmera. */
   update(cam: THREE.PerspectiveCamera, rain: number, wind: number, m: Match, dt: number, t: number) {
@@ -240,6 +245,7 @@ async function boot() {
   if (params.has('aa')) PRESETS[preset].aa = params.get('aa') as typeof PRESETS[PresetName]['aa'];
   matQuality.lite = preset === 'minimo';
   matQuality.anisotropy = preset === 'minimo' ? 1 : preset === 'baixo' ? 2 : 4;
+  lightQuality.eachTorch = preset !== 'minimo' && preset !== 'baixo';
   const gfx = new Gfx({ canvasParent: document.getElementById('app')!, preset });
   await gfx.init((params.get('backend') as Backend | null) ?? 'auto');
   const canvas = gfx.renderer.domElement;
@@ -386,12 +392,11 @@ async function boot() {
   let brDeadAt = -1, brOverAt = -1, brWatching = false;
 
   let bakedNight = 0;
-  /** Clima da sim para o céu, a névoa e as luzes. O vale é grande: névoa bem mais rala que no pátio. */
+  /** Clima da sim para o céu, a névoa e as luzes. */
   const applyWeather = () => {
-    const sw = match.sim.weather, big = !!match.sim.world.terrain;
+    const sw = match.sim.weather;
     env.weather.night = sw.night;
     env.weather.rain = sw.rain;
-    env.weather.fogDensity = big ? 0.0028 + sw.night * 0.0045 : sw.night > 0.5 ? 0.026 : 0.018;
     if (Math.abs(sw.night - bakedNight) > 0.12) { env.bakeEnvMap(); bakedNight = sw.night; }
   };
 
@@ -448,8 +453,8 @@ async function boot() {
       await enter('luz');
       const w = match.sim.world, sw = match.sim.weather;
       if (params.has('wx') && !cfg.seats) { sw.setProgress(Number(params.get('wx'))); sw.driven = true; }
+      env.setWorld(views.drawn);
       applyWeather();
-      env.setLights(w.lights);
       env.bakeEnvMap(); bakedNight = sw.night;
       tp.colliders = [views.wv.group];
       tp.groundAt = views.ground;

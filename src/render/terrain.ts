@@ -1,14 +1,16 @@
 // Terreno do vale no render: malha em blocos (8×8) com LOD por distância e saias contra frestas, geometria criada
-// sob demanda ao redor da câmera (e descartada quando fica longe por um tempo). Material com splat (lama, grama morta,
-// pedra, cinza) misturado pela altura das texturas, variação de macro escala, molhado e poças com a chuva.
+// sob demanda ao redor da câmera (e descartada quando fica longe por um tempo). Um material só para todos os presets:
+// lama, grama morta, pedra e cinza saem de duas texturas (alturas das quatro + relevo), misturadas pela altura; estratos
+// e neve nas montanhas, margem molhada, poças que refletem o céu com a chuva, cinza e brasas fora da muralha.
 // A triangulação é a mesma do heightfield do Jolt: o chão desenhado é o chão em que os pés pisam (LOD 0).
 import * as THREE from 'three/webgpu';
 import {
-  texture, uniform, vec2, vec3, vec4, float, mix, max, min, smoothstep, positionWorld, normalMap, clamp, dot, pow, time, sin,
+  texture, vec2, vec3, vec4, float, mix, max, smoothstep, positionWorld, normalWorldGeometry, cameraViewMatrix, cameraPosition, clamp, time, sin, select,
 } from 'three/tsl';
 import type { Heightfield } from '../sim/world/types.ts';
 import { cellSize, heightAt } from '../sim/world/terrain.ts';
-import { burntAt, emberBand, matSet, tex, wetness } from './materials.ts';
+import { burntAt, emberBand, matQuality, tex, wetness } from './materials.ts';
+import { LiteMaterial } from './light.ts';
 
 const CHUNK = 32; // células por bloco
 const STEPS = [1, 2, 4, 8];
@@ -39,7 +41,7 @@ const NO_GEO = new THREE.BufferGeometry();
 export class TerrainView {
   readonly group = new THREE.Group();
   readonly t: Heightfield;
-  readonly material: THREE.MeshStandardNodeMaterial;
+  readonly material: LiteMaterial;
   private chunks: Chunk[] = [];
   private normals: Float32Array;
   private frame = 0;
@@ -58,7 +60,7 @@ export class TerrainView {
   private farLod = new Uint8Array(0);
   private side = 0;
 
-  constructor(scene: THREE.Scene, t: Heightfield, opts: { normalMaps: boolean; cheap?: boolean }) {
+  constructor(scene: THREE.Scene, t: Heightfield, waterLevel = -1e3) {
     this.t = t;
     this.normals = computeNormals(t);
     this.splatTex = new THREE.DataTexture(t.splat ?? new Uint8Array(t.res * t.res * 4).fill(64), t.res, t.res, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -66,7 +68,9 @@ export class TerrainView {
     this.splatTex.wrapS = this.splatTex.wrapT = THREE.ClampToEdgeWrapping;
     this.splatTex.generateMipmaps = false;
     this.splatTex.needsUpdate = true;
-    this.material = opts.cheap ? cheapTerrainMaterial(t, this.splatTex) : terrainMaterial(t, this.splatTex, opts.normalMaps);
+    const p = positionWorld.xz;
+    const suv = p.sub(vec2(t.originX, t.originZ)).div(t.size).mul((t.res - 1) / t.res).add(0.5 / t.res);
+    this.material = groundMaterial(texture(this.splatTex, suv), { waterLevel, mountains: true });
     const n = Math.ceil((t.res - 1) / CHUNK);
     this.side = n;
     this.farLod = new Uint8Array(n * n);
@@ -238,31 +242,95 @@ function computeNormals(t: Heightfield): Float32Array {
   return out;
 }
 
+/** Cor de cada chão, do fundo (altura 0) ao topo (altura 1) da textura: lama, grama morta, pedra, cinza. Linear. */
+const RAMP: [number[], number[]][] = [
+  [[0.030, 0.021, 0.014], [0.165, 0.118, 0.076]],
+  [[0.052, 0.048, 0.020], [0.350, 0.270, 0.108]],
+  [[0.055, 0.050, 0.046], [0.290, 0.262, 0.230]],
+  [[0.009, 0.009, 0.010], [0.115, 0.106, 0.100]],
+];
+
 /**
- * Terreno do preset Mínimo: as quatro cores misturadas direto pelo splat (5 leituras de textura por pixel em vez de ~17),
- * uma mancha grande para quebrar a repetição, molhado só escurecendo; cinza e brasas fora da muralha continuam.
+ * Chão do mundo (terreno do vale e os pátios de terra). `w0`: peso de cada camada (lama, grama morta, pedra, cinza).
+ * Seis a sete leituras de textura no Mínimo, com relevo; antes eram seis sem relevo mais as do mapa de ambiente.
  */
-function cheapTerrainMaterial(t: Heightfield, splat: THREE.Texture): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial();
-  const sets = [matSet('mud'), matSet('grass_dead'), matSet('rock'), matSet('ash')];
-  const scales = [3.2, 2.6, 7, 3.6];
-  const p = positionWorld.xz;
-  const suv = p.sub(vec2(t.originX, t.originZ)).div(t.size).mul((t.res - 1) / t.res).add(0.5 / t.res);
-  const w = texture(splat, suv);
-  const sum = w.r.add(w.g).add(w.b).add(w.a).add(1e-4);
-  const alb = sets.map((s, i) => texture(s.map, p.div(scales[i])).rgb);
-  let albedo: any = alb[0].mul(w.r).add(alb[1].mul(w.g)).add(alb[2].mul(w.b)).add(alb[3].mul(w.a)).div(sum);
-  const noise = tex('noise_rgba');
-  const macro = texture(noise, p.div(60)).r;
-  albedo = albedo.mul(mix(float(0.85), float(1.25), macro)).mul(rockStrata(w.b.div(sum), macro));
-  albedo = albedo.mul(mix(float(1), float(0.6), clamp(wetness.mul(0.8), 0, 1)));
+export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: boolean } = {}): LiteMaterial {
+  const P = positionWorld, N = normalWorldGeometry, noise = tex('noise_rgba'), full = !matQuality.lite;
+  // na serra a textura escorre morro abaixo (o plano xz puro esticava tudo em listras verticais)
+  const p = o.mountains ? P.xz.mul(max(P.y.sub(14), 0).mul(0.85).div(max(P.xz.length(), 1)).add(1)).toVar('groundUv') : P.xz;
+  const det = tex('terrain_detail'), rel = tex('terrain_normal');
+  const dist = P.sub(cameraPosition).length();
+  const macro = texture(noise, p.div(87)), mid = texture(noise, p.div(9.7));
+  // duas escalas do mesmo detalhe: a de perto some ao longe, onde só a repetição dela apareceria
+  const near = smoothstep(75, 12, dist);
+  const D = full ? mix(texture(det, p.div(13.7)), texture(det, p.div(2.9)), near.mul(0.62).add(0.08)) : texture(det, p.div(3.7));
+  // mistura pela altura: a pedra sai da terra, a grama fecha por cima da lama
+  const lay = w0.mul(D.mul(0.75).add(0.25)).mul(vec4(1, macro.a.mul(0.7).add(0.65), 1.1, 1));
+  const top = max(max(lay.x, lay.y), max(lay.z, lay.w));
+  const cut: any = max(lay.sub(top.mul(0.6)), 0);
+  const W: any = cut.div(cut.x.add(cut.y).add(cut.z).add(cut.w).add(1e-4)).toVar('groundW');
+  const E = D.mul(D).mul(0.45).add(D.mul(0.55)).mul(W);
+  let alb: any = vec3(0, 0, 0);
+  RAMP.forEach(([a, b], i) => {
+    const k = [W.x, W.y, W.z, W.w][i], e = [E.x, E.y, E.z, E.w][i];
+    alb = alb.add(vec3(a[0], a[1], a[2]).mul(k)).add(vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).mul(e));
+  });
+  // manchas grandes: capim ainda meio verde em alguns lugares, terra mais escura e úmida em outros
+  alb = mix(alb, alb.mul(vec3(0.62, 0.92, 0.55)), smoothstep(0.5, 0.75, macro.g).mul(W.y).mul(0.85));
+  alb = alb.mul(mix(float(0.62), float(1.36), macro.r)).mul(mix(vec3(0.93, 0.97, 1.05), vec3(1.07, 1.0, 0.9), macro.a));
+  let rough: any = mix(float(0.95), float(0.78), W.z);
+  let bump: any = float(1);
+  // relevo: no chão, a textura de perto; na serra, a mesma esticada em dobras de dezenas de metros para a luz rasante
+  // desenhar (uma leitura só: quem está na serra está longe)
+  const high: any = o.mountains ? smoothstep(9, 24, P.y) : float(0), isHigh = high.greaterThan(0.5);
+  const relN: any = texture(rel, p.div(o.mountains ? select(isHigh, float(47), float(2.9)) : float(2.9))).mul(2).sub(1);
+  let slope: any = mix(relN.xy, relN.zw, max(W.z, high)).mul(max(near.mul(0.85).add(0.15), high.mul(1.15)));
+  let snow: any = float(0);
+  if (o.mountains) {
+    // montanha: faixas de rocha, mata na encosta baixa e neve no alto
+    if (full) slope = slope.add(texture(rel, p.div(19)).zw.mul(2).sub(1).mul(high.mul(0.6)));
+    alb = alb.mul(rockStrata(W.z, macro.r));
+    // encosta baixa: mata fechada vista de longe (dá a escala da serra)
+    const wood = smoothstep(13, 24, P.y.add(mid.r.sub(0.5).mul(14))).mul(smoothstep(66, 44, P.y.add(macro.g.sub(0.5).mul(46)))).mul(smoothstep(0.42, 0.62, N.y));
+    alb = mix(alb, vec3(0.022, 0.036, 0.018).mul(mid.b.mul(1.5).add(0.45)), wood.mul(0.9));
+    slope = slope.add(vec2(mid.r.sub(0.5), mid.a.sub(0.5)).mul(wood.mul(1.7)));
+    snow = smoothstep(62, 92, P.y.add(macro.a.sub(0.5).mul(34)).add(relN.z.mul(9))).mul(smoothstep(0.5, 0.78, N.y.sub(relN.w.mul(0.12))));
+    alb = mix(alb, vec3(0.5, 0.54, 0.6), snow.mul(0.85));
+    rough = mix(rough, float(0.6), snow);
+  }
+  // margem do rio: terra encharcada perto do nível da água
+  let wet: any = wetness.mul(float(0.7).add(W.x.mul(0.3))).mul(float(1).sub(snow));
+  if (o.waterLevel !== undefined && o.waterLevel > -100) wet = max(wet, smoothstep(o.waterLevel + 1.15, o.waterLevel + 0.15, P.y.add(mid.r.sub(0.5).mul(0.7))));
+  wet = clamp(wet, 0, 1);
+  // poças: nas baixadas do ruído, só onde é plano; a água alisa o relevo e reflete o céu
+  const flat = smoothstep(0.93, 0.985, N.y);
+  const pool = smoothstep(0.55, 0.63, mid.r.mul(0.6).add(mid.a.mul(0.3)).add(W.x.mul(0.2)).sub(W.z.mul(0.4)).add(float(1).sub(D.x).mul(0.08)))
+    .mul(smoothstep(0.35, 0.8, wetness)).mul(flat);
+  alb = alb.mul(mix(float(1), float(0.55), wet)).mul(mix(float(1), float(0.4), pool));
+  rough = mix(mix(rough, float(0.36), wet.mul(0.9)), float(0.05), pool);
+  bump = mix(float(1), float(0.05), pool);
+  // fora da muralha de fogo: cinza e carvão, com uma rede fina de brasas que pulsa na faixa logo depois da borda
   const burnt = burntAt(p);
-  albedo = mix(albedo, vec3(0.045, 0.042, 0.04), burnt.mul(0.92));
-  m.emissiveNode = vec3(1.0, 0.32, 0.05).mul(emberBand(p)).mul(1.1);
-  m.colorNode = albedo;
-  m.roughnessNode = mix(float(0.92), float(0.35), clamp(wetness, 0, 1));
-  m.metalnessNode = float(0);
-  return m;
+  alb = mix(alb, vec3(0.034, 0.031, 0.029).mul(mid.b.mul(0.9).add(0.45)), burnt.mul(0.93));
+  const crack = smoothstep(0.92, 0.99, float(1).sub((full ? texture(noise, p.div(3.1)) : mid).g.mul(2).sub(1).abs()));
+  const pulse = sin(time.mul(1.7).add(mid.r.mul(23))).mul(0.3).add(0.7);
+  const n = vec3(N.x.add(slope.x.mul(bump)), N.y, N.z.add(slope.y.mul(bump))).normalize();
+  return new LiteMaterial({
+    color: alb, rough, normal: cameraViewMatrix.mul(vec4(n, 0)).xyz,
+    // cavidade do próprio chão: as frestas ficam mais escuras também na sombra
+    ao: mix(float(0.62), float(1), max(max(E.x, E.y), max(E.z, E.w)).add(0.25)).min(1),
+    emissive: vec3(1.0, 0.3, 0.05).mul(emberBand(p)).mul(crack).mul(pulse).mul(2.2),
+    spec: true, reflect: true, f0: 0.035,
+  });
+}
+
+/** Chão de terra dos mapas planos (liça, treino): lama batida com tufos secos e pedra solta, sorteados pelo ruído. */
+let flatGround: LiteMaterial | null = null;
+export function flatGroundMaterial(): LiteMaterial {
+  if (flatGround) return flatGround;
+  const n = texture(tex('noise_rgba'), positionWorld.xz.div(31));
+  const grass = smoothstep(0.38, 0.58, n.r.mul(0.7).add(n.a.mul(0.3)));
+  return (flatGround = groundMaterial(vec4(float(1).sub(grass.mul(0.7)), grass, smoothstep(0.7, 0.9, n.g).mul(0.3), 0), {}));
 }
 
 /**
@@ -274,66 +342,6 @@ function rockStrata(rock: any, macro: any): any {
   // duas freqüências e fase torcida pelo ruído: faixas largas e irregulares (uma senoide só virava listra de pano)
   const strata = sin(y.mul(0.31).add(macro.mul(9))).mul(0.5).add(sin(y.mul(0.83).sub(macro.mul(5))).mul(0.5)).mul(0.5).add(0.5);
   const ridge = smoothstep(20, 95, y);
-  const k = mix(mix(float(0.78), float(1.14), strata), float(1.25), ridge.mul(0.5));
+  const k = mix(mix(float(0.7), float(1.18), strata), float(1.25), ridge.mul(0.5));
   return mix(float(1), k, clamp(rock, 0, 1).mul(0.9));
-}
-
-/** Material do terreno. Splat em textura (lama, grama morta, pedra, cinza) + altura das texturas para a borda. */
-function terrainMaterial(t: Heightfield, splat: THREE.Texture, normals: boolean): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial();
-  const sets = [matSet('mud'), matSet('grass_dead'), matSet('rock'), matSet('ash')];
-  const scales = [3.2, 2.6, 7, 3.6];
-  const p = positionWorld.xz;
-  const suv = p.sub(vec2(t.originX, t.originZ)).div(t.size).mul((t.res - 1) / t.res).add(0.5 / t.res);
-  const w0 = texture(splat, suv);
-  const uvs = scales.map((s) => p.div(s));
-  const alb = sets.map((s, i) => texture(s.map, uvs[i]).rgb);
-  const orm = sets.map((s, i) => texture(s.orm, uvs[i]));
-  // mistura pela altura (o AO da textura faz as vezes de altura): a pedra aparece nas frestas da grama, etc.
-  const hb = (i: number, w: any) => w.mul(orm[i].r.mul(0.7).add(0.3));
-  const raw = [hb(0, w0.r), hb(1, w0.g), hb(2, w0.b.mul(1.15)), hb(3, w0.a)];
-  const top = max(max(raw[0], raw[1]), max(raw[2], raw[3]));
-  const sharp = raw.map((r) => max(r.sub(top.mul(0.62)), float(0)));
-  const sum = sharp[0].add(sharp[1]).add(sharp[2]).add(sharp[3]).add(1e-4);
-  const W = sharp.map((s) => s.div(sum));
-  const blend3 = (arr: any[]) => arr[0].mul(W[0]).add(arr[1].mul(W[1])).add(arr[2].mul(W[2])).add(arr[3].mul(W[3]));
-  let albedo: any = blend3(alb);
-  const ormB: any = blend3(orm);
-  // macro: manchas grandes quebram a repetição (umidade, terra mais escura)
-  const noise = tex('noise_rgba');
-  // Baixo (sem mapa de normal): o ruído vem de 2 leituras em vez de 7 (macro, tom, poças, cinza e brasas tiram canais
-  // diferentes das mesmas duas escalas); o terreno é o que mais pixel cobre na tela
-  const nA = normals ? null : texture(noise, p.div(90)), nB = normals ? null : texture(noise, p.div(11));
-  const macro = nA ? nA.r.mul(0.6).add(nB!.g.mul(0.4)) : texture(noise, p.div(90)).r.mul(0.6).add(texture(noise, p.div(23)).g.mul(0.4));
-  const tint = nA ? nA.a : texture(noise, p.div(140)).a;
-  albedo = albedo.mul(mix(float(0.85), float(1.3), macro)).mul(mix(vec3(0.95, 0.97, 1.0), vec3(1.04, 1.0, 0.94), tint));
-  albedo = albedo.mul(rockStrata(W[2], macro));
-  // chuva: tudo molhado escurece e brilha; poças nas manchas baixas de lama
-  const puddleN = nB ? nB.r.mul(0.65).add(nB.a.mul(0.35)) : texture(noise, p.div(11)).r.mul(0.65).add(texture(noise, p.div(4.3)).a.mul(0.35));
-  const puddle = smoothstep(0.52, 0.6, puddleN.add(W[0].mul(0.22)).sub(W[2].mul(0.5))).mul(smoothstep(0.35, 0.8, wetness));
-  const wet = clamp(wetness.mul(float(0.75).add(W[0].mul(0.25))), 0, 1);
-  albedo = albedo.mul(mix(float(1), float(0.58), wet)).mul(mix(float(1), float(0.42), puddle));
-  // fora da muralha de fogo: cinza e carvão; brasas pulsando na faixa logo depois da borda
-  const burnt = burntAt(p);
-  const ash = vec3(0.045, 0.042, 0.04).mul((nB ? nB.b : texture(noise, p.div(6)).r).mul(0.8).add(0.5));
-  albedo = mix(albedo, ash, burnt.mul(0.92));
-  // brasas: rede fina de fendas (cume do ruído de 3 m) que pulsa devagar. As versões antigas eram manchas de ~3 m
-  // (Ultra, estouravam em laranja com o bloom) ou sin(tempo + ruído(11 m) * 25) (Baixo): as curvas de nível desse
-  // ruído eram círculos concêntricos laranja/marrom por todo o chão perto do fogo. Mesma leitura nos dois presets.
-  const en = texture(noise, p.div(3.1)).g;
-  const crack = smoothstep(0.92, 0.99, float(1).sub(en.mul(2).sub(1).abs()));
-  const pulse = sin(time.mul(1.7).add(en.mul(9))).mul(0.3).add(0.7);
-  m.emissiveNode = vec3(1.0, 0.32, 0.05).mul(emberBand(p)).mul(crack).mul(pulse).mul(0.85);
-  m.colorNode = albedo;
-  m.roughnessNode = min(mix(ormB.g, float(0.18), wet.mul(0.85)), mix(float(1), float(0.03), puddle));
-  m.metalnessNode = float(0);
-  m.aoNode = ormB.r;
-  if (normals) {
-    const nrm = sets.map((s, i) => texture(s.normalMap, uvs[i]));
-    const nb = blend3(nrm);
-    // poça: normal lisa
-    m.normalNode = normalMap(vec4(mix(nb.rgb, vec3(0.5, 0.5, 1), puddle), 1), float(1).sub(puddle).mul(0.9));
-  }
-  void dot; void pow;
-  return m;
 }

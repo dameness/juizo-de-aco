@@ -9,6 +9,7 @@ import { buildSwordObject } from './knight/view.ts';
 import { WEAPONS } from '../sim/data.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GroundItemsView } from './grounditems.ts';
+import { castsShadow } from './layers.ts';
 
 const CHEST_KINDS = new Set(['chest', 'keep', 'house', 'camp']);
 const VIEW_DIST = 85;
@@ -71,7 +72,7 @@ export class LootView {
       const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
       if (geos.length > 1) for (const x of geos) x.dispose();
       const m = new THREE.Mesh(merged, mat);
-      m.castShadow = true; m.receiveShadow = true;
+      castsShadow(m); m.receiveShadow = true;
       m.matrixAutoUpdate = false; // peça fixa no grupo (a tampa gira o grupo dela, não a malha)
       g.add(m);
     }

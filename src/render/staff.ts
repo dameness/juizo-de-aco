@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { uniform, vec3 } from 'three/tsl';
 import { effectOutputs } from './gfx.ts';
+import { castsShadow, mirrored } from './layers.ts';
 
 const GY = -0.075;
 /** pé e topo da haste (z, referencial da mão): os mesmos do cabo e da "lâmina" do cajado em weapons.json */
@@ -61,7 +62,7 @@ export class StaffObject {
 
   constructor(fine: boolean) {
     const M = mats();
-    const add = (g: THREE.BufferGeometry, m: THREE.Material) => { this.geos.push(g); const o = new THREE.Mesh(g, m); o.castShadow = true; this.group.add(o); return o; };
+    const add = (g: THREE.BufferGeometry, m: THREE.Material) => { this.geos.push(g); const o = new THREE.Mesh(g, m); castsShadow(o); mirrored(o); this.group.add(o); return o; };
     add(shaftGeometry(), M.wood);
     // ponteira de ferro e anéis
     const cyl = (r0: number, r1: number, h: number, z: number, m: THREE.Material) => {
