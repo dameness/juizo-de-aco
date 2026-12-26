@@ -7,8 +7,10 @@ import { shared, skyGradient } from './light.ts';
 import { LAYER } from './layers.ts';
 import { hdrTarget } from './post.ts';
 
+/** O que o chão lê enquanto não há espelho. */
+const NONE = new THREE.Texture();
 const view = {
-  tex: texture(new THREE.Texture()) as any,
+  tex: texture(NONE) as any,
   /** mundo → uv da imagem refletida */
   mat: shared(new THREE.Matrix4()) as any,
   on: shared(0) as any,
@@ -74,5 +76,9 @@ export class FloorMirror {
     view.on.value = 1; view.plane.value = plane;
   }
   static off() { view.on.value = 0; }
-  dispose() { this.rt.dispose(); view.on.value = 0; }
+  dispose() {
+    this.rt.dispose();
+    // (o material apontando para o alvo descartado fazia a placa recriá-lo a cada volta ao pátio)
+    view.tex.value = NONE; view.on.value = 0;
+  }
 }

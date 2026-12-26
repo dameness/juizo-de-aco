@@ -144,7 +144,8 @@ function leafTint(r: () => number): number[] {
 }
 
 const BRANCH_COL = [0.62, 0.58, 0.55];
-const CORE_COL = [0.22, 0.32, 0.2];
+// (multiplica a casca, que é marrom: puxa bem para o verde, senão sob o sol baixo o miolo parece um tronco gigante)
+const CORE_COL = [0.12, 0.44, 0.2];
 
 /** Tronco de conífera: afunila até a ponta, com o pé alargado em raízes (lóbulos) e uma leve curva (lean). */
 function conTrunk(g: TreeGeo, r: () => number, H: number, r0: number, detail: boolean, lean: (f: number) => V3, tint: (y: number) => readonly number[]) {

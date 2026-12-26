@@ -1,7 +1,7 @@
 // Fogo das tochas, braseiros e incêndios: línguas de chama e brasas subindo, tudo calculado na GPU
 // (cada partícula nasce, sobe e morre num ciclo próprio pelo tempo; a CPU só passa a orientação da câmera).
 import * as THREE from 'three/webgpu';
-import { instancedBufferAttribute, uniform, time, fract, sin, vec3, vec2, float, mix, smoothstep, uv, texture, positionLocal, pow, cameraPosition } from 'three/tsl';
+import { instancedBufferAttribute, uniform, varying, time, fract, sin, vec3, vec2, float, mix, smoothstep, uv, texture, positionLocal, pow, cameraPosition } from 'three/tsl';
 import type { LightDef } from '../sim/world/types.ts';
 import { tex } from './materials.ts';
 import { effectOutputs } from './gfx.ts';
@@ -112,8 +112,10 @@ export class Smoke {
     const center = vec3(a.x, a.y, a.z).add(vec3(drift.x, rise as any, drift.z));
     const size = b.x.mul(1.4).add(life.mul(9)).mul(b.w.mul(0.5).add(0.75));
     mat.positionNode = center.add(this.uRight.mul(positionLocal.x.mul(size))).add(this.uUp.mul(positionLocal.y.mul(size)));
-    const cell = b.z;
-    const cuv = uv().mul(0.5).add(vec2(cell.mod(2).mul(0.5), cell.div(2).floor().mul(0.5)));
+    // a célula do atlas sai no vértice: interpolado, o inteiro virava 1,9999 na borda dos triângulos e o pixel pegava a
+    // baforada vizinha (riscos pixelados na fumaça)
+    const cell = b.z.add(0.5).floor();
+    const cuv = varying(uv().mul(0.5).add(vec2(cell.mod(2).mul(0.5), cell.div(2).floor().mul(0.5))));
     const t = texture(tex('smoke_atlas', false, false), cuv);
     const hot = smoothstep(0.25, 0.0, life);
     mat.colorNode = mix(vec3(0.035, 0.034, 0.036), vec3(0.9, 0.32, 0.08), hot.mul(0.85)).mul(t.r.mul(0.5).add(0.6));

@@ -208,7 +208,8 @@ try {
       // tamanho da janela (padrão 1280×720): vw/vh na query, ou vp=LxA (ex.: 960x540, a tela pequena)
       const qs = new URLSearchParams(q), vp = /(?:^|&)vp=(\d+)x(\d+)/.exec(q);
       const size = qs.has('vw') ? { width: Number(qs.get('vw')), height: Number(qs.get('vh') ?? 720) } : vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined;
-      const { page, errors } = await openGame(s, `${q}&preset=${preset}&backend=${backend}`, size);
+      // ?fixo: o print mostra o preset como ele é (a nuvem é lenta e o ajuste automático derrubaria a imagem)
+      const { page, errors } = await openGame(s, `${q}&fixo&preset=${preset}&backend=${backend}`, size);
       try {
         await waitReady(page, 240_000);
         const file = `shots/${name}-${preset}.jpg`;

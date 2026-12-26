@@ -73,8 +73,9 @@ class Quad {
  * Um quarto da imagem do quadro anterior (HDR, já suavizada): alimenta o brilho e é o que a água e o chão molhado
  * refletem do mundo sem desenhar nada de novo. `viewProj` é a câmera daquele quadro.
  */
+const NONE = new THREE.Texture();
 export const history = {
-  tex: texture(new THREE.Texture()) as any,
+  tex: texture(NONE) as any,
   viewProj: shared(new THREE.Matrix4()) as any,
   /** 0 enquanto não há quadro anterior */
   ready: shared(0) as any,
@@ -117,7 +118,10 @@ export class HistoryPass {
     history.viewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     history.ready.value = 1;
   }
-  dispose() { this.quad.dispose(); this.rt.dispose(); }
+  dispose() {
+    this.quad.dispose(); this.rt.dispose();
+    if (history.tex.value === this.rt.texture) history.tex.value = NONE;
+  }
 }
 
 /** Sol na tela (0..1, origem em cima) e força dos raios: some quando ele sai do quadro ou fica nas costas. */
@@ -159,7 +163,8 @@ export class LitePost {
   private readonly spill: Quad;
   private readonly develop: Quad; private readonly developBare: Quad; private readonly present: Quad;
   private samples: number;
-  /** sem brilho, sem ampliação e sem amostras a mais (PC que não segura nem o Mínimo na menor resolução) */
+  /** sem brilho, sem amostras a mais e com a imagem final no tamanho da cena, só com as bordas suavizadas (PC que não
+   *  segura nem o Mínimo na menor resolução) */
   bare = false;
   setBare(on: boolean) {
     this.bare = on;
@@ -189,7 +194,7 @@ export class LitePost {
       let c: any = (texture(this.scene.texture) as any).rgb;
       if (glow) c = c.add((texture(this.glow.texture) as any).rgb.mul(0.4));
       const o = clamp(lens(grade(encode(filmic(c.mul(fx.exposure)))), p, fx), 0, 1).toVar();
-      return vec4(glow ? o : o.add(grain(grainAmount)), luma(o));
+      return vec4(o, luma(o));
     };
     this.develop = new Quad('revelar', develop(true));
     this.developBare = new Quad('revelar-seco', develop(false));
@@ -205,7 +210,7 @@ export class LitePost {
 
   /** Tudo o que vem depois da cena já desenhada em `this.scene`. */
   render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
-    if (this.bare) { history.ready.value = 0; this.developBare.draw(r, null); return; }
+    if (this.bare) { history.ready.value = 0; this.developBare.draw(r, this.ldr); this.present.draw(r, null); return; }
     this.quarter.draw(r, cam);
     trackSun(cam);
     this.spill.draw(r, this.glow);
