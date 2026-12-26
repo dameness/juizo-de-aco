@@ -8,13 +8,12 @@ import {
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { Gfx } from './gfx.ts';
 import type { LightDef, WorldDef } from '../sim/world/types.ts';
-import { tex } from './materials.ts';
+import { tex, wetness } from './materials.ts';
 import { Fires } from './fire.ts';
 import { effectOutputs } from './gfx.ts';
 import { BakedWorld, TorchField, atmo, bakedSun, buildFog, haze, realShadow, torchData, uGlow, uploadTorches } from './light.ts';
 import { LAYER } from './layers.ts';
 import { FloorMirror } from './mirror.ts';
-import { wetness } from './materials.ts';
 
 export interface Weather {
   /** 0 = entardecer, 1 = noite de chuva. */
@@ -428,25 +427,34 @@ function skyMaterial(night: any, flash: any, cover: any, hills: any): THREE.Mesh
   const clear = float(1).sub(vis.mul(0.88));
   const air = mix(base.add(halo), dark.add(lit), vis).add(sun.mul(disc).mul(face).mul(clear)).add(halo.mul(vis).mul(0.35))
     .add(vec3(0.5, 0.58, 0.8).mul(flash).mul(c.mul(c).mul(1.6)));
-  // duas linhas de serra ao longe (mapas planos): a do fundo quase da cor da névoa, a da frente com paredões e neve, acesos
-  // do lado oposto ao sol; o pé some na névoa. Só calcula na faixa do horizonte, e nada no vale, que tem serra de verdade
+  // serra ao longe (mapas planos): uma linha apagada no fundo, a cordilheira nevada com relevo e os morros de mata na frente;
+  // o pé some na névoa. Só calcula na faixa do horizonte, e nada no vale, que tem serra de verdade
   m.colorNode = Fn(() => {
     const out = air.toVar();
     If(hills.greaterThan(0).and(d.y.lessThan(0.2)), () => {
-      const flat = d.xz.div(max(d.xz.length(), 0.05)).toVar(), far = haze(d).toVar(), zen = atmo.zenith as any;
+      const y = d.y, zen = atmo.zenith as any, hor = atmo.horizon as any, sf = atmo.sunFlat as any, sd = atmo.sunDir as any;
+      const flat = d.xz.div(max(d.xz.length(), 0.05)).toVar(), far = haze(d).toVar();
       const read = (q: any) => texture(noise, q).level(float(0));
-      const line = read(flat.mul(0.62).add(0.31)).toVar(), rough = read(flat.mul(2.1).add(0.7)).toVar();
-      const h1 = line.r.mul(0.20).add(rough.b.mul(0.025)).sub(0.035), h2 = line.a.mul(0.13).add(rough.r.mul(0.022)).sub(0.035);
-      const cut = (h: any) => smoothstep(-0.0035, 0.0035, h.sub(d.y)).mul(hills);
-      const rb = read(flat.mul(3.6).add(vec2(d.y.mul(6.5), d.y.mul(-4.7)))).toVar(), rib = rb.r.mul(0.6).add(rb.a.mul(0.4)).toVar();
-      const front = clamp(flat.dot(atmo.sunFlat).mul(-0.7).add(0.45), 0.12, 1);
-      const snow = smoothstep(0.07, 0.092, d.y.add(rib.sub(0.5).mul(0.075)));
-      const albedo = mix(vec3(0.10, 0.09, 0.08), vec3(0.6, 0.62, 0.66), snow);
-      const lit = smoothstep(0.4, 0.56, rib).mul(front);
-      const rock = albedo.mul(sun.mul(lit).mul(0.5).add(zen.add(atmo.horizon as any).mul(0.5)));
-      const foot = clamp(d.y.mul(-20).exp().mul(0.7).add(0.2), 0, 1);
-      out.assign(mix(out, mix(far, zen, 0.25), cut(h1)));
-      out.assign(mix(out, mix(rock, far, foot), cut(h2)));
+      const cut = (h: any) => smoothstep(-0.0022, 0.0022, h.sub(y)).mul(hills);
+      const airy = (fall: number, a: number, b: number) => clamp(y.mul(fall).exp().mul(a).add(b), 0, 1);
+      const n1 = read(flat.mul(0.43).add(0.31)).toVar(), n2 = read(flat.mul(1.35).add(0.7)).toVar();
+      const back = n1.b.mul(0.1).add(n2.r.sub(0.5).mul(0.05)).add(0.045);
+      const crest = n1.r.mul(0.115).add(n2.b.sub(0.5).mul(0.055)).add(n2.a.sub(0.5).mul(0.012)).add(0.012).toVar();
+      const front = n2.r.mul(0.03).add(n2.a.sub(0.5).mul(0.008)).add(0.004);
+      // relevo: o ruído enrolado em volta de quem olha (descer a encosta é andar para fora do círculo) e lido duas vezes,
+      // lado a lado: a diferença inclina a encosta e acende a face virada para o sol
+      const side = vec2(flat.y.negate(), flat.x).toVar(), at = flat.mul(crest.mul(0.3).sub(y).add(0.1).mul(6).add(2.3)).toVar();
+      const relief = (n: any) => n.b.mul(0.6).add(n.a.mul(0.12)).add(n.r.mul(0.28));
+      const h = relief(read(at)).toVar(), k = h.sub(relief(read(at.add(side.mul(0.018))))).mul(11).toVar();
+      const toward = sf.dot(flat).negate().toVar();
+      const lit = max(toward.add(k.mul(sf.dot(side))).mul(sd.xz.length()).add(sd.y.mul(0.6)), 0).div(k.mul(k).add(1.36).sqrt());
+      const snow = smoothstep(0.045, 0.075, y.add(h.sub(0.5).mul(0.06)).sub(k.abs().mul(0.006)));
+      const rock = mix(vec3(0.105, 0.095, 0.085), vec3(0.62, 0.65, 0.70), snow).mul(mix(float(0.55), float(1.1), smoothstep(0.38, 0.66, h)))
+        .mul(sun.mul(lit).add(zen.mul(2.2)).add(hor).mul(0.4));
+      const wood = vec3(0.020, 0.030, 0.018).mul(n2.a.add(0.6)).mul(sun.mul(clamp(toward.mul(0.5).add(0.5), 0.1, 1)).mul(0.25).add(zen).add(hor));
+      out.assign(mix(out, mix(far, zen.mul(1.1), 0.3), cut(back)));
+      out.assign(mix(out, mix(rock, far, airy(-30, 0.7, 0.3)), cut(crest)));
+      out.assign(mix(out, mix(wood, far, airy(-60, 0.45, 0.3)), cut(front)));
     });
     return out;
   })();

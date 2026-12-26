@@ -98,7 +98,9 @@ export class WorldView {
     for (const s of world.statics) {
       if (s.tag === 'brazier') { this.group.add(brazier(s)); continue; }
       if (s.tag === 'ground') {
-        const mesh = new THREE.Mesh(worldBoxGeometry(s.half.x, s.half.y, s.half.z), s.mat === 'cobble' || s.mat === 'stone' ? surfaceMaterial(s.mat, { scale: 3, mirror: s.mat === 'cobble' }) : flatGroundMaterial());
+        // chão de terra: o desenho vai muito além da borda do mapa e some na névoa (senão acabava numa linha dura)
+        const paved = s.mat === 'cobble' || s.mat === 'stone', far = paved ? 0 : 500;
+        const mesh = new THREE.Mesh(worldBoxGeometry(s.half.x + far, s.half.y, s.half.z + far), paved ? surfaceMaterial(s.mat, { scale: 3, mirror: s.mat === 'cobble' }) : flatGroundMaterial());
         mesh.position.set(s.pos.x, s.pos.y, s.pos.z);
         mesh.receiveShadow = true;
         this.group.add(mesh);

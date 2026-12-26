@@ -55,11 +55,11 @@ const toggle = ([nome, on]: [string, boolean]) => {
     return true;
   };
   const named = () => [v.terrain?.group, v.terrain?.far, v.grass?.mesh, v.trees?.group, v.wv.group, v.water?.group, v.kv.group, v.horses.group, e.sky];
-  const post = (k: string[]) => { const o = new Set<string>(g.debugOff); for (const x of k) { if (on) o.delete(x); else o.add(x); } g.debugOff = [...o]; g.buildPipeline(); return true; };
+  const post = (k: string[]) => { if (g.lite) return false; const o = new Set<string>(g.debugOff); for (const x of k) { if (on) o.delete(x); else o.add(x); } g.debugOff = [...o]; g.buildPipeline(); return true; };
   switch (nome) {
     case 'sombra': if (!e.sun.castShadow && on === false) return false; e.sun.castShadow = on; return true;
-    case 'luzes': return det([...e.pool, v.wall?.light, v.fx?.flash].filter((l: any) => l && (on ? st.has(l) : l.parent)));
-    case 'nevoa': sc.fog = on ? e.fog : null; return true;
+    case 'luzes': return det([...e.pool, e.torchField, v.fx?.flash].filter((l: any) => l && (on ? st.has(l) : l.parent)));
+    case 'nevoa': if (on) sc.fogNode = J.__nevoa; else { J.__nevoa = sc.fogNode; sc.fogNode = null; } return true;
     case 'ambiente': if (on) { sc.environment = J.__env; } else { J.__env = sc.environment; if (!J.__env) return false; sc.environment = null; } return true;
     case 'preench': return det([e.fill]);
     case 'ceu': return det([e.sky]);
@@ -77,7 +77,9 @@ const toggle = ([nome, on]: [string, boolean]) => {
       return det(list);
     }
     case 'fxaa': if (!g.features.includes('fxaa') && !on) return false; return post(['fxaa']);
-    case 'lut': return post(['lut']);
+    // Mínimo e Baixo: reflexo do chão molhado e amostras a mais nas bordas
+    case 'espelho': if (on) g.beforeScene = J.__espelho; else { if (!e.mirror) return false; J.__espelho = g.beforeScene; g.beforeScene = null; } return true;
+    case 'msaa': { const l = g.lite; if (!l?.samples) return false; l.scene.samples = on ? l.samples : 0; l.scene.dispose(); return true; }
     case 'telafx': return post(['screenfx']);
     case 'pos': g.debugNoPost = !on; return true;
     case 'tudo': {
@@ -89,7 +91,7 @@ const toggle = ([nome, on]: [string, boolean]) => {
   return false;
 };
 
-const PARTES = (only ? only.split(',') : ['sombra', 'luzes', 'ambiente', 'preench', 'nevoa', 'ceu', 'terreno', 'grama', 'arvores', 'construcoes', 'agua', 'cavaleiros', 'cavalos', 'efeitos', 'fxaa', 'lut', 'telafx', 'tudo']);
+const PARTES = (only ? only.split(',') : ['sombra', 'luzes', 'ambiente', 'preench', 'nevoa', 'ceu', 'terreno', 'grama', 'arvores', 'construcoes', 'agua', 'cavaleiros', 'cavalos', 'efeitos', 'espelho', 'msaa', 'fxaa', 'telafx', 'tudo']);
 
 const s = await startSession({ port: Number(arg('port', '5243')) });
 const root = process.pid;

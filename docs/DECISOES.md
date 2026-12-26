@@ -764,11 +764,17 @@ amigos jogam. Regra: o que não muda durante a partida é calculado uma vez, no 
 - **Chão molhado do pátio espelha a cena** (metade da resolução; cada cavaleiro entra no espelho como uma malha só). Sai
   quando seca. O rio reflete o quadro anterior, mostra o leito com luz ondulante e tem espuma na margem.
 - **Imagem final própria nos presets leves** (`src/render/post.ts`): névoa por altura com clarão do sol, brilho das chamas e raios
-  tirados de uma cópia de 1/4 da imagem, curva de filme (ACES), vinheta e grão. A cena é desenhada pequena **com MSAA 4×**: na
-  resolução do Mínimo é o que tira o serrilhado da lâmina, e em GPU integrada custa bem menos que mais pixels.
-  Cor em 32 bits por pixel (R11G11B10) no lugar de 64: o gargalo ali é a memória.
+  tirados de uma cópia de 1/4 da imagem, curva de filme (ACES), vinheta e grão. A cena é desenhada pequena **com MSAA 4×**:
+  segura a lâmina e o galho fino, que sem isso piscam em movimento. O custo dele numa placa de verdade não dá para medir na
+  nuvem (no emulador, +28%), então é a primeira coisa a sair quando falta folga. Cor em 32 bits por pixel (R11G11B10) no
+  lugar de 64: numa GPU integrada o gargalo costuma ser a memória.
 - **Serra em volta do vale só para os olhos** (`src/render/peaks.ts`): a borda da sim é um paredão liso; o desenho vira picos com neve e
-  um passo do lado do sol. Onde se anda, o chão visto é o da sim (teste em `tests/luz.test.ts`).
-- **Se não aguentar:** a resolução desce sozinha, como antes; se nem no fundo der, o Mínimo troca para a **imagem seca** (sem
-  espelho, brilho, raios e MSAA) e só fica nela se o quadro melhorar. Vale para a sessão.
+  um passo do lado do sol. Onde se anda, o chão visto é o da sim (teste em `tests/luz.test.ts`). Nos mapas planos a serra é
+  pintada no céu, com relevo, neve e névoa no pé.
+- **Folha e grama recebem a luz no vértice**, não no pixel: são muitos pixels um sobre o outro e a luz muda devagar. Efeito
+  sem luz (chama, poeira, sangue, fumaça) não monta conta de luz nenhuma: o three montava e jogava fora.
+- **Menos shaders:** peça opaca divide um shader de sombra só, e cor e escala de textura são parâmetros, não shaders novos.
+- **Se não aguentar**, em ordem: a resolução desce sozinha, como antes, e a imagem final encolhe junto; já com um pouco de
+  borrão sai o MSAA; se nem na menor resolução der, o Mínimo troca para a **imagem seca** (sem espelho, brilho e raios, com a
+  borda ainda suavizada) e só fica nela se o quadro melhorar. Vale para a sessão.
 - **Noite no campo mais clara** que a física pediria: sem tocha por perto, é preciso ver o inimigo.

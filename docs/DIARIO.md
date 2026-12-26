@@ -835,3 +835,40 @@ e motivos em DECISOES "Jogador novo".
 - **Sobrou:** escolhidos à mão, besteiro e arqueiro ainda são duros no Escudeiro para quem só aperta botões (morre antes de
   20 s em 75% e 50%, 16 lutas cada); layout para celular ficou de fora. No SwiftShader uma troca em 36 levou 12,6 s com só 2 s
   de carga, sem etapa que explique; não se repetiu em 26 seguidas.
+
+## Luz e materiais no Mínimo (26/12/2026)
+Pedido do dono, a partir de um vídeo com doze efeitos: o jogo bonito **no Mínimo**. Regras e motivos em DECISOES "Luz e
+materiais no Mínimo". O que cada conceito virou, do Mínimo ao Ultra:
+
+| no vídeo | aqui |
+|---|---|
+| ruído procedural | manchas do chão, tijolo e tábua com tom próprio, nuvens, serra, brasas, tudo de uma textura só de ruído |
+| relevo, aspereza, oclusão | uma textura só com os três, em tudo; oclusão do cenário assada no mapa de luz; GTAO do Médio para cima |
+| sombra macia do sol | cenário assado no carregamento; gente, cavalo e objeto solto em mapa de sombra, com a borda que abre |
+| luz que atravessa | folha, grama, pano do estandarte, pele, crina e carne |
+| reflexo no plano | chão molhado do pátio (cena redesenhada) e rio (quadro anterior) |
+| cáustica | leito e margem do rio |
+| contorno contra a luz | gente, armadura, cavalo e água |
+| névoa com volume | mais densa no fundo do vale, dourada contra o sol, com raios |
+| brilho das luzes | chama, janela, brasa e sol vazam em três tamanhos |
+| curva de filme ACES | todos os presets, com o mesmo tratamento de cor |
+
+- **Arquivos novos em `src/render/`:** `light.ts` (atmosfera, mapa de luz, tochas, `LiteMaterial`), `lightbake.ts`, `post.ts`,
+  `mirror.ts`, `peaks.ts`, `shadowproxy.ts`, `layers.ts`. Teste em `tests/luz.test.ts`. Prints novos: `rio`, `rio-noite`, `borda`.
+- **Custo** (960×540, resolução travada, WebGL2 por software, ms por quadro; vale a proporção, não o número):
+
+  | cena | antes | depois | depois sem MSAA |
+  |---|---|---|---|
+  | BR, Mínimo | 90 | 144 | 113 |
+  | pátio com chuva, Mínimo | 50 | 114 | 91 |
+  | BR, Baixo | 379 | 326 | 261 |
+
+  O Baixo antigo dava 35 a 45 fps no PC do dono; o Mínimo novo custa 38% dele, o que projeta uns 10 ms por quadro. O Baixo
+  ficou mais leve que o antigo. O que mais ajudou, medido: luz da folhagem no vértice, efeito sem conta de luz (o three a
+  montava e jogava fora), sombra de peça opaca com um shader só.
+- **Entrada na partida** (Mínimo, por software): duelo 3,3 → 4,4 s, BR 6,8 → 8,6 s, sem travada visível. Menu todo pronto em
+  ~21 s (eram ~11): são 72 shaders no lugar de 60 e o dobro de código; numa placa de verdade compila em paralelo e fica em
+  cache. Trocar de partida recompila 0 shaders da 2ª volta em diante.
+- **Defeitos antigos que apareceram:** fumaça e poça de sangue com riscos pixelados (o número da figura no atlas era
+  interpolado e virava 1,9999 na borda do triângulo); chuvisco do GTAO nos objetos distantes; a grade da repetição visível no
+  calçamento e no chão (as texturas não emendavam).

@@ -17,7 +17,7 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 - Jogador novo: `node scripts/novato.ts [--diff=escudeiro] [--byfoe]` (quanto um iniciante roteirizado apanha; calibrar dificuldade) · `node scripts/playtest.ts licao|bandagem|morte|menu|aparo|pausa [LxA]` (o que ele vê, com prints em `shots/tmp/`) · `node scripts/prof-trocas.ts [--preset=minimo] [--modos=licao,duelo,times,br] [--max=2]` (shaders recompilados ao trocar de partida; da 2ª volta em diante tem de dar ~0)
 - `node scripts/video.ts <nome> "<query>" [s]` (clipe + quadros em `videos/`) · `npm run assets` · `npm run assets:fetch` · `npm run icones` (refaz o atlas de ícones do inventário em `public/icons/` depois de mudar modelo de arma/armadura)
 - Parâmetros de URL: `scene=sandbox|duel|br|bench|menu|vale`, `map=valley|courtyard`, `wx=0..1` (clima), `preset=minimo|baixo|medio|alto|ultra`, `backend=webgl2|webgpu`,
-  `seed=N`, `stats` (abre o F3), `shot=<cena>`, `allbots`/`zs=0.2` (BR só de bots / zona mais rápida), `off=bloom,lut,...` (desliga nós de pós para depurar),
+  `seed=N`, `stats` (abre o F3), `shot=<cena>`, `allbots`/`zs=0.2` (BR só de bots / zona mais rápida), `off=bloom,ao,...` (desliga nós de pós do Médio para cima, para depurar), `fixo` (sem ajuste automático de qualidade),
   `manter=0|1` (guardar os shaders entre partidas: padrão ligado no WebGL2 e desligado no WebGPU),
   `msaa=0|2|4` (bordas da cena no Mínimo e no Baixo, para medir).
 
@@ -35,4 +35,5 @@ Diário por fase: `docs/DIARIO.md`. Assets: `docs/ASSETS.md`. Créditos: `docs/C
 
 ## Validação
 - `npm test` verde antes de cada commit de fase. Console do browser sem erros em todas as cenas (`npm run shots` falha se houver).
-- Na nuvem os prints/bench rodam em WebGL2/SwiftShader (WebGPU perde o device sem GPU real). WebGPU é conferido no PC.
+- Na nuvem os prints/bench rodam em WebGL2/SwiftShader. WebGPU (Médio para cima, onde o navegador tem): `node scripts/webgpu.ts`
+  valida shaders, pipelines e comandos sem placa; `--foto` desenha por software (minutos por cena). Velocidade, só no PC.

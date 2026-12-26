@@ -1,7 +1,7 @@
 // Sangue: gotas (jato, respingo, gotejamento), névoa, decalques no chão e nas paredes, poças embaixo de quem sangra,
 // jatos pulsantes nos cotos, respingo na tela e chuva lavando tudo devagar. Só lê a sim (eventos e poses).
 import * as THREE from 'three/webgpu';
-import { float, floor, instancedBufferAttribute, mix, mod, reflectVector, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { float, floor, instancedBufferAttribute, mix, mod, reflectVector, smoothstep, texture, uv, varying, vec2, vec3 } from 'three/tsl';
 import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { StaticBox } from '../sim/world/types.ts';
@@ -89,8 +89,9 @@ class DecalSet {
     this.data.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aDecal', this.data);
     const d = instancedBufferAttribute(this.data) as any;
-    const cell = d.x;
-    const tuv = uv().mul(0.5).add(vec2(mod(cell, 2), floor(cell.div(2))).mul(0.5));
+    // (no vértice e arredondada: o inteiro interpolado vira 1,9999 na borda e o pixel pega a mancha vizinha)
+    const cell = floor(d.x.add(0.5));
+    const tuv = varying(uv().mul(0.5).add(vec2(mod(cell, 2), floor(cell.div(2))).mul(0.5)));
     const t = texture(atlas, tuv);
     // sangue grosso é mais escuro (a luz não volta); na borda fina ele é mais vivo
     const wet = mix(vec3(0.17, 0.007, 0.005), vec3(0.075, 0.002, 0.002), smoothstep(0.25, 0.9, t.r));

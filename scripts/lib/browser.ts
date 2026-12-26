@@ -15,7 +15,8 @@ export interface BrowserSession {
   close(): Promise<void>;
 }
 
-export async function startSession(opts: { headed?: boolean; port?: number } = {}): Promise<BrowserSession> {
+/** `webgpu`: aparelho WebGPU por software (ver scripts/webgpu.ts) */
+export async function startSession(opts: { headed?: boolean; port?: number; webgpu?: boolean } = {}): Promise<BrowserSession> {
   // sem HMR/watch: editar arquivos durante prints/bench não recarrega a página no meio
   const server = await createServer({ server: { port: opts.port ?? 5199, strictPort: false, host: '127.0.0.1', hmr: false, watch: null }, logLevel: 'silent' });
   await server.listen();
@@ -24,7 +25,8 @@ export async function startSession(opts: { headed?: boolean; port?: number } = {
   const pw = loadPlaywright();
   const args = opts.headed
     ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization']
-    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'];
+    : [...(opts.webgpu ? ['--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader'] : ['--use-angle=swiftshader']),
+      '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'];
   // CHROME=/caminho usa outro Chromium (ex.: o do pacote @sparticuz/chromium quando o do Playwright não baixa)
   const browser = await pw.chromium.launch({ headless: !opts.headed, args, ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}) });
   return { server, url, browser, async close() { await browser.close(); await server.close(); } };
