@@ -158,13 +158,20 @@ export class LitePost {
   private readonly t1 = uniform(new THREE.Vector2());
   private readonly spill: Quad;
   private readonly develop: Quad; private readonly developBare: Quad; private readonly present: Quad;
-  private readonly samples: number;
+  private samples: number;
   /** sem brilho, sem ampliação e sem amostras a mais (PC que não segura nem o Mínimo na menor resolução) */
   bare = false;
   setBare(on: boolean) {
     this.bare = on;
     this.scene.samples = on ? 0 : this.samples;
     this.scene.dispose(); // os buffers são refeitos no próximo desenho
+  }
+  /** Tira as amostras a mais das bordas (a ampliação ainda suaviza a escada). Devolve se havia o que tirar. */
+  dropSamples(): boolean {
+    if (!this.samples) return false;
+    this.samples = this.scene.samples = 0;
+    this.scene.dispose();
+    return true;
   }
 
   /** `samples`: amostras por pixel só nas bordas das peças (MSAA) */

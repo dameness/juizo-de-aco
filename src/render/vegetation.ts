@@ -10,7 +10,7 @@ import {
 } from 'three/tsl';
 import type { Heightfield, TreeDef } from '../sim/world/types.ts';
 import { burntAt, matSet, reliefNormal, tex, wetness } from './materials.ts';
-import { LiteMaterial, bakedAt } from './light.ts';
+import { LiteMaterial, realShadow } from './light.ts';
 import { GROUND_PATCH, groundPatch } from './terrain.ts';
 
 // ---------------- geometria procedural ----------------
@@ -387,6 +387,8 @@ export class Trees {
   private readonly mats: THREE.NodeMaterial[];
   nearDist = 70;
   drawDist = 400;
+  /** No Mínimo e no Baixo o mapa de sombra só tem gente: árvore não precisa consultá-lo (4 leituras por pixel de folha). */
+  set receiveShadow(on: boolean) { for (const s of this.sets) s.near.receiveShadow = s.far.receiveShadow = on; }
   /** árvores perto desenhadas no último quadro (depuração) */
   stats = { near: 0, far: 0 };
 
@@ -435,6 +437,7 @@ export class Trees {
     // além do balanço, os ramos tremem (mais longe do tronco, mais)
     const flut = sin(time.mul(2.9).add(positionGeometry.x.mul(1.7)).add(positionGeometry.z.mul(1.3)).add(ph)).mul(length(positionGeometry.xz)).mul(0.018);
     leaf.positionNode = swayPos.add(vec3(0, flut, 0));
+    leaf.atVertex();
     this.mats = [bark, leaf];
 
     const groups: TreeDef[][] = [[], [], []];
@@ -443,7 +446,7 @@ export class Trees {
     groups.forEach((defs, k) => {
       const near = new THREE.InstancedMesh(builders[k](true), this.mats, Math.max(1, defs.length));
       const far = new THREE.InstancedMesh(builders[k](false), this.mats, Math.max(1, defs.length));
-      near.castShadow = true; near.receiveShadow = true; far.castShadow = false; far.receiveShadow = true;
+      near.castShadow = true; far.castShadow = false;
       near.frustumCulled = far.frustumCulled = false;
       near.count = far.count = 0;
       this.group.add(near, far);
@@ -459,6 +462,7 @@ export class Trees {
       });
       this.sets.push({ near, far, defs, mats, hs, nearIdx: new Int32Array(defs.length).fill(-1), farIdx: new Int32Array(defs.length).fill(-1) });
     });
+    this.receiveShadow = realShadow.value > 0;
     scene.add(this.group);
   }
 
@@ -576,7 +580,8 @@ export class Grass {
       normal: cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.normalize(), wrap: 0.3, ao: clamp(uv().y.mul(0.65).add(0.4), 0, 1),
       side: THREE.DoubleSide, alphaTest: 0.5,
     });
-    mat.bakedNode = varying(bakedAt(wp));
+    mat.atVertex(wp);
+    mat.userData.oneTap = true;
     mat.positionNode = vec3(wp.x.add(positionLocal.x.mul(scale)).add(sway), hy.add(positionLocal.y.mul(scale)).sub(0.03), wp.y.add(positionLocal.z.mul(scale)).add(sway.mul(0.5)));
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;

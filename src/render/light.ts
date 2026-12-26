@@ -4,7 +4,7 @@
 // do material padrão do three.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, uniform, texture, ivec2, vec2, vec3, vec4, float, int, mix, max, min, exp, smoothstep, clamp, select, sin, time, positionWorld, positionView, cameraPosition, cameraViewMatrix,
+  Fn, If, uniform, varying, texture, ivec2, vec2, vec3, vec4, float, int, mix, max, min, exp, smoothstep, clamp, select, sin, time, positionWorld, positionView, cameraPosition, cameraViewMatrix,
   cameraWorldMatrix, normalView, normalWorldGeometry, positionViewDirection, reflectVector, output, diffuseColor, metalness, roughness, renderGroup, property,
 } from 'three/tsl';
 import type { WorldDef } from '../sim/world/types.ts';
@@ -162,24 +162,26 @@ export const ringLight = { center: shared(new THREE.Vector2()), radius: shared(1
 export class TorchField extends THREE.Light {
   constructor() { super(0xffffff, 1); (this as any).type = 'TorchField'; }
 }
+/** A muralha de fogo vista como luz: vem da borda mais perto, um pouco acima do chão (cortina de ~25 m de altura: cai
+ *  devagar, como a luz de uma parede acesa, não como a de uma tocha). */
+function ringTerm(): any {
+  const out = positionWorld.xz.sub(ringLight.center), r = max(out.length(), 1e-3), gap = max(ringLight.radius.sub(r), 0);
+  const a = ringLight.power.mul(exp(gap.mul(-0.017))).div(gap.mul(gap).mul(0.0042).add(1));
+  return vec4(vec3(out.x.div(r), 0.22, out.y.div(r)).mul(a), a);
+}
 class TorchFieldNode extends (THREE as any).AnalyticLightNode {
   static get type() { return 'TorchFieldNode'; }
   setup(builder: any) {
-    const p = positionWorld;
-    // o anel de fogo: vem da borda mais perto, um pouco acima do chão
-    const out = p.xz.sub(ringLight.center), r = max(out.length(), 1e-3), gap = max(ringLight.radius.sub(r), 0);
-    // (cortina de ~25 m de altura: a luz cai devagar, como a de uma parede acesa, não como a de uma tocha)
-    const ringA = ringLight.power.mul(exp(gap.mul(-0.017))).div(gap.mul(gap).mul(0.0042).add(1));
-    const ring = vec4(vec3(out.x.div(r), 0.22, out.y.div(r)).mul(ringA), ringA);
-    const each = lightQuality.eachTorch;
     const light = (t: any) => {
       const len = max(t.xyz.length(), 1e-4);
       builder.lightsNode.setupDirectLight(builder, this, { lightDirection: t.xyz.div(len).transformDirection(cameraViewMatrix), lightColor: (uFire as any).mul(len) });
       return t.w.sub(len);
     };
+    const own = builder.material.torchNode;
     let loose: any;
-    if (each) { for (const id of [torchIds.x, torchIds.y, torchIds.z]) light(torchTerm(id, p).toVar()); loose = light(ring.toVar()); }
-    else loose = light(torchSum().add(ring).toVar('torches'));
+    if (own) loose = light(own.toVar('torches'));
+    else if (lightQuality.eachTorch) { for (const id of [torchIds.x, torchIds.y, torchIds.z]) light(torchTerm(id, positionWorld).toVar()); loose = light(ringTerm().toVar()); }
+    else loose = light(torchSum().add(ringTerm()).toVar('torches'));
     // o que não tem direção: tochas de lados opostos e o clarão rebatido do mapa
     builder.context.irradiance.addAssign((uFire as any).mul(max(loose, 0).mul(0.45).add(bakedLight.w.mul(uGlow))));
   }
@@ -239,6 +241,15 @@ function pack(b: LightBake): Uint16Array {
   }
   return out;
 }
+
+// Efeito sem luz (chama, poeira, sangue, fumaça, faísca): o three monta a conta das luzes nele também e joga o resultado
+// fora, e cada pixel transparente pagava de 3 a 6 leituras de textura à toa.
+const unlit = THREE.MeshBasicNodeMaterial.prototype as any, setupLit = unlit.setupLighting;
+unlit.setupLighting = function (this: any, builder: any) {
+  const on = this.lights;
+  this.lights = false;
+  try { return setupLit.call(this, builder); } finally { this.lights = on; }
+};
 
 // ---------------- material leve do cenário ----------------
 export interface LiteOpts {
@@ -309,8 +320,8 @@ class LiteLighting extends (THREE as any).LightingModel {
 export class LiteMaterial extends THREE.NodeMaterial {
   static override get type() { return 'LiteMaterial'; }
   opts: LiteOpts;
-  /** mapa de luz lido no vértice (ver `bakedLight`) */
-  bakedNode: any = null;
+  /** mapa de luz e tochas já lidos no vértice (ver `atVertex`) */
+  bakedNode: any = null; torchNode: any = null;
   roughNode: any = null;
   constructor(opts: LiteOpts = {}) {
     super();
@@ -323,6 +334,11 @@ export class LiteMaterial extends THREE.NodeMaterial {
     if (opts.emissive) (this as any).emissiveNode = opts.emissive;
     this.aoNode = opts.ao ? opts.ao.mul(bakedSky) : bakedSky;
     this.roughNode = opts.rough ?? float(0.9);
+  }
+  /** Mapa de luz e tochas uma vez por vértice: na folhagem são muitos pixels um sobre o outro e a luz muda devagar. */
+  atVertex(pxz: any = positionWorld.xz) {
+    this.bakedNode = varying(bakedAt(pxz)); this.torchNode = varying(torchSum().add(ringTerm()));
+    return this;
   }
   override setupVariants() {
     metalness.assign(0);

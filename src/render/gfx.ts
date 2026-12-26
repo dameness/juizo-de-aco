@@ -68,6 +68,8 @@ export class Gfx {
     this.lite.setBare(on);
     this.needResize = true;
   }
+  /** PC sem folga: abre mão do antisserrilhado da cena antes de a resolução cair mais. Devolve se havia o que tirar. */
+  dropSamples(): boolean { return !!this.lite?.dropSamples(); }
   readonly features: string[] = [];
   private failed: string[] = [];
   /** Nós de pós desligados para medir (scripts/prof-custo.ts); como ?off=, mas trocável sem recarregar. */

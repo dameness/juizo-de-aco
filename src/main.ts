@@ -197,7 +197,7 @@ class Views {
     const pr = gfx.preset;
     this.wv.drawDistance = pr.drawDistance;
     if (this.terrain) this.terrain.lodBias = pr.lodBias;
-    if (this.trees) { this.trees.nearDist = 20 + 50 * pr.lodBias; this.trees.drawDist = pr.drawDistance; }
+    if (this.trees) { this.trees.nearDist = 20 + 50 * pr.lodBias; this.trees.drawDist = pr.drawDistance; this.trees.receiveShadow = pr.staticShadows; }
     this.horses.detailDist = 45 * pr.lodBias;
     this.horses.drawDist = pr.drawDistance;
     // o clarão das faíscas sai no Baixo e no Mínimo (apagada, a luz pesaria em todo pixel)

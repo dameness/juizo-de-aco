@@ -8,7 +8,7 @@ const BUDGET = 1000 / 60;
 /** quadro médio acima disto (~18 fps) já é perto demais do limite de 12 fps em que a sim vira câmera lenta */
 const CRAWL_MS = 1000 / 18;
 
-type Tuned = Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'> & Partial<Pick<Gfx, 'setLean'>>;
+type Tuned = Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'> & Partial<Pick<Gfx, 'setLean' | 'dropSamples'>>;
 
 export class PerfTuner {
   private samples: number[] = [];
@@ -142,6 +142,8 @@ export class PerfTuner {
         this.failScale = g.renderScale; this.failWait = Math.min(60000, this.failWait * 2); step = 0.05;
       }
       this.probeAt = -1;
+      // já borrou um pouco e ainda falta: sai o antisserrilhado da cena antes do próximo degrau
+      if (g.renderScale < g.preset.renderScale * 0.88 && g.dropSamples?.()) { this.lastScaleChange = now; return; }
       g.setRenderScale(g.renderScale - step);
       this.lastScaleChange = now;
       return;

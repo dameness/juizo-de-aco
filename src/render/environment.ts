@@ -389,10 +389,11 @@ function quad(p: Float32Array, o: number, x: number, y: number, z: number, w: nu
 }
 
 /** Sombra de uma leitura borrada (4 amostras do filtro de hardware) que some na borda do quadrado do mapa. */
-const softEdge = Fn(({ depthTexture, shadowCoord }: any) => {
+const softEdge = Fn(({ depthTexture, shadowCoord }: any, builder: any) => {
   const c = shadowCoord.xy, px = float(0.9).div(float(depthTexture.image.width));
   const s = (x: number, y: number) => texture(depthTexture, c.add(vec2(x, y).mul(px))).compare(shadowCoord.z);
-  const lit = s(0.5, 1).add(s(-1, 0.5)).add(s(-0.5, -1)).add(s(1, -0.5)).mul(0.25);
+  // (na grama uma leitura basta: são muitos fios um sobre o outro)
+  const lit = builder.material.userData.oneTap ? s(0, 0) : s(0.5, 1).add(s(-1, 0.5)).add(s(-0.5, -1)).add(s(1, -0.5)).mul(0.25);
   const e = c.sub(0.5).abs();
   return mix(lit, float(1), smoothstep(0.4, 0.49, max(e.x, e.y)));
 });

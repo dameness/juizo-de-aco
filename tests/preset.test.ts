@@ -149,6 +149,14 @@ describe('vigia de desempenho', () => {
       for (; ms < 1200; ms += 30) t.frame(30, ms); // ~33 fps
       expect(g.renderScale).toBeLessThanOrEqual(PRESETS.baixo.minRenderScale + 1e-9);
     });
+    it('depois do primeiro borrão tira o antisserrilhado, uma vez só, antes de baixar mais', () => {
+      const g = { ...fakeGfx('minimo'), steps: [] as string[], msaa: true, setRenderScale(v: number) { this.renderScale = v; this.steps.push(v.toFixed(2)); }, dropSamples() { if (!this.msaa) return false; this.msaa = false; this.steps.push('msaa'); return true; } };
+      g.renderScale = PRESETS.minimo.renderScale;
+      const t = new PerfTuner(g, false, mem());
+      for (let ms = 0; ms < 3000; ms += 22) t.frame(22, ms);
+      expect(g.steps.slice(0, 4)).toEqual(['0.45', '0.40', 'msaa', '0.35']);
+      expect(g.steps.filter((s) => s === 'msaa')).toHaveLength(1);
+    });
     it('um pico isolado não mexe na resolução', () => {
       const g = atMax('baixo');
       const t = new PerfTuner(g, false, mem());
