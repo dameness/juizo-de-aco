@@ -1,5 +1,5 @@
-// Sombra falsa (preset Mínimo, sem mapa de sombra): uma mancha escura e macia no chão sob cada cavaleiro e cavalo.
-// Uma malha instanciada, uma chamada de desenho; ninguém parece flutuar.
+// Sombra de contato (presets sem oclusão de tela): uma mancha escura e macia no chão sob cada cavaleiro e cavalo, por baixo
+// da sombra de verdade do sol. Uma malha instanciada, uma chamada de desenho; ninguém parece flutuar.
 import * as THREE from 'three/webgpu';
 import { uv, float, smoothstep, vec3 } from 'three/tsl';
 import type { Sim } from '../sim/sim.ts';
@@ -17,10 +17,10 @@ export class BlobShadows {
   private up = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene) {
-    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     const d = uv().sub(0.5).length().mul(2);
     mat.colorNode = vec3(0, 0, 0);
-    mat.opacityNode = float(1).sub(smoothstep(0.25, 1, d)).mul(0.55);
+    mat.opacityNode = float(1).sub(smoothstep(0.1, 1, d)).mul(0.42);
     mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2;
     this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, MAX);
     this.mesh.frustumCulled = false;

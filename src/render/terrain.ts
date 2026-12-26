@@ -245,10 +245,19 @@ function computeNormals(t: Heightfield): Float32Array {
 /** Cor de cada chão, do fundo (altura 0) ao topo (altura 1) da textura: lama, grama morta, pedra, cinza. Linear. */
 const RAMP: [number[], number[]][] = [
   [[0.030, 0.021, 0.014], [0.165, 0.118, 0.076]],
-  [[0.052, 0.048, 0.020], [0.350, 0.270, 0.108]],
+  [[0.050, 0.047, 0.024], [0.315, 0.268, 0.138]],
   [[0.055, 0.050, 0.046], [0.290, 0.262, 0.230]],
   [[0.009, 0.009, 0.010], [0.115, 0.106, 0.100]],
 ];
+
+/** Manchas largas do chão (ruído de 87 m), as mesmas para a terra e para o capim que nasce nela. */
+export const GROUND_PATCH = 87;
+export function groundPatch(macro: any): { green: any; tone: any } {
+  return {
+    green: mix(vec3(1, 1, 1), vec3(0.62, 0.92, 0.55), smoothstep(0.5, 0.75, macro.g).mul(0.85)),
+    tone: mix(vec3(0.93, 0.97, 1.05), vec3(1.05, 1.0, 0.92), macro.a).mul(mix(float(0.62), float(1.36), macro.r)),
+  };
+}
 
 /**
  * Chão do mundo (terreno do vale e os pátios de terra). `w0`: peso de cada camada (lama, grama morta, pedra, cinza).
@@ -260,7 +269,7 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
   const p = o.mountains ? P.xz.mul(max(P.y.sub(14), 0).mul(0.85).div(max(P.xz.length(), 1)).add(1)).toVar('groundUv') : P.xz;
   const det = tex('terrain_detail'), rel = tex('terrain_normal');
   const dist = P.sub(cameraPosition).length();
-  const macro = texture(noise, p.div(87)), mid = texture(noise, p.div(9.7));
+  const macro = texture(noise, p.div(GROUND_PATCH)), mid = texture(noise, p.div(9.7));
   // duas escalas do mesmo detalhe: a de perto some ao longe, onde só a repetição dela apareceria
   const near = smoothstep(75, 12, dist);
   const D = full ? mix(texture(det, p.div(13.7)), texture(det, p.div(2.9)), near.mul(0.62).add(0.08)) : texture(det, p.div(3.7));
@@ -276,8 +285,7 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
     alb = alb.add(vec3(a[0], a[1], a[2]).mul(k)).add(vec3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).mul(e));
   });
   // manchas grandes: capim ainda meio verde em alguns lugares, terra mais escura e úmida em outros
-  alb = mix(alb, alb.mul(vec3(0.62, 0.92, 0.55)), smoothstep(0.5, 0.75, macro.g).mul(W.y).mul(0.85));
-  alb = alb.mul(mix(float(0.62), float(1.36), macro.r)).mul(mix(vec3(0.93, 0.97, 1.05), vec3(1.07, 1.0, 0.9), macro.a));
+  alb = alb.mul(mix(vec3(1, 1, 1), groundPatch(macro).green, W.y)).mul(groundPatch(macro).tone);
   let rough: any = mix(float(0.95), float(0.78), W.z);
   let bump: any = float(1);
   // relevo: no chão, a textura de perto; na serra, a mesma esticada em dobras de dezenas de metros para a luz rasante
@@ -310,7 +318,7 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
   rough = mix(mix(rough, float(0.36), wet.mul(0.9)), float(0.05), pool);
   bump = mix(float(1), float(0.05), pool);
   // fora da muralha de fogo: cinza e carvão, com uma rede fina de brasas que pulsa na faixa logo depois da borda
-  const burnt = burntAt(p);
+  const low = o.mountains ? smoothstep(34, 16, P.y) : float(1), burnt = burntAt(P.xz).mul(low);
   alb = mix(alb, vec3(0.034, 0.031, 0.029).mul(mid.b.mul(0.9).add(0.45)), burnt.mul(0.93));
   const crack = smoothstep(0.92, 0.99, float(1).sub((full ? texture(noise, p.div(3.1)) : mid).g.mul(2).sub(1).abs()));
   const pulse = sin(time.mul(1.7).add(mid.r.mul(23))).mul(0.3).add(0.7);
@@ -319,7 +327,7 @@ export function groundMaterial(w0: any, o: { waterLevel?: number; mountains?: bo
     color: alb, rough, normal: cameraViewMatrix.mul(vec4(n, 0)).xyz,
     // cavidade do próprio chão: as frestas ficam mais escuras também na sombra
     ao: mix(float(0.62), float(1), max(max(E.x, E.y), max(E.z, E.w)).add(0.25)).min(1),
-    emissive: vec3(1.0, 0.3, 0.05).mul(emberBand(p)).mul(crack).mul(pulse).mul(2.2),
+    emissive: vec3(1.0, 0.3, 0.05).mul(emberBand(P.xz).mul(low)).mul(crack).mul(pulse).mul(2.2),
     spec: true, reflect: true, f0: 0.035,
   });
 }

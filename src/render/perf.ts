@@ -8,6 +8,8 @@ const BUDGET = 1000 / 60;
 /** quadro médio acima disto (~18 fps) já é perto demais do limite de 12 fps em que a sim vira câmera lenta */
 const CRAWL_MS = 1000 / 18;
 
+type Tuned = Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'> & Partial<Pick<Gfx, 'setLean'>>;
+
 export class PerfTuner {
   private samples: number[] = [];
   private t = 0;
@@ -29,13 +31,19 @@ export class PerfTuner {
   private win: number[] = [];
   private winT = 0;
   private slowWins = 0;
+  /** média (ms) da última janela */
+  private lastMean = 0;
   /** tempo seguido (ms) num ritmo tão baixo (< ~18 fps) que a sim está perto de ficar em câmera lenta (o loop limita 5 passos por quadro: abaixo de 12 fps ela atrasa) */
   private crawlFor = 0;
   onPresetChange?: (p: PresetName) => void;
-  private gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>;
+  /** último recurso no Mínimo: imagem seca (sem reflexo, brilho e ampliação); só fica se o quadro melhorar (se quem segura
+   *  é o processador, ela não ajuda e volta o desenho cheio). 0 = não está em teste; senão, a média de antes (ms) */
+  private leanFrom = 0;
+  private leanTried = false;
+  private gfx: Tuned;
   /** onde grava (padrão: localStorage; os testes passam um mapa) */
   private store?: PresetStore | null;
-  constructor(gfx: Pick<Gfx, 'preset' | 'renderScale' | 'setPreset' | 'setRenderScale'>, firstRun = savedPreset() === null, store?: PresetStore | null) {
+  constructor(gfx: Tuned, firstRun = savedPreset() === null, store?: PresetStore | null) {
     this.gfx = gfx;
     this.tuning = firstRun;
     this.store = store;
@@ -86,7 +94,9 @@ export class PerfTuner {
         w.sort((a, b) => a - b);
         let sum = 0;
         for (let i = 0; i < w.length; i++) sum += w[i];
-        const slow = sum / w.length > BUDGET * 1.2 && w[Math.floor(w.length * 0.95)] > BUDGET * 1.5;
+        const mean = sum / w.length, slow = mean > BUDGET * 1.2 && w[Math.floor(w.length * 0.95)] > BUDGET * 1.5;
+        if (this.leanFrom > 0) { if (mean > this.leanFrom * 0.93) this.gfx.setLean?.(false); this.leanFrom = 0; }
+        this.lastMean = mean;
         this.slowWins = slow ? this.slowWins + 1 : 0;
         w.length = 0; this.winT = 0;
       }
@@ -105,6 +115,7 @@ export class PerfTuner {
         this.smoothed = BUDGET; this.fast = BUDGET; this.lastScaleChange = now;
         return;
       }
+      if (!this.leanTried && this.gfx.setLean) { this.leanTried = true; this.leanFrom = this.lastMean || this.smoothed; this.gfx.setLean(true); }
     }
     this.dynScale(frameMs, now);
   }

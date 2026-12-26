@@ -46,13 +46,16 @@ export function grain(amount: any): any {
 }
 
 // ---------------- passes ----------------
-function target(half = true): THREE.RenderTarget {
-  const t = new THREE.RenderTarget(1, 1, {
-    type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false,
-    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+/** `compact`: HDR sem alfa em 32 bits por pixel (11+11+10), metade da memória do meio float: numa GPU integrada é a banda
+ *  de memória que segura o quadro. Só no WebGL2 (no WebGPU depende de recurso opcional do aparelho). O three continua vendo
+ *  RGBA: declarado como RGB ele tira o alfa da saída do shader, e tudo que é transparente (sangue, chama, chuva) some. */
+export function hdrTarget(compact: boolean, extra: Record<string, unknown> = {}): THREE.RenderTarget {
+  return new THREE.RenderTarget(1, 1, {
+    type: THREE.HalfFloatType, format: THREE.RGBAFormat, ...(compact ? { internalFormat: 'R11F_G11F_B10F' } : {}), depthBuffer: false,
+    generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...extra,
   });
-  return t;
 }
+const target = (half = true) => hdrTarget(false, half ? {} : { type: THREE.UnsignedByteType });
 class Quad {
   readonly mat = new THREE.NodeMaterial();
   private readonly mesh = new THREE.QuadMesh(this.mat);
@@ -148,17 +151,28 @@ function rays(bright: any, p: any): any {
  */
 export class LitePost {
   // (o nome da textura é o que casa com `effectOutputs`: sem ele os efeitos transparentes não têm onde escrever)
-  readonly scene = (() => { const t = target(); t.depthBuffer = true; t.texture.name = 'output'; return t; })();
+  readonly scene: THREE.RenderTarget;
   private readonly ldr = target(false);
   private readonly quarter: HistoryPass;
-  private readonly glow = target();
+  private readonly glow: THREE.RenderTarget;
   private readonly t1 = uniform(new THREE.Vector2());
   private readonly spill: Quad;
   private readonly develop: Quad; private readonly developBare: Quad; private readonly present: Quad;
-  /** sem brilho e sem ampliação (PC que não segura nem o Mínimo na menor resolução) */
+  private readonly samples: number;
+  /** sem brilho, sem ampliação e sem amostras a mais (PC que não segura nem o Mínimo na menor resolução) */
   bare = false;
+  setBare(on: boolean) {
+    this.bare = on;
+    this.scene.samples = on ? 0 : this.samples;
+    this.scene.dispose(); // os buffers são refeitos no próximo desenho
+  }
 
-  constructor(fx: LensUniforms, grainAmount = 0.022) {
+  /** `samples`: amostras por pixel só nas bordas das peças (MSAA) */
+  constructor(fx: LensUniforms, o: { compact: boolean; samples: number }, grainAmount = 0.022) {
+    this.scene = hdrTarget(o.compact, { depthBuffer: true, samples: o.samples, resolveDepthBuffer: false });
+    this.scene.texture.name = 'output';
+    this.samples = o.samples;
+    this.glow = hdrTarget(o.compact);
     this.quarter = new HistoryPass(this.scene.texture);
     const p = uv();
     const q = texture(this.quarter.rt.texture) as any, tx = this.quarter.texel4;

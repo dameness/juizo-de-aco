@@ -35,8 +35,8 @@ interface Mood {
 }
 /** Entardecer: sol baixo rasgando a tempestade, sombra fria e azulada. */
 const DUSK: Mood = {
-  sun: [4.6, 2.75, 1.32], sky: [0.56, 0.66, 0.88], ground: [0.34, 0.25, 0.16],
-  zenith: [0.06, 0.10, 0.19], horizon: [0.20, 0.235, 0.30], glow: [1.05, 0.50, 0.19], fill: 0.4,
+  sun: [4.35, 2.85, 1.62], sky: [0.56, 0.66, 0.86], ground: [0.31, 0.25, 0.18],
+  zenith: [0.055, 0.095, 0.18], horizon: [0.185, 0.215, 0.27], glow: [0.98, 0.53, 0.25], fill: 0.4,
 };
 /** Noite: lua azul, breu quente em volta das tochas. */
 const NIGHT: Mood = {
@@ -113,7 +113,7 @@ export class Environment {
     scene.add(this.sky);
     this.aim(sunDirection({ name: 'valley' }));
     this.applyShadowPreset();
-    gfx.beforeScene = (w, h) => this.drawMirror(w, h);
+    gfx.beforeScene = (w, h, lean) => this.drawMirror(w, h, lean);
     this.update(0, new THREE.Vector3());
   }
 
@@ -124,13 +124,13 @@ export class Environment {
     this.baked.use(world, atmo.sunDir.value);
     this.setLights(world.lights);
     const paved = !world.terrain && world.statics.some((s) => s.tag === 'ground' && s.mat === 'cobble');
-    if (paved) this.mirror ??= new FloorMirror(); else { this.mirror?.dispose(); this.mirror = null; }
+    if (paved) this.mirror ??= new FloorMirror(this.gfx.backend === 'webgl2'); else { this.mirror?.dispose(); this.mirror = null; }
   }
 
   /** Antes da cena: o reflexo do chão molhado (nada a fazer no seco ou nos mapas de terra). `w`,`h`: tamanho da cena. */
-  drawMirror(w: number, h: number) {
+  drawMirror(w: number, h: number, lean: boolean) {
     if (!this.mirror) return;
-    if (wetness.value < 0.25) { FloorMirror.off(); return; }
+    if (lean || wetness.value < 0.25) { FloorMirror.off(); return; }
     this.mirror.setSize(w >> 1, h >> 1);
     this.mirror.render(this.gfx.renderer, this.gfx.scene, this.gfx.camera, 0, this.sun);
   }

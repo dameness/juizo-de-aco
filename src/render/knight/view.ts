@@ -8,7 +8,7 @@ import type { WeaponItem } from '../../sim/knight/equipment.ts';
 import type { Sim } from '../../sim/sim.ts';
 import { WEAPONS } from '../../sim/data.ts';
 import { matSet, metalFrom, reliefNormal, wetness } from '../materials.ts';
-import { bakedSky, rimLight, softScatter } from '../light.ts';
+import { LiteMaterial, bakedSky, rimLight, softScatter } from '../light.ts';
 import { castsShadow, mirrored } from '../layers.ts';
 import { shadowProxy } from '../shadowproxy.ts';
 import { MAT_IDS, ModelBuilder, type Geo, type MatId } from './geo.ts';
@@ -224,14 +224,14 @@ function bladeGeometries(w: WeaponItem): Map<MatId, THREE.BufferGeometry> {
 interface MeshBase { mat: MatId | 'trim'; pos: Float32Array; nrm: Float32Array; col: Float32Array; kind?: Uint8Array }
 
 // coto: domo de carne com o osso no meio (um no corpo, outro no pedaço solto)
-let STUMP: { flesh: THREE.BufferGeometry; bone: THREE.BufferGeometry; fleshMat: THREE.MeshStandardNodeMaterial; boneMat: THREE.MeshStandardNodeMaterial } | null = null;
+let STUMP: { flesh: THREE.BufferGeometry; bone: THREE.BufferGeometry; fleshMat: THREE.Material; boneMat: THREE.Material } | null = null;
 function stumpParts() {
   if (STUMP) return STUMP;
   const flesh = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   const bone = new THREE.CylinderGeometry(1, 1.1, 1, 10);
   bone.translate(0, 0.5, 0);
-  const fleshMat = new THREE.MeshStandardNodeMaterial({ color: 0x6e0a08, roughness: 0.22, metalness: 0, emissive: 0x120000 });
-  const boneMat = new THREE.MeshStandardNodeMaterial({ color: 0xd9d0b8, roughness: 0.55, metalness: 0 });
+  const fleshMat = new LiteMaterial({ color: vec3(0.15, 0.005, 0.004), rough: float(0.32), wrap: 0.35, through: vec3(0.10, 0.004, 0.002), spec: true, f0: 0.035 });
+  const boneMat = new LiteMaterial({ color: vec3(0.62, 0.56, 0.42), rough: float(0.55), wrap: 0.25, spec: true });
   STUMP = { flesh, bone, fleshMat, boneMat };
   return STUMP;
 }

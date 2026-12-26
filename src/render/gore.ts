@@ -1,12 +1,13 @@
 // Sangue: gotas (jato, respingo, gotejamento), névoa, decalques no chão e nas paredes, poças embaixo de quem sangra,
 // jatos pulsantes nos cotos, respingo na tela e chuva lavando tudo devagar. Só lê a sim (eventos e poses).
 import * as THREE from 'three/webgpu';
-import { float, floor, instancedBufferAttribute, mix, mod, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { float, floor, instancedBufferAttribute, mix, mod, reflectVector, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 import type { SimEvent } from '../sim/events.ts';
 import type { Sim } from '../sim/sim.ts';
 import type { StaticBox } from '../sim/world/types.ts';
 import { BONES, B } from '../sim/skeleton.ts';
 import { effectOutputs, type Gfx } from './gfx.ts';
+import { LiteMaterial, skyGradient } from './light.ts';
 
 /** Visual não é a sim: pode usar Math.random. */
 const rnd = Math.random;
@@ -65,6 +66,9 @@ function splatAtlas(): THREE.CanvasTexture {
   return t;
 }
 
+/** Céu na superfície molhada do sangue: fraco, senão o sol baixo deixava a poça branca. */
+const bloodSky = () => skyGradient(reflectVector).mul(0.3);
+
 // ---------------- decalques (instanciados: um draw call) ----------------
 class DecalSet {
   readonly mesh: THREE.InstancedMesh;
@@ -88,12 +92,13 @@ class DecalSet {
     const cell = d.x;
     const tuv = uv().mul(0.5).add(vec2(mod(cell, 2), floor(cell.div(2))).mul(0.5));
     const t = texture(atlas, tuv);
-    const mat = new THREE.MeshStandardNodeMaterial();
-    const wet = vec3(0.2, 0.01, 0.008), dry = vec3(0.075, 0.009, 0.007), washed = vec3(0.16, 0.07, 0.06);
-    const base = mix(wet, dry, d.w).mul(float(0.55).add(t.r.mul(0.6)));
-    mat.colorNode = mix(base, washed, d.z.mul(0.7));
-    mat.roughnessNode = mix(float(0.28), float(0.62), d.w.mul(smoothstep(0.2, 0.9, t.r).oneMinus().mul(0.5).add(0.5)));
-    mat.metalnessNode = float(0);
+    // sangue grosso é mais escuro (a luz não volta); na borda fina ele é mais vivo
+    const wet = mix(vec3(0.17, 0.007, 0.005), vec3(0.075, 0.002, 0.002), smoothstep(0.25, 0.9, t.r));
+    const dry = vec3(0.045, 0.007, 0.005), washed = vec3(0.10, 0.042, 0.036);
+    const mat = new LiteMaterial({
+      color: mix(mix(wet, dry, d.w), washed, d.z.mul(0.7)), rough: mix(float(0.34), float(0.75), d.w),
+      spec: true, reflect: bloodSky(), f0: 0.012,
+    });
     mat.opacityNode = t.a.mul(d.y).mul(float(1).sub(d.z.mul(0.85)));
     mat.transparent = true;
     mat.depthWrite = false;
@@ -167,7 +172,7 @@ class Drops {
   private up = new THREE.Vector3(0, 1, 0); private v = new THREE.Vector3();
   constructor(n: number) {
     this.n = n;
-    const mat = new THREE.MeshStandardNodeMaterial({ color: 0x6a0606, roughness: 0.18, metalness: 0, emissive: 0x140000 });
+    const mat = new LiteMaterial({ color: vec3(0.13, 0.003, 0.002), rough: float(0.3), wrap: 0.35, spec: true, reflect: bloodSky(), f0: 0.035 });
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat, n);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
@@ -199,10 +204,7 @@ class Mist {
     this.data.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAlpha', this.data);
     const a = instancedBufferAttribute(this.data, 'float') as any;
-    const mat = new THREE.MeshStandardNodeMaterial();
-    mat.colorNode = vec3(0.16, 0.006, 0.005);
-    mat.roughnessNode = float(1);
-    mat.metalnessNode = float(0);
+    const mat = new LiteMaterial({ color: vec3(0.15, 0.006, 0.005), wrap: 1 });
     const r = uv().sub(0.5).length().mul(2);
     mat.opacityNode = float(1).sub(smoothstep(0.1, 1, r)).mul(a);
     mat.transparent = true;

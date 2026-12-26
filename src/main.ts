@@ -156,7 +156,9 @@ class Views {
     if (t) {
       this.terrain = new TerrainView(gfx.scene, t, w.water?.[0]?.level);
       this.terrain.lodBias = pr.lodBias;
-      this.heightTex = heightTexture(t);
+      // alturas da sim (não as da serra desenhada): grama e muralha só interessam no chão jogável, e assim a cortina de
+      // fogo passa por trás dos picos e aparece nos vãos, em vez de subir por eles
+      this.heightTex = heightTexture(w.terrain!);
       const gc = Math.round(9000 * pr.vegetationDensity), gr = 14 + 22 * Math.min(1, pr.vegetationDensity);
       await tick(0.4);
       if (gc > 0) this.grass = new Grass(gfx.scene, t, this.heightTex, this.terrain.splatTex, gc, gr);

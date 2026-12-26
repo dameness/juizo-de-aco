@@ -58,7 +58,10 @@ export function buildFog(): any {
   const k = select(t.abs().lessThan(0.02), float(1).sub(t.mul(0.5)), float(1).sub(exp(t.negate())).div(t));
   const tau = d.mul(k.mul(atmo.fogA).add(atmo.fogFlat));
   const f = min(float(1).sub(exp(tau.negate())), atmo.fogMax);
-  return vec4(mix(output.rgb, haze(v.div(max(d, 1e-3))), f), output.a);
+  // brilho de aço na borda de uma peça valia dezenas de vezes o fundo: na média das amostras (MSAA) a borda continuava
+  // estourada e em degraus. Aqui o que passa do branco dobra devagar.
+  const c = output.rgb, hot = max(max(max(c.r, c.g), c.b).sub(1.4), 0);
+  return vec4(mix(c.div(hot.mul(0.3).add(1)), haze(v.div(max(d, 1e-3))), f), output.a);
 }
 
 // ---------------- mapa de luz assado ----------------

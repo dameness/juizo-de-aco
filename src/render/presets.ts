@@ -35,6 +35,8 @@ export interface Preset {
   lodBias: number;
   /** Pós leve (post.ts): cena num alvo pequeno, brilho e raios em 1/4 da resolução, ampliação seguindo as bordas. */
   lite?: boolean;
+  /** Com `lite`: amostras por pixel nas bordas das peças (0, 2 ou 4) */
+  msaa?: number;
   /** Com `lite`: tamanho da imagem final em relação à tela (a cena é desenhada em `renderScale` e ampliada para isto). */
   outputScale?: number;
   /** WebGL2 por padrão nos presets baixos (Ubuntu sem WebGPU). */
@@ -45,14 +47,14 @@ export const PRESETS: Record<PresetName, Preset> = {
   minimo: {
     name: 'minimo', label: 'Mínimo', renderScale: 0.5, minRenderScale: 0.34, shadowCascades: 1, staticShadows: false, shadowMapSize: 512, shadowFar: 22,
     aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.25, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true, outputScale: 0.8,
+    maxPointLights: 0, flashLight: false, particleScale: 0.2, vegetationDensity: 0.25, drawDistance: 130, lodBias: 0.4, preferWebGPU: false, lite: true, msaa: 4, outputScale: 0.8,
   },
   baixo: {
     // sem FXAA: era um passo de tela cheia a mais só para ele (o tom ia para outro alvo antes) e um laço de leituras por
     // pixel; com a imagem a 0,7 esticada pelo navegador a borda já sai macia (e mais nítida que com o FXAA por cima)
     name: 'baixo', label: 'Baixo', renderScale: 0.7, minRenderScale: 0.5, shadowCascades: 1, staticShadows: false, shadowMapSize: 1024, shadowFar: 34,
     aa: 'none', ao: 'none', bloom: false, ssr: false, godrays: false, motionBlur: false, dof: false, torchShadows: false,
-    maxPointLights: 0, flashLight: false, particleScale: 0.4, vegetationDensity: 0.45, drawDistance: 220, lodBias: 0.6, preferWebGPU: false, lite: true, outputScale: 1,
+    maxPointLights: 0, flashLight: false, particleScale: 0.4, vegetationDensity: 0.45, drawDistance: 220, lodBias: 0.6, preferWebGPU: false, lite: true, msaa: 4, outputScale: 1,
   },
   medio: {
     name: 'medio', label: 'Médio', renderScale: 0.85, minRenderScale: 0.55, shadowCascades: 2, staticShadows: true, shadowMapSize: 1024, shadowFar: 70,

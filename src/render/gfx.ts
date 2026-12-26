@@ -59,13 +59,14 @@ export class Gfx {
   /** 1/4 do quadro anterior para os reflexos, nos presets com pipeline */
   private past: HistoryPass | null = null;
   private sceneSize: [number, number] = [1, 1];
-  /** o que se desenha antes da cena (o reflexo do chão molhado) */
-  beforeScene: ((w: number, h: number) => void) | null = null;
-  /** nem o Mínimo segura na menor resolução: sem brilho, sem ampliação e sem mapa de sombra */
+  /** o que se desenha antes da cena (o reflexo do chão molhado); `lean` = pular */
+  beforeScene: ((w: number, h: number, lean: boolean) => void) | null = null;
+  /** nem o Mínimo segura na menor resolução (perf.ts): sem reflexo, sem brilho e sem ampliação */
   private lean = false;
   setLean(on: boolean) {
     if (on === this.lean || !this.lite) return;
-    this.lean = this.lite.bare = on;
+    this.lean = on;
+    this.lite.setBare(on);
     this.needResize = true;
   }
   readonly features: string[] = [];
@@ -126,14 +127,17 @@ export class Gfx {
     this.buildPipeline();
   }
 
+  /** tamanho atual do canvas (mexer nele limpa a tela e refaz os buffers, mesmo que não mude nada) */
+  private canvasKey = '';
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5), out = this.preset.outputScale;
     // presets leves: a tela tem o tamanho de saída e só a cena (um alvo à parte) muda com a resolução dinâmica
-    this.renderer.setPixelRatio(dpr * (out && !this.lean ? out : this.renderScale));
-    this.renderer.setSize(w, h);
+    const ratio = dpr * (out && !this.lean ? out : this.renderScale), key = `${w}x${h}x${ratio}`;
+    if (key !== this.canvasKey) { this.canvasKey = key; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h); }
     const k = dpr * this.renderScale;
     this.sceneSize = [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
     this.lite?.setSize(...this.sceneSize);
@@ -159,7 +163,8 @@ export class Gfx {
     this.scenePass = undefined;
     this.lean = false;
     if (p.lite) {
-      this.lite = new LitePost(this.uFx);
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('msaa') : null;
+      this.lite = new LitePost(this.uFx, { compact: this.backend === 'webgl2', samples: q !== null ? Number(q) : p.msaa ?? 0 });
       this.lite.setSize(...this.sceneSize);
       this.features.push('brilho', 'raios', 'ampliação');
       return;
@@ -240,13 +245,20 @@ export class Gfx {
     if (f.dofFocus > 0) u.dofFocus.value = f.dofFocus;
     const r = this.renderer;
     if (this.debugNoPost) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
-    if (!this.lean) this.beforeScene?.(...this.sceneSize);
     if (this.lite) {
-      r.setRenderTarget(this.lite.scene);
-      r.render(this.scene, this.camera);
+      // as matrizes da cena uma vez só: o espelho, a sombra e a cena refaziam tudo (centenas de ossos) cada um
+      const s = this.scene;
+      s.updateMatrixWorld();
+      s.matrixWorldAutoUpdate = false;
+      try {
+        this.beforeScene?.(...this.sceneSize, this.lean);
+        r.setRenderTarget(this.lite.scene);
+        r.render(s, this.camera);
+      } finally { s.matrixWorldAutoUpdate = true; }
       this.lite.render(r, this.camera);
       return;
     }
+    this.beforeScene?.(...this.sceneSize, false);
     this.pipeline.render();
     this.past?.draw(r, this.camera);
     r.setRenderTarget(null);
@@ -341,7 +353,7 @@ export class Gfx {
         const g = m.geometry;
         const a = o as any;
         const key = `${mats.map((x) => x.id).join(',')}|${o.type}|${a.isInstancedMesh ? 'i' : ''}${a.instanceColor ? 'c' : ''}|${a.skeleton?.bones.length ?? ''}|` +
-          `${g.index ? 'x' : ''}|${Object.keys(g.attributes).sort().join(',')}|${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}`;
+          `${g.index ? 'x' : ''}|${Object.keys(g.attributes).sort().join(',')}|${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}|${o.layers.mask}`;
         // repetido: fica de fora (se não tem filhos, que sumiriam junto)
         if (seen.has(key) && !o.children.length) { o.visible = false; return; }
         seen.add(key);

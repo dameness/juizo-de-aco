@@ -11,6 +11,7 @@ import {
 import type { Heightfield, TreeDef } from '../sim/world/types.ts';
 import { burntAt, matSet, reliefNormal, tex, wetness } from './materials.ts';
 import { LiteMaterial, bakedAt } from './light.ts';
+import { GROUND_PATCH, groundPatch } from './terrain.ts';
 
 // ---------------- geometria procedural ----------------
 type V3 = THREE.Vector3;
@@ -564,12 +565,13 @@ export class Grass {
     const scale = dens.mul(fade).mul(b.z.mul(0.5).add(0.75)).mul(float(1).sub(burntAt(wp)));
     const sway = sin(time.mul(1.7).add(b.x.mul(60))).mul(0.06).mul(positionLocal.y);
     const card = texture(tex('grass_card', true, false), uv());
-    // cor do lugar (a mesma mancha verde/seca do chão) e do tufo; a ponta é mais clara que o pé
-    const place = varying(texture(tex('noise_rgba'), wp.div(87)).level(int(0)));
-    const dry = mix(vec3(1.0, 0.86, 0.52), vec3(0.62, 0.86, 0.36), smoothstep(0.5, 0.75, place.g));
-    const blade = card.rgb.mul(dry).mul(mix(float(1), float(0.62), wetness)).mul(mix(float(0.62), float(1.0), b.z)).mul(place.r.mul(0.7).add(0.55));
+    // o pé do tufo tem a cor do chão naquele ponto (as mesmas manchas) e a ponta clareia: o capim some no campo ao longe
+    // sem uma linha onde ele acaba
+    const patch = groundPatch(texture(tex('noise_rgba'), wp.div(GROUND_PATCH)).level(int(0)));
+    const place = varying(vec3(0.185, 0.155, 0.076).mul(patch.green).mul(patch.tone).mul(mix(float(0.8), float(1.15), b.z)).mul(mix(float(1), float(0.62), wetness)));
+    const blade = place.mul(card.g.mul(2.6).add(0.25)).mul(uv().y.mul(1.1).add(0.55));
     const mat = new LiteMaterial({
-      color: vec4(blade.mul(uv().y.mul(0.75).add(0.35)), card.a), through: blade.mul(vec3(1.25, 1.15, 0.6)).mul(uv().y.mul(1.1)),
+      color: vec4(blade, card.a), through: blade.mul(vec3(0.95, 0.95, 0.6)).mul(uv().y),
       // normal sempre para cima (em espaço de vista): o tufo pega a luz como o chão, sem face preta de costas
       normal: cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz.normalize(), wrap: 0.3, ao: clamp(uv().y.mul(0.65).add(0.4), 0, 1),
       side: THREE.DoubleSide, alphaTest: 0.5,

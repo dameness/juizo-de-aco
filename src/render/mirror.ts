@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { float, floor, fract, mix, positionWorld, reflectVector, sin, smoothstep, texture, time, vec2, vec4, max } from 'three/tsl';
 import { shared, skyGradient } from './light.ts';
 import { LAYER } from './layers.ts';
+import { hdrTarget } from './post.ts';
 
 const view = {
   tex: texture(new THREE.Texture()) as any,
@@ -36,10 +37,11 @@ export function rainRings(pxz: any, amount: any): any {
 
 const _d = new THREE.Vector3(), _u = new THREE.Vector3();
 export class FloorMirror {
-  readonly rt = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
+  readonly rt: THREE.RenderTarget;
   private readonly cam = new THREE.PerspectiveCamera();
   private readonly bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, -0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
-  constructor() {
+  constructor(compact: boolean) {
+    this.rt = hdrTarget(compact, { depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     // mesmo nome do alvo da cena: os efeitos (chamas) escrevem nele e os programas são os mesmos
     this.rt.texture.name = 'output';
     this.cam.layers.set(LAYER.mirror);
