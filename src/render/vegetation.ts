@@ -428,7 +428,7 @@ export class Trees {
     const inner = smoothstep(0.0, 0.32, length(positionGeometry.xz).div(max(positionGeometry.y.mul(-0.2).add(3.2), 0.6)));
     const green = s.rgb.mul(vc).mul(wetK);
     const leaf = new LiteMaterial({
-      color: vec4(mix(green.mul(2.2), CHAR, burnt), alpha), through: green.mul(vec3(2.3, 2.6, 0.9)).mul(float(1).sub(burnt)),
+      color: vec4(mix(green.mul(vec3(2.1, 1.95, 1.7)), CHAR, burnt), alpha), through: green.mul(vec3(2.0, 1.7, 0.55)).mul(float(1).sub(burnt)),
       // normais da copa (geometria), sem virar no lado de trás do cartão
       normal: normalViewGeometry, wrap: 0.45, ao: inner.mul(0.55).add(0.45), side: THREE.DoubleSide, alphaTest: 0.5,
     });

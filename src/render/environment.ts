@@ -3,7 +3,7 @@
 // molhado dividem: por isso tudo na tela parece estar debaixo da mesma luz.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, clamp, float, max, mix, positionLocal, positionWorld, smoothstep, texture, time, uniform, uv, vec2, vec3,
+  Fn, If, attribute, clamp, float, max, mix, positionLocal, positionWorld, smoothstep, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { Gfx } from './gfx.ts';
@@ -427,13 +427,28 @@ function skyMaterial(night: any, flash: any, cover: any, hills: any): THREE.Mesh
   const clear = float(1).sub(vis.mul(0.88));
   const air = mix(base.add(halo), dark.add(lit), vis).add(sun.mul(disc).mul(face).mul(clear)).add(halo.mul(vis).mul(0.35))
     .add(vec3(0.5, 0.58, 0.8).mul(flash).mul(c.mul(c).mul(1.6)));
-  // duas linhas de serra ao longe (mapas planos): a do fundo quase da cor da névoa, a da frente mais escura
-  const flatDir = d.xz.div(max(d.xz.length(), 0.05));
-  const line = texture(noise, flatDir.mul(0.62).add(0.31)), rough = texture(noise, flatDir.mul(2.1).add(0.7));
-  const h1 = line.r.mul(0.20).add(rough.b.mul(0.025)).sub(0.035), h2 = line.a.mul(0.13).add(rough.r.mul(0.022)).sub(0.035);
-  const ridge = (h: any, col: any, under: any) => mix(under, col, smoothstep(-0.0035, 0.0035, h.sub(d.y)).mul(hills));
-  const far = haze(d);
-  m.colorNode = ridge(h2, mix(far, (atmo.zenith as any).mul(0.85), 0.5), ridge(h1, mix(far, (atmo.zenith as any), 0.25), air));
+  // duas linhas de serra ao longe (mapas planos): a do fundo quase da cor da névoa, a da frente com paredões e neve, acesos
+  // do lado oposto ao sol; o pé some na névoa. Só calcula na faixa do horizonte, e nada no vale, que tem serra de verdade
+  m.colorNode = Fn(() => {
+    const out = air.toVar();
+    If(hills.greaterThan(0).and(d.y.lessThan(0.2)), () => {
+      const flat = d.xz.div(max(d.xz.length(), 0.05)).toVar(), far = haze(d).toVar(), zen = atmo.zenith as any;
+      const read = (q: any) => texture(noise, q).level(float(0));
+      const line = read(flat.mul(0.62).add(0.31)).toVar(), rough = read(flat.mul(2.1).add(0.7)).toVar();
+      const h1 = line.r.mul(0.20).add(rough.b.mul(0.025)).sub(0.035), h2 = line.a.mul(0.13).add(rough.r.mul(0.022)).sub(0.035);
+      const cut = (h: any) => smoothstep(-0.0035, 0.0035, h.sub(d.y)).mul(hills);
+      const rb = read(flat.mul(3.6).add(vec2(d.y.mul(6.5), d.y.mul(-4.7)))).toVar(), rib = rb.r.mul(0.6).add(rb.a.mul(0.4)).toVar();
+      const front = clamp(flat.dot(atmo.sunFlat).mul(-0.7).add(0.45), 0.12, 1);
+      const snow = smoothstep(0.07, 0.092, d.y.add(rib.sub(0.5).mul(0.075)));
+      const albedo = mix(vec3(0.10, 0.09, 0.08), vec3(0.6, 0.62, 0.66), snow);
+      const lit = smoothstep(0.4, 0.56, rib).mul(front);
+      const rock = albedo.mul(sun.mul(lit).mul(0.5).add(zen.add(atmo.horizon as any).mul(0.5)));
+      const foot = clamp(d.y.mul(-20).exp().mul(0.7).add(0.2), 0, 1);
+      out.assign(mix(out, mix(far, zen, 0.25), cut(h1)));
+      out.assign(mix(out, mix(rock, far, foot), cut(h2)));
+    });
+    return out;
+  })();
   return m;
 }
 

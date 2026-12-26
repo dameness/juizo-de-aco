@@ -23,24 +23,29 @@ export function dressPeaks(t: Heightfield, sx: number, sz: number, seed = 0): He
     if (rim <= 0) continue;
     const w = ss(PEAK_FROM, PEAK_FULL, h) * rim;
     // maciços (picos de centenas de metros de base), cristas e um passo largo na direção do sol
-    const massif = fbm2(x / 150, z / 150, 3, seed + 41), crest = ridged2(x / 92, z / 92, 5, seed + 42), spur = ridged2(x / 37, z / 37, 3, seed + 43);
+    const massif = fbm2(x / 165, z / 165, 3, seed + 41), crest = ridged2(x / 118, z / 118, 3, seed + 42), spur = ridged2(x / 44, z / 44, 3, seed + 43);
     const toSun = (x * ux + z * uz) / (r || 1), gate = ss(0.74, 0.97, toSun);
-    const peak = 20 + massif * 85 + crest * crest * 108 + spur * 10 + ss(330, 470, r) * 34;
+    const peak = 26 + massif * 78 + Math.pow(Math.max(0, crest), 1.7) * 104 + (spur - 0.4) * 16 + ss(330, 470, r) * 30;
     out[k] = Math.max(PEAK_FULL * 0.55, peak * (1 - gate * 0.55));
-    W[k] = w; lim[k] = c * (1.35 + 0.75 * ss(-0.35, 0.45, fbm2(x / 58, z / 58, 2, seed + 44)));
+    W[k] = w; lim[k] = c * (1.0 + 0.7 * ss(-0.3, 0.4, fbm2(x / 34, z / 34, 2, seed + 44)));
   }
-  // desmorona o que passa da inclinação limite (duas varreduras: a maior superfície abaixo dos picos com encosta de
-  // 53° a 65°): o ruído solto deixava agulhas e paredes de barro, assim ficam cumes com quina e encostas de pedra
-  const D = Math.SQRT2;
-  for (let j = 1; j < res; j++) for (let i = 1; i < res - 1; i++) {
-    const k = j * res + i; if (!W[k]) continue;
-    const l = lim[k];
-    out[k] = Math.min(out[k], out[k - 1] + l, out[k - res] + l, out[k - res - 1] + l * D, out[k - res + 1] + l * D);
-  }
-  for (let j = res - 2; j >= 0; j--) for (let i = res - 2; i > 0; i--) {
-    const k = j * res + i; if (!W[k]) continue;
-    const l = lim[k];
-    out[k] = Math.min(out[k], out[k + 1] + l, out[k + res] + l, out[k + res + 1] + l * D, out[k + res - 1] + l * D);
+  // desmorona o que passa da inclinação limite (duas varreduras: a maior superfície abaixo dos picos com encosta de 45° a
+  // 60°, que muda a cada ~30 m): o ruído solto deixava agulhas e paredes de barro
+  const D = Math.SQRT2, inside = (i: number, j: number) => i >= 0 && j >= 0 && i < res && j < res;
+  const sweep = (dir: 1 | -1) => {
+    const near: [number, number, number][] = [[-dir, 0, 1], [0, -dir, 1], [-dir, -dir, D], [dir, -dir, D]];
+    for (let n = 0; n < res * res; n++) {
+      const k = dir > 0 ? n : res * res - 1 - n;
+      if (!W[k]) continue;
+      const i = k % res, j = (k / res) | 0;
+      for (const [di, dj, d] of near) if (inside(i + di, j + dj)) out[k] = Math.min(out[k], out[k + dj * res + di] + lim[k] * d);
+    }
+  };
+  sweep(1); sweep(-1);
+  // costelas de pedra por cima: a encosta limitada é lisa demais e o pico sozinho vira um cone
+  for (let k = 0; k < out.length; k++) if (W[k]) {
+    const x = t.originX + (k % res) * c, z = t.originZ + ((k / res) | 0) * c;
+    out[k] += (ridged2(x / 27, z / 27, 3, seed + 45) - 0.45) * 13 * ss(24, 80, out[k]);
   }
   for (let k = 0; k < out.length; k++) if (W[k]) out[k] = t.heights[k] + (out[k] - t.heights[k]) * W[k];
   return { ...t, heights: out };

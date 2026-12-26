@@ -97,6 +97,15 @@ export class Gfx {
     // desliga (também no WebGL2, para comparar)
     const manter = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('manter') : null;
     if (manter !== '0' && (this.backend === 'webgl2' || manter === '1')) this.keep = new ShaderKeep(this.renderer);
+    // Sombra de peça opaca: o three compilava um shader por material e lia a textura de cor em cada pixel só para achar o
+    // alfa, que é 1. Sem a cor, todas usam o mesmo, sem leitura (folha recortada continua com o dela)
+    const r = this.renderer as any, shadowNodes = r._getShadowNodes?.bind(r);
+    if (shadowNodes) r._getShadowNodes = (m: any) => {
+      const c = m.colorNode;
+      if (!c || m.transparent || m.alphaTest > 0 || m.alphaTestNode || m.maskNode || m.maskShadowNode || m.castShadowNode) return shadowNodes(m);
+      m.colorNode = null;
+      try { return shadowNodes(m); } finally { m.colorNode = c; }
+    };
     // o tom e o sRGB são nossos (post.ts): o renderer não converte nada
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -133,7 +142,8 @@ export class Gfx {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5), out = this.preset.outputScale;
+    // a ampliação custa pela tela, não pela cena: quando a resolução dinâmica desce, a saída acompanha (até 1,75× a cena)
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5), out = this.preset.outputScale && Math.min(this.preset.outputScale, this.renderScale * 1.75);
     // presets leves: a tela tem o tamanho de saída e só a cena (um alvo à parte) muda com a resolução dinâmica
     const ratio = dpr * (out && !this.lean ? out : this.renderScale), key = `${w}x${h}x${ratio}`;
     if (key !== this.canvasKey) { this.canvasKey = key; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h); }
@@ -355,8 +365,8 @@ export class Gfx {
         const a = o as any;
         const key = `${mats.map((x) => x.id).join(',')}|${o.type}|${a.isInstancedMesh ? 'i' : ''}${a.instanceColor ? 'c' : ''}|${a.skeleton?.bones.length ?? ''}|` +
           `${g.index ? 'x' : ''}|${Object.keys(g.attributes).sort().join(',')}|${o.castShadow ? 's' : ''}${o.receiveShadow ? 'r' : ''}|${o.layers.mask}`;
-        // repetido: fica de fora (se não tem filhos, que sumiriam junto)
-        if (seen.has(key) && !o.children.length) { o.visible = false; return; }
+        // repetido, ou ainda sem malha (terreno que espera o nível de detalhe): fica de fora (se não tem filhos, que sumiriam junto)
+        if ((seen.has(key) || !g.attributes.position) && !o.children.length) { o.visible = false; return; }
         seen.add(key);
       }
       o.visible = true; o.frustumCulled = false;

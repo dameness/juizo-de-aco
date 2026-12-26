@@ -124,14 +124,16 @@ Primeiro passo: salve este prompt em `docs/DESIGN.md` e crie um `CLAUDE.md` curt
 ## Gráficos (dark realista)
 - Direção de arte: paleta fria e dessaturada; o fogo laranja é a principal cor quente; sangue vermelho-escuro; metal PBR
   refletindo o fogo; névoa densa; grading com LUT; vinheta e grão leves.
-- Presets. Na 1ª execução, começa no Baixo em GPU integrada, mede 10 s e desce se faltar. A resolução dinâmica segura os 60 fps;
-  se mesmo na resolução mínima a média fica abaixo de ~50 fps (p95 acima de 25 ms) por 10 s, desce um preset (com aviso).
-  - Mínimo: escala 0,5; sem sombra do sol (mancha sob cada um); sem luzes pontuais; materiais sem mapa de normal; só o tom
-    e os efeitos de dano depois da cena.
-  - Baixo: escala de render 0,7; 1 cascata de sombra 1024; sem antisserrilhado (só a cena e um passo final com tom, LUT,
-    vinheta e grão); névoa analítica; sem AO; partículas limitadas; no máximo 3 luzes pontuais, nenhuma com sombra.
-  - Médio: 2 cascatas, GTAO em meia resolução, bloom.
-  - Alto: 3 cascatas de 2048, GTAO, SSR nas poças, névoa com raios de luz, TRAA.
+- Em todos os presets: sombra do sol, céu visível e clarão das tochas assados num mapa por mundo (`lightbake.ts`), todas as
+  tochas numa luz só, relevo + aspereza + cavidade em cada material, chão molhado e rio que refletem, névoa por altura com
+  clarão do sol, curva de filme (ACES), vinheta e grão. Motivos em DECISOES "Luz e materiais no Mínimo".
+- Presets. O padrão é o Mínimo. A resolução dinâmica segura os 60 fps; se mesmo na resolução mínima a média fica abaixo de
+  ~50 fps (p95 acima de 25 ms) por 10 s, desce um preset (com aviso); no Mínimo, troca para a imagem seca.
+  - Mínimo: cena a 0,5 da tela com MSAA 4×, ampliada a 0,8 seguindo as bordas; brilho das chamas e raios de sol a 1/4;
+    espelho do pátio molhado na metade da resolução; sombra em tempo real só de quem se mexe (512, até 22 m).
+  - Baixo: o mesmo com a cena a 0,7 e a saída na resolução da tela; sombra 1024 até 34 m; mais grama, partículas e alcance.
+  - Médio: 2 cascatas com o cenário junto, GTAO em meia resolução, bloom do three, FXAA.
+  - Alto: 3 cascatas de 2048, GTAO, SSR nas poças, TRAA.
   - Ultra: tudo do Alto + motion blur, DOF nas execuções, sombra das tochas, mais partículas e vegetação mais densa.
 - LOD em tudo: cavaleiros (3 níveis), árvores (malha e depois impostor), construções. Instancing para grama, pedras e destroços.
 - Medidor de FPS e ms no F3; seletor de preset no menu de opções.

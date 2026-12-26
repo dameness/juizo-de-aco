@@ -50,5 +50,8 @@ Licença **CC0** ou **CC-BY** (anote autor). WAV/FLAC/OGG. Categorias (nome da p
 ## O que a sessão faz sozinha
 - Texturas procedurais (`scripts/gen-textures.ts`) — substituem o Poly Haven, que não está na allowlist da nuvem.
   Se o host for liberado (`api.polyhaven.com`, `dl.polyhaven.org`), dá para trocar por CC0 reais.
+  Cada material são dois arquivos em `public/assets/gen/`: `*_albedo` (cor) e `*_nra` (relevo em RG, aspereza em B, cavidade
+  em A). Os quatro chãos do vale dividem `terrain_normal` (relevo da lama e da pedra) e `terrain_detail` (um canal por chão).
+  ~5 MB no total, ~7 s para gerar (em paralelo). Todas emendam nas bordas: ruído novo usa `tfbm`/`tridge`.
 - Árvores procedurais com `@dgreenheck/ez-tree` (npm) na F5.
 - Sons sintetizados em tempo real (Web Audio) para todas as categorias acima.

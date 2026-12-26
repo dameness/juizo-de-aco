@@ -3,7 +3,7 @@
 // custam UMA leitura e cabem também no Mínimo.
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraViewMatrix, clamp, color, float, mix, normalMap, normalWorldGeometry, positionWorld, select, smoothstep, texture, uv, vec2, vec3, vec4,
+  attribute, cameraViewMatrix, clamp, float, mix, normalMap, normalWorldGeometry, positionWorld, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { SurfaceMat } from '../sim/world/types.ts';
 import { LiteMaterial, bakedSky, shared } from './light.ts';
@@ -95,10 +95,17 @@ export function surfaceMaterial(mat: SurfaceMat, opts: SurfaceOpts = {}): THREE.
   return m;
 }
 
+/** Tom e repetição em uniformes, não em constantes: madeira clara, escura e queimada usam o mesmo shader (o carregamento
+ *  compilava um por tom). */
+function tuning(opts: SurfaceOpts, tone: [number, number, number] = [1, 1, 1]) {
+  const c = new THREE.Color(opts.tint ?? 0xffffff);
+  return { tint: uniform(new THREE.Vector3(c.r * tone[0], c.g * tone[1], c.b * tone[2])), st: uv().mul(uniform(1 / (opts.scale ?? 2.5))) };
+}
+
 function ironMaterial(opts: SurfaceOpts): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial(), set = matSet('metal'), st = uv().div(opts.scale ?? 2.5);
+  const m = new THREE.MeshStandardNodeMaterial(), set = matSet('metal'), { tint, st } = tuning(opts);
   const r = texture(set.nra, st), metal = metalFrom(r.b), wet = wetness.mul(float(1).sub(metal));
-  m.colorNode = texture(set.map, st).rgb.mul(mix(float(1), float(0.6), wet)).mul(color(opts.tint ?? 0xffffff));
+  m.colorNode = texture(set.map, st).rgb.mul(mix(float(1), float(0.6), wet)).mul(tint);
   m.roughnessNode = mix(r.b, float(0.12), wet.mul(0.8));
   m.metalnessNode = metal;
   m.aoNode = r.a.mul(bakedSky);
@@ -107,10 +114,9 @@ function ironMaterial(opts: SurfaceOpts): THREE.MeshStandardNodeMaterial {
 }
 
 function stoneMaterial(mat: SurfaceMat, opts: SurfaceOpts): LiteMaterial {
-  const set = matSet(surfaceTex[mat] ?? 'cobble'), st = uv().div(opts.scale ?? 2.5);
+  const set = matSet(surfaceTex[mat] ?? 'cobble'), { tint, st } = tuning(opts, TONE[mat]);
   const r = texture(set.nra, st), stone = mat === 'stone' || mat === 'cobble';
-  const tone = TONE[mat] ?? [1, 1, 1];
-  let alb: any = texture(set.map, st).rgb.mul(vec3(...tone)).mul(color(opts.tint ?? 0xffffff));
+  let alb: any = texture(set.map, st).rgb.mul(tint);
   let ao: any = r.a, wet: any = wetness.mul(0.85), rough: any = r.b;
   // água parada: enche primeiro as juntas e os pontos baixos (cavidade), nas manchas do ruído grande
   const N = normalWorldGeometry, up = smoothstep(0.75, 0.95, N.y);

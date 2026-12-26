@@ -164,9 +164,13 @@ export const SCENES: Record<string, string> = {
   'arvore-morta': 'scene=vale&shot=vale&ox=-167.7&oz=22.6&oh=4&oy=2.2&op=0.08&od=10&wx=0.2&fixo',
   'floresta-longe': 'scene=vale&shot=vale&ox=-160&oz=20&oh=8&oy=-0.9&op=0.1&od=140&wx=0.2&fixo',
   // de longe: a igreja inteira (ou nada) e as cercas dos campos sólidas, sem tracejado (corte por distância)
-  'longe-igreja': 'scene=vale&shot=vale&ox=149&oz=-14&oh=8&oy=2.1&op=0.03&od=200&wx=0.2',
+  'longe-igreja': 'scene=vale&shot=vale&ox=149&oz=-14&oh=8&oy=2.1&op=0.03&od=140&wx=0.2',
   'longe-cercas': 'scene=vale&shot=vale&ox=92&oz=-150&oh=1.5&oy=3.4&op=0.06&od=110&wx=0.2',
   'castelo-ruinas': 'scene=vale&shot=vale&ox=0&oz=140&oh=2&oy=3.3&op=0.2&od=34&wx=0.85',
+  // o rio de perto (reflexo, leito com luz ondulante, espuma na margem), de dia e à noite, e a borda do vale na sombra da serra
+  rio: 'scene=vale&shot=vale&ox=60&oz=-88&oh=0.6&oy=1.2&op=0.12&od=16&wx=0.25&fixo',
+  'rio-noite': 'scene=vale&shot=vale&ox=60&oz=-88&oh=0.6&oy=-2.2&op=0.12&od=16&wx=0.85&fixo',
+  borda: 'scene=vale&shot=vale&ox=0&oz=-255&oh=1.7&oy=3.14&op=0.1&od=4&wx=0.2',
   // F6: battle royale
   br: 'shot=br&seed=4&at=150',
   'br-muralha': 'shot=br&seed=4&at=200&view=wall',
